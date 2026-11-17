@@ -110,6 +110,14 @@ say ""
 dim  "  ─────────────────────────────────────────────"
 say "  ${c_amber}http://127.0.0.1:8099${c_off}"
 say ""
+# ── 5. immutable snapshot backup ──────────────────────────────────
+say "  [5/5] snapshot backup"
+if node tools/kizzy-backup.mjs > "$LOG/backup.log" 2>&1; then
+  sed 's/^/        /' "$LOG/backup.log"
+else
+  dim "  backup non-fatal — see logs/backup.log"
+fi
+
 status_all
 say ""
 dim  "  logs: $LOG   ·   stop: ./start.sh stop"

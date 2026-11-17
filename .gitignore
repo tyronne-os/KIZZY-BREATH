@@ -2,6 +2,13 @@
 *.gguf
 models/*.gguf
 
+# LargeAI backend binaries (large, platform-specific)
+backends/*/llama-cpp-cpu-all
+backends/*/llama-cpp-grpc
+backends/**/*.so
+backends/**/*.dylib
+backends/**/*.dll
+
 # Logs (regenerated)
 logs/
 
@@ -9,14 +16,13 @@ logs/
 .venv/
 pylibs/
 
-# Cache
+# Cache (regenerated)
 cache/
-*.cache
 
 # Voice models (re-downloadable)
 voices/
 
-# Local state (user-specific, regenerated)
+# User-specific config (backed up locally, not committed)
 data/header-cache.json
 data/settings.json
 
