@@ -26,7 +26,7 @@ const USB_CANDIDATES = [
   path.join('/media', `${process.env.USER || 'nola2027'}`, 'kizzy-memory'),
   path.join('/mnt', 'kizzy-memory'),
 ];
-const USB_BACKUP_DIR = 'kizzy-backups';
+const USB_BACKUP_DIR = 'kizzy-snaps';
 
 /* files/dirs to include in a snapshot */
 const INCLUDE = [
