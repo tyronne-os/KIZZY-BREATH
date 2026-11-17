@@ -1,0 +1,7 @@
+{
+  "baseVoice": "af_heart",
+  "blendVoice": "af_alloy",
+  "blendRatio": 0.35,
+  "mastering": "max_realism",
+  "speed": 1
+}

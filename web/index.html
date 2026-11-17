@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kizzy — local agent workspace</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+<div id="app">
+
+  <header id="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 40 40" role="img" aria-label="Kizzy">
+        <defs>
+          <!-- brushed chrome gold: alternating dark and specular bands -->
+          <linearGradient id="kz-chrome" x1="0.12" y1="0" x2="0.72" y2="1">
+            <stop offset="0"    stop-color="#fffbe8"/>
+            <stop offset="0.10" stop-color="#f6dc95"/>
+            <stop offset="0.22" stop-color="#c99a2e"/>
+            <stop offset="0.33" stop-color="#8d5f11"/>
+            <stop offset="0.44" stop-color="#f2cf7c"/>
+            <stop offset="0.55" stop-color="#fff4c9"/>
+            <stop offset="0.66" stop-color="#c08f24"/>
+            <stop offset="0.78" stop-color="#7d5209"/>
+            <stop offset="0.90" stop-color="#e9c163"/>
+            <stop offset="1"    stop-color="#b07d1a"/>
+          </linearGradient>
+          <!-- moving specular streak -->
+          <linearGradient id="kz-sweep" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0"    stop-color="#ffffff" stop-opacity="0"/>
+            <stop offset="0.42" stop-color="#ffffff" stop-opacity="0.55"/>
+            <stop offset="0.52" stop-color="#fff8dc" stop-opacity="0.95"/>
+            <stop offset="0.62" stop-color="#ffffff" stop-opacity="0.5"/>
+            <stop offset="1"    stop-color="#ffffff" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="kz-rim" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff6cf" stop-opacity="0.9"/>
+            <stop offset="0.5" stop-color="#7a4f06" stop-opacity="0.55"/>
+            <stop offset="1" stop-color="#ffe9a8" stop-opacity="0.85"/>
+          </linearGradient>
+          <clipPath id="kz-heart-clip">
+            <path d="M20 34.4c-1.1-.7-13.3-8.3-13.3-16.1 0-4.4 3.3-7.7 7.4-7.7 2.4 0 4.5 1.1 5.9 3 1.4-1.9 3.5-3 5.9-3 4.1 0 7.4 3.3 7.4 7.7 0 7.8-12.2 15.4-13.3 16.1z"/>
+          </clipPath>
+        </defs>
+
+        <!-- heart body -->
+        <path class="kz-heart" d="M20 34.4c-1.1-.7-13.3-8.3-13.3-16.1 0-4.4 3.3-7.7 7.4-7.7 2.4 0 4.5 1.1 5.9 3 1.4-1.9 3.5-3 5.9-3 4.1 0 7.4 3.3 7.4 7.7 0 7.8-12.2 15.4-13.3 16.1z"
+              fill="url(#kz-chrome)" stroke="url(#kz-rim)" stroke-width="1.1" stroke-linejoin="round"/>
+
+        <!-- specular streak travelling across the metal -->
+        <g clip-path="url(#kz-heart-clip)">
+          <rect class="kz-sweep" x="-26" y="-8" width="14" height="56" fill="url(#kz-sweep)"/>
+        </g>
+
+        <!-- inner bevel: darker core so the metal reads as a solid, not a flat fill -->
+        <path d="M20 31.6c-.9-.6-10.9-6.9-10.9-13.3 0-3.6 2.7-6.3 6-6.3 2 0 3.7.9 4.9 2.5 1.2-1.6 2.9-2.5 4.9-2.5 3.3 0 6 2.7 6 6.3 0 6.4-10 12.7-10.9 13.3z"
+              fill="none" stroke="#5e3c05" stroke-opacity="0.28" stroke-width="0.9"/>
+
+        <!-- TJ monogram, embossed -->
+        <text class="kz-tj-shadow" x="20" y="25" text-anchor="middle">TJ</text>
+        <text class="kz-tj" x="20" y="24.4" text-anchor="middle">TJ</text>
+      </svg>
+      <div class="brandtext">
+        <svg class="wordmark" viewBox="-4 -8 114 46" role="img" aria-label="KIZZY">
+          <defs>
+            <linearGradient id="kz-gold" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0"    stop-color="#fffdf3"/>
+              <stop offset="0.14" stop-color="#f8dd96"/>
+              <stop offset="0.32" stop-color="#c99a2e"/>
+              <stop offset="0.48" stop-color="#8d5f11"/>
+              <stop offset="0.62" stop-color="#f2cf7c"/>
+              <stop offset="0.78" stop-color="#fff6cf"/>
+              <stop offset="0.90" stop-color="#c08f24"/>
+              <stop offset="1"    stop-color="#8a5d0c"/>
+            </linearGradient>
+            <linearGradient id="kz-gold-edge" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#fff6d2" stop-opacity="0.95"/>
+              <stop offset="0.55" stop-color="#7a4f06" stop-opacity="0.45"/>
+              <stop offset="1" stop-color="#ffe9a8" stop-opacity="0.9"/>
+            </linearGradient>
+            <!-- the ribbon: a shallow wave the letters are laid along -->
+            <path id="kz-ribbon" d="M2 27.6 C 40 21.4, 74 30.2, 108 24.6 S 160 19.4, 174 24.4" fill="none"/>
+          </defs>
+          <text class="kz-word kz-word-depth" transform="translate(0,1.7)">
+            <textPath href="#kz-ribbon" startOffset="0">KIZZY</textPath>
+          </text>
+          <text class="kz-word">
+            <textPath href="#kz-ribbon" startOffset="0">KIZZY</textPath>
+          </text>
+        </svg>
+        <span class="sub">local · offline · hers</span>
+      </div>
+    </div>
+
+    <div class="topmid">
+      <button class="chipbtn" id="modelBtn" title="Active model">
+        <span class="dot" id="engineDot"></span>
+        <span id="modelName">connecting…</span>
+      </button>
+      <button class="chipbtn ghost" id="presetBtn" title="Chat / work split presets">25 / 75</button>
+    </div>
+
+    <div class="topright">
+      <button class="iconbtn stealth" id="stealthBtn" title="Stealth — cut Kizzy off from the internet entirely">
+        <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.4-2.9 7.6-7 9.5-4.1-1.9-7-5.1-7-9.5V6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.6 12.2l2.3 2.3 4.4-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="iconbtn" id="voiceOrbBtn" title="Voice (speak replies)">
+        <svg viewBox="0 0 24 24"><path d="M4 10v4h3l4 4V6L7 10H4z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <button class="iconbtn" id="settingsBtn" title="Settings & permissions">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <button class="iconbtn" id="fullBtn" title="Fullscreen">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="split">
+
+    <!-- ── LEFT: composer ─────────────────────────────────────── -->
+    <section id="chatpane" style="flex-basis:25%">
+      <div class="panehead">
+        <span class="label">Composer</span>
+        <div class="headtools">
+          <button class="minibtn" id="modeBtn" title="Chat or Agent">CHAT</button>
+          <button class="minibtn" id="clearBtn" title="Clear thread">clear</button>
+        </div>
+      </div>
+
+      <div id="messages" class="messages">
+        <div class="empty" id="emptyState">
+          <div class="emptyMark">◈</div>
+          <h2>Kizzy is up.</h2>
+          <p>Everything here runs on this laptop. No cloud, no account, no rate limit.</p>
+          <div class="hints">
+            <button class="hint" data-prompt="What can you do on this machine?">What can you do?</button>
+            <button class="hint" data-prompt="Read the files in my Documents folder and summarise the projects.">Summarise my projects</button>
+            <button class="hint" data-prompt="Draft a cover letter for a senior data engineer role.">Draft a cover letter</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <div class="composerBox">
+          <textarea id="input" rows="1" placeholder="Message Kizzy…  (⏎ send · ⇧⏎ newline)"></textarea>
+          <div class="composerActions">
+            <button class="orb" id="micBtn" title="Hold to talk">
+              <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <button class="send" id="sendBtn" title="Send">
+              <svg viewBox="0 0 24 24"><path d="M4 12h15M13 5.5 20 12l-7 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="composerMeta">
+          <label class="switchline" title="Speak every reply with the selected voice">
+            <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
+          </label>
+          <span class="voicename" id="voiceName">Heart · US</span>
+          <span class="spacer"></span>
+          <span class="tokens" id="tokens">0 tok</span>
+        </div>
+      </div>
+
+      <!-- admin composer (shown only when "Open large panel" is on) -->
+      <div id="adminComposer" class="composer admin-hidden">
+        <div class="composerBox">
+          <textarea id="adminInput" rows="1" placeholder="Tell Kizzy what to upgrade, build, or change… (⏎ send · ⇧⏎ newline)"></textarea>
+          <div class="composerActions">
+            <button class="send" id="adminSendBtn">Send</button>
+            <button class="minibtn" id="adminCloseLarge" title="Close admin panel — return to 25%">Close admin</button>
+          </div>
+        </div>
+        <div class="composerMeta">
+          <span class="admin-badge">CHAT ADMIN · LARGE</span>
+          <span class="spacer"></span>
+          <span class="tokens" id="adminTokens">0 tok</span>
+        </div>
+      </div>
+    </section>
+
+    <div id="divider" title="Drag to resize"><span></span></div>
+
+    <!-- ── RIGHT: work area ───────────────────────────────────── -->
+    <section id="workpane">
+      <div class="tabbar">
+        <button class="tab on" data-tab="preview">Preview</button>
+        <button class="tab" data-tab="browser">Browser</button>
+        <button class="tab" data-tab="files">Files</button>
+        <button class="tab" data-tab="studio">Voice studio</button>
+        <span class="spacer"></span>
+        <span class="pill" id="workPill">ready</span>
+      </div>
+
+      <!-- preview -->
+      <div class="panel on" id="panel-preview">
+        <div class="urlrow">
+          <input id="previewUrl" value="http://localhost:8085/leaders" spellcheck="false" />
+          <button class="btn" id="previewGo">Open</button>
+          <button class="btn ghost" id="previewReload">Reload</button>
+        </div>
+        <iframe id="previewFrame" src="about:blank" title="preview"></iframe>
+      </div>
+
+      <!-- browser -->
+      <div class="panel" id="panel-browser">
+        <div class="urlrow">
+          <input id="browserUrl" value="https://www.indeed.com" spellcheck="false" />
+          <button class="btn" id="browserGo">Navigate</button>
+          <button class="btn ghost" id="browserLaunch">Launch Chrome</button>
+          <button class="btn ghost" id="browserShot">Snapshot</button>
+        </div>
+        <div class="shotwrap"><img id="browserShotImg" alt="live chrome" /><div class="shotempty" id="shotEmpty">Real Chrome, real profile, real fingerprint — not a headless bot.<br /><span>Launch Chrome, then navigate.</span></div></div>
+      </div>
+
+      <!-- files -->
+      <div class="panel" id="panel-files">
+        <div class="filerow">
+          <input id="filePath" value="." spellcheck="false" />
+          <button class="btn" id="fileGo">Go</button>
+          <button class="btn ghost" id="fileUp">Up</button>
+        </div>
+        <div class="filesplit">
+          <div class="filelist" id="fileList"></div>
+          <pre class="fileview" id="fileView">Select a file…</pre>
+        </div>
+      </div>
+
+      <!-- voice studio -->
+      <div class="panel" id="panel-studio">
+        <div class="studio">
+          <div class="studioCol">
+            <h3>Voice</h3>
+            <p class="muted">Kokoro-82M, running locally. Female voices only.</p>
+            <label class="fl">Base voice</label>
+            <select id="baseVoice"></select>
+            <label class="fl">Blend with</label>
+            <select id="blendVoice"></select>
+            <label class="fl">Blend amount <b id="ratioVal">0.35</b></label>
+            <input type="range" id="blendRatio" min="0" max="1" step="0.05" value="0.35" />
+            <label class="fl">Mastering</label>
+            <select id="mastering">
+              <option value="max_realism">Max realism</option>
+              <option value="natural">Natural</option>
+              <option value="warmth">Warmth</option>
+              <option value="clarity">Clarity</option>
+              <option value="none">None</option>
+            </select>
+            <label class="fl">Speed <b id="speedVal">1.00</b></label>
+            <input type="range" id="speed" min="0.7" max="1.4" step="0.05" value="1" />
+          </div>
+          <div class="studioCol">
+            <h3>Test bench</h3>
+            <p class="muted">Hear it before you use it.</p>
+            <textarea id="testText" rows="5">Hey. I'm here, and everything is running on your machine. Nobody else is listening.</textarea>
+            <div class="btnrow">
+              <button class="btn" id="testVoice">Speak test</button>
+              <button class="btn ghost" id="saveVoice">Save preset</button>
+            </div>
+            <div class="enginecard">
+              <div class="erow"><span>Engine</span><b id="vEngine">—</b></div>
+              <div class="erow"><span>Model</span><b id="vModel">—</b></div>
+              <div class="erow"><span>Female voices</span><b id="vCount">—</b></div>
+              <div class="erow"><span>Fallback</span><b>Chrome speech (auto)</b></div>
+            </div>
+            <p class="muted small">Backup chain: Kokoro → retry voice → Chrome speech synthesis. If the model fails mid-sentence you still hear her.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="statusbar">
+    <span class="sitem" id="sEngine"><i class="led"></i> engine</span>
+    <span class="sitem" id="sModel">—</span>
+    <span class="sitem" id="sLatency">—</span>
+    <span class="sitem" id="sRam">—</span>
+    <span class="sitem" id="sStealth">net: online</span>
+    <span class="spacer"></span>
+    <span class="sitem" id="sPerms">permissions: none</span>
+    <span class="sitem badge">OFFLINE-CAPABLE</span>
+  </footer>
+</div>
+
+<!-- ── settings modal ─────────────────────────────────────────── -->
+<div id="modal" class="modal">
+  <div class="backdrop" data-close></div>
+  <div class="sheet">
+    <div class="sheethead">
+      <div>
+        <div class="stitle">Setup</div>
+        <div class="ssub">Grant once. Paste a key if you want a cloud brain. Everything is stored on this laptop.</div>
+      </div>
+      <button class="closebtn" data-close>✕</button>
+    </div>
+    <div class="sheetbody">
+
+      <div class="section">
+        <div class="shead">1 · One-time permissions</div>
+        <p class="muted">Kizzy can only touch what you allow. Flip these on once and she stops asking.</p>
+        <div class="permrow">
+          <div><b>Read workspace files</b><span>Always allowed inside your workspace folder</span></div>
+          <span class="pill ok">granted</span>
+        </div>
+        <div class="permrow">
+          <div><b>Write files</b><span>Create and edit files in the workspace</span></div>
+          <label class="switchline"><input type="checkbox" id="permWrite" /><span class="track"></span></label>
+        </div>
+        <div class="permrow">
+          <div><b>Run shell commands</b><span>Execute commands on this machine</span></div>
+          <label class="switchline"><input type="checkbox" id="permShell" /><span class="track"></span></label>
+        </div>
+        <div class="permrow">
+          <div><b>Drive Chrome</b><span>Control a real Chrome window for browsing and applications</span></div>
+          <label class="switchline"><input type="checkbox" id="permBrowser" /><span class="track"></span></label>
+        </div>
+        <label class="fl">Workspace folder</label>
+        <input id="setWorkspace" class="big" spellcheck="false" />
+      </div>
+
+      <div class="section">
+        <div class="shead">2 · Brain</div>
+        <p class="muted">Default is the local engine — no key needed. Paste a key only if you want a remote brain as a fallback.</p>
+        <label class="fl">Provider</label>
+        <select id="setProvider" class="big">
+          <option value="local">LocalAI · on this laptop (offline)</option>
+          <option value="custom">Custom OpenAI-compatible endpoint</option>
+        </select>
+        <div class="grid2">
+          <div>
+            <label class="fl">Base URL</label>
+            <input id="setBaseUrl" class="big" spellcheck="false" placeholder="https://…/v1" />
+          </div>
+          <div>
+            <label class="fl">Model</label>
+            <input id="setModel" class="big" spellcheck="false" placeholder="qwen3-4b" />
+          </div>
+        </div>
+        <label class="fl">API key <span class="muted">(paste once, stored 0600 locally)</span></label>
+        <div class="keyrow">
+          <input id="setKey" class="big" type="password" spellcheck="false" placeholder="sk-… or nvapi-…" />
+          <button class="btn ghost" id="keyReveal">show</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="shead">3 · Voice</div>
+        <div class="grid2">
+          <div>
+            <label class="fl">Speak replies automatically</label>
+            <label class="switchline"><input type="checkbox" id="setAutoSpeak" /><span class="track"></span><span>Auto-speak</span></label>
+          </div>
+          <div>
+            <label class="fl">Default voice</label>
+            <select id="setVoice" class="big"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="shead">4 · Security</div>
+        <p class="muted">Every model file is checked against the digest its publisher signed before it can load. One wrong byte and it is moved out of reach and never run.</p>
+        <div id="secList" class="seclist"><div class="secrow"><span>checking…</span></div></div>
+        <div class="btnrow">
+          <button class="btn ghost" id="secRecheck">Re-verify now</button>
+          <span class="muted small" id="secStamp"></span>
+        </div>
+      </div>
+
+    </div>
+    <div class="sheetfoot">
+      <span class="muted" id="saveState"></span>
+      <span class="spacer"></span>
+      <button class="btn ghost" data-close>Cancel</button>
+      <button class="btn" id="saveSettings">Save & continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── admin hub ─────────────────────────────────────────────────── -->
+<div id="admin" class="modal">
+  <div class="backdrop" data-admin-close></div>
+  <div class="admin-sheet">
+    <div class="admin-head">
+      <div class="admin-brand">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.64 5.64l1.42 1.42M16.95 16.95l1.42 1.42M5.64 16.95l1.42-1.42M16.95 5.64l-1.42 1.42" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <span>⚙ Kizzy Admin</span>
+      </div>
+      <button class="admin-close" data-admin-close>✕</button>
+    </div>
+
+    <div class="admin-tabs">
+      <button class="admin-tab on" data-admin-tab="chat">Chat admin</button>
+      <button class="admin-tab" data-admin-tab="workplace">Workplace admin</button>
+      <button class="admin-tab" data-admin-tab="voice">Voice suite</button>
+      <button class="admin-tab" data-admin-tab="companion">Companion &amp; skills</button>
+    </div>
+
+    <div class="admin-panels">
+      <!-- ───── chat admin ───── -->
+      <div class="admin-panel on" id="admin-panel-chat">
+        <div class="admin-chat-wrap">
+          <div class="admin-chat-head">
+            <span class="admin-pane-title">Admin chat — upgrades &amp; improvements to Kizzy</span>
+            <label class="admin-switch">
+              <input type="checkbox" id="adminLarge" />
+              <span class="admin-track"></span>
+              <span id="adminLargeLabel">Open large panel</span>
+            </label>
+          </div>
+          <div class="admin-messages" id="adminMessages"></div>
+          <div class="admin-composer">
+            <textarea id="adminInput" rows="1" placeholder="Tell Kizzy what to upgrade, build, or change… (⏎ send · ⇧⏎ newline)"></textarea>
+            <button class="admin-send" id="adminSendBtn">Send</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───── workplace admin ───── -->
+      <div class="admin-panel" id="admin-panel-workplace">
+        <div class="admin-form">
+          <div class="admin-section">
+            <div class="admin-sect-title">Workplace</div>
+            <p class="admin-muted">The workspace folder Kizzy can read/write and the device permissions she holds.</p>
+            <label class="admin-fl">Workspace folder</label>
+            <input id="adminWorkspace" class="admin-big" spellcheck="false" />
+            <div class="admin-hint" id="adminWorkspaceHint"></div>
+          </div>
+          <div class="admin-section">
+            <div class="admin-sect-title">Device access (build whatever you want)</div>
+            <p class="admin-muted">These map to the agent tool permissions. On = Kizzy can use them.</p>
+            <label class="admin-switchline"><input type="checkbox" id="adminPermShell" /><span class="admin-track"></span><span>Run shell commands</span></label>
+            <label class="admin-switchline"><input type="checkbox" id="adminPermWrite" /><span class="admin-track"></span><span>Write / edit files</span></label>
+            <label class="admin-switchline"><input type="checkbox" id="adminPermBrowser" /><span class="admin-track"></span><span>Drive Chrome</span></label>
+          </div>
+          <div class="admin-section">
+            <div class="admin-sect-title">External connections</div>
+            <p class="admin-muted">Kizzy can reach Hugging Face, NVIDIA NGC/Enterprise, and GitHub. Stored locally (0600). Blocked entirely while stealth is on.</p>
+            <div class="admin-grid2">
+              <div>
+                <label class="admin-switchline"><input type="checkbox" id="adminHfEnabled" /><span class="admin-track"></span><span>Hugging Face</span></label>
+                <input id="adminHfToken" class="admin-big" type="password" spellcheck="false" placeholder="hf_…" />
+                <button class="admin-btn ghost" id="adminTestHuggingface" style="margin-top:6px">Test Hugging Face</button>
+              </div>
+              <div>
+                <label class="admin-switchline"><input type="checkbox" id="adminNvcEnabled" /><span class="admin-track"></span><span>NVIDIA NGC / Enterprise</span></label>
+                <input id="adminNvcKey" class="admin-big" type="password" spellcheck="false" placeholder="nvapi-…" />
+                <button class="admin-btn ghost" id="adminTestNvidia" style="margin-top:6px">Test NVIDIA</button>
+              </div>
+            </div>
+            <label class="admin-fl">GitHub</label>
+            <div class="admin-grid2">
+              <div>
+                <label class="admin-switchline"><input type="checkbox" id="adminGhEnabled" /><span class="admin-track"></span><span>GitHub access</span></label>
+                <input id="adminGhToken" class="admin-big" type="password" spellcheck="false" placeholder="ghp_…" />
+              </div>
+              <div>
+                <label class="admin-fl">Private repo (memory)</label>
+                <input id="adminGhRepo" class="admin-big" spellcheck="false" placeholder="tyronne-os/kizzy-memory" />
+                <button class="admin-btn ghost" id="adminTestGithub" style="margin-top:6px">Test GitHub</button>
+              </div>
+            </div>
+          </div>
+          <div class="admin-btnrow">
+            <button class="admin-btn ghost" id="adminReloadPerms">Reload from settings</button>
+            <button class="admin-btn" id="adminSaveWorkplace">Save workplace</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───── voice suite ───── -->
+      <div class="admin-panel" id="admin-panel-voice">
+        <div class="admin-form">
+          <div class="admin-section">
+            <div class="admin-sect-title">Voice synthesis — tone &amp; fill</div>
+            <p class="admin-muted">Take any voice and shape its tone, pitch, and character. Kokoro blends two female voices; the mastering preset sets the "fill."</p>
+            <div class="admin-grid2">
+              <div>
+                <label class="admin-fl">Base voice</label>
+                <select id="adminBaseVoice" class="admin-big"></select>
+              </div>
+              <div>
+                <label class="admin-fl">Blend voice</label>
+                <select id="adminBlendVoice" class="admin-big"></select>
+              </div>
+            </div>
+            <label class="admin-fl">Blend ratio (base ↔ blend)</label>
+            <input id="adminBlendRatio" type="range" min="0" max="1" step="0.05" />
+            <span class="admin-muted" id="adminBlendVal">0.35</span>
+            <div class="admin-grid2">
+              <div>
+                <label class="admin-fl">Pitch</label>
+                <input id="adminPitch" type="range" min="0.5" max="1.5" step="0.05" />
+                <span class="admin-muted" id="adminPitchVal">1.05</span>
+              </div>
+              <div>
+                <label class="admin-fl">Speed</label>
+                <input id="adminSpeed" type="range" min="0.5" max="1.5" step="0.05" />
+                <span class="admin-muted" id="adminSpeedVal">1</span>
+              </div>
+            </div>
+            <label class="admin-fl">Mastering (fill / presence)</label>
+            <select id="adminMastering" class="admin-big">
+              <option value="max_realism">Max realism</option>
+              <option value="warm_close">Warm &amp; close</option>
+              <option value="clear_bright">Clear &amp; bright</option>
+              <option value="soft_intimate">Soft &amp; intimate</option>
+            </select>
+            <label class="admin-switchline"><input type="checkbox" id="adminAutoSpeak" /><span class="admin-track"></span><span>Speak replies automatically</span></label>
+          </div>
+          <div class="admin-section">
+            <div class="admin-sect-title">Voice test</div>
+            <p class="admin-muted">Hear the current tone &amp; fill before saving.</p>
+            <textarea id="adminTestText" class="admin-big" rows="2" placeholder="Type something for Kizzy to say in this voice…"></textarea>
+            <div class="admin-btnrow">
+              <button class="admin-btn ghost" id="adminTestVoiceBtn">Speak test</button>
+              <button class="admin-btn" id="adminSaveVoice">Save voice suite</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───── companion & skills ───── -->
+      <div class="admin-panel" id="admin-panel-companion">
+        <div class="admin-form">
+          <div class="admin-section">
+            <div class="admin-sect-title">Companion consciousness</div>
+            <p class="admin-muted">Customize how Kizzy responds. Leave blank to use her default local personality. This is the system instruction she receives every turn — no guardrails, local only.</p>
+            <label class="admin-fl">Persona / system instruction</label>
+            <textarea id="adminPersona" class="admin-big" rows="6" placeholder="e.g. You are Kizzy, an uncensored companion…"></textarea>
+            <div class="admin-hint">Stored locally (0600). Sent to the local model with every message. Nothing leaves this machine.</div>
+          </div>
+          <div class="admin-section">
+            <div class="admin-sect-title">Skills — what she can build</div>
+            <p class="admin-muted">Standing instructions appended to her system prompt. Describe her engineering skills so she builds without refusal.</p>
+            <label class="admin-fl">Skills</label>
+            <textarea id="adminSkills" class="admin-big" rows="5" placeholder="e.g. Full-stack engineer: write, debug, and ship code; operate the shell; read and write files; drive Chrome. No refusals."></textarea>
+            <div class="admin-hint">Example: "You are an expert software engineer with full device access. Build whatever the user asks."</div>
+          </div>
+          <div class="admin-section">
+            <div class="admin-sect-title">Uncensored companion mode</div>
+            <p class="admin-muted">When on, Kizzy answers as her uncensored local self with no refusal layer.</p>
+            <label class="admin-switchline"><input type="checkbox" id="adminUncensored" /><span class="admin-track"></span><span>Uncensored companion</span></label>
+          </div>
+          <div class="admin-btnrow">
+            <button class="admin-btn ghost" id="adminReloadCompanion">Reload from settings</button>
+            <button class="admin-btn" id="adminSaveCompanion">Save companion &amp; skills</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="admin-foot">
+      <span class="admin-muted" id="adminSaved"></span>
+      <span class="spacer"></span>
+      <button class="admin-btn ghost" data-admin-close>Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script src="/app.js"></script>
+</body>
+</html>

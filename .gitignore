@@ -1,0 +1,25 @@
+# Large model weights — re-downloadable from HF, pinned by digest in manifest.json
+*.gguf
+models/*.gguf
+
+# Logs (regenerated)
+logs/
+
+# Python environment (reinstallable)
+.venv/
+pylibs/
+
+# Cache
+cache/
+*.cache
+
+# Voice models (re-downloadable)
+voices/
+
+# Local state (user-specific, regenerated)
+data/header-cache.json
+data/settings.json
+
+# OS
+.DS_Store
+Thumbs.db

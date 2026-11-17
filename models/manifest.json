@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "models": {
+    "Qwen3.5-4B-Uncensored-Q4_K_M.gguf": {
+      "sha256": "79e28ecacf84e75b6056cf4059636d435aa9eb67795780f7b7dbc7d32a962741",
+      "size": 2707513696,
+      "recorded": "2026-11-17T05:21:46.979Z",
+      "source": "https://huggingface.co/HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive/resolve/c09cdbcdb1fefad6d335809d445621b5f5ba0c6e/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+      "repo": "HauhauCS/Qwen3.5-4B-Uncensored-HauhauCS-Aggressive",
+      "revision": "c09cdbcdb1fefad6d335809d445621b5f5ba0c6e",
+      "remotePath": "Qwen3.5-4B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf",
+      "localBytes": 2707513696,
+      "verifiedLocally": true
+    },
+    "Qwen3-1.7B-abliterated.Q4_K_M.gguf": {
+      "sha256": "6fb5977ef935e2a54c0bd5ec45e841d5ba4256b2223c25b4f707553abac8f448",
+      "size": 1107409024,
+      "recorded": "2026-11-16T23:55:00.000Z",
+      "source": "https://huggingface.co/mradermacher/Qwen3-1.7B-abliterated-GGUF/resolve/b87b1df5ecc209db872fed3e8a3ca5e1fd76c02a/Qwen3-1.7B-abliterated.Q4_K_M.gguf",
+      "repo": "mradermacher/Qwen3-1.7B-abliterated-GGUF",
+      "revision": "b87b1df5ecc209db872fed3e8a3ca5e1fd76c02a",
+      "remotePath": "Qwen3-1.7B-abliterated.Q4_K_M.gguf",
+      "localBytes": 1107409024,
+      "verifiedLocally": true
+    }
+  }
+}

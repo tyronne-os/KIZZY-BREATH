@@ -1,0 +1,836 @@
+/* ── KIZZY client ─────────────────────────────────────────────── */
+'use strict';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+const S = {
+  settings: null,
+  messages: [],
+  mode: 'chat',
+  streaming: false,
+  voices: [],
+  tab: 'preview',
+  tokens: 0,
+  rec: null,
+  listening: false,
+  stealth: false,
+};
+
+/* ── utils ─────────────────────────────────────────────────── */
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    headers: { 'content-type': 'application/json' },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const ct = r.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) return r;
+  return r.json();
+}
+
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateX(14px)'; el.style.transition = '.25s'; }, 3200);
+  setTimeout(() => el.remove(), 3600);
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmt(text) {
+  let h = esc(text);
+  h = h.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, l, code) => `<pre>${code.replace(/\n$/, '')}</pre>`);
+  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  return h;
+}
+
+function stripForSpeech(t) {
+  return t.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_#>`]/g, '').slice(0, 900);
+}
+
+/* ── boot ──────────────────────────────────────────────────── */
+async function boot() {
+  await Promise.all([loadSettings(), loadVoices(), health()]);
+  wireUI();
+  renderMessages();
+  setInterval(health, 12000);
+  if (!S.settings?.onboarded) openAdmin();
+}
+
+async function loadSettings() {
+  S.settings = await api('/api/settings');
+  $('#autoSpeak').checked = !!S.settings.voice?.autoSpeak;
+  applySplit(localStorage.getItem('kizzy.split') || '25');
+}
+
+async function health() {
+  try {
+    const h = await api('/api/health');
+    const ok = h.localai?.ok;
+    $('#engineDot').className = 'dot ' + (ok ? 'on' : 'err');
+    const model = h.model || h.localai?.models?.[0] || 'no model';
+    $('#modelName').textContent = model;
+    $('#sEngine').innerHTML = `<i class="led ${ok ? 'on' : 'err'}"></i>${ok ? 'engine live' : 'engine down'}`;
+    $('#sModel').textContent = ok ? `${h.localai.models.length} model${h.localai.models.length === 1 ? '' : 's'} · ${h.localai.ms}ms` : (h.localai?.error || '');
+    $('#sRam').textContent = `${(h.ram.free / 1e9).toFixed(1)}G free / ${(h.ram.total / 1e9).toFixed(0)}G`;
+    const p = h.permissions || {};
+    const on = ['shell', 'write', 'browser'].filter((k) => p[k]);
+    $('#sPerms').textContent = 'perms: ' + (on.length ? on.join(' · ') : 'read-only');
+    setStealthUI(h.stealth === true);
+    $('#workPill').textContent = ok ? 'ready' : 'engine down';
+  } catch (e) {
+    $('#engineDot').className = 'dot err';
+    $('#modelName').textContent = 'engine unreachable';
+    $('#sEngine').innerHTML = '<i class="led err"></i>engine down';
+  }
+}
+
+async function loadVoices() {
+  try {
+    const v = await api('/api/voice/voices');
+    S.voices = v.voices || [];
+    const opts = S.voices.map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('');
+    for (const id of ['#baseVoice', '#blendVoice', '#setVoice']) {
+      const el = $(id);
+      if (!el) continue;
+      el.innerHTML = opts;
+    }
+    const st = v.studio || {};
+    $('#baseVoice').value = st.baseVoice || 'af_heart';
+    $('#blendVoice').value = st.blendVoice || 'af_bella';
+    $('#blendRatio').value = st.blendRatio ?? 0.35;
+    $('#ratioVal').textContent = Number($('#blendRatio').value).toFixed(2);
+    $('#mastering').value = st.mastering || 'max_realism';
+    $('#speed').value = st.speed ?? 1;
+    $('#speedVal').textContent = Number($('#speed').value).toFixed(2);
+    updateVoiceName();
+
+    const h = await api('/api/voice/health');
+    $('#vEngine').textContent = h.ok ? 'kokoro-82m · live' : 'down';
+    $('#vModel').textContent = h.model || '—';
+    $('#vCount').textContent = h.voices ?? '—';
+  } catch {
+    toast('Voice service not reachable — Chrome speech fallback active', 'err');
+  }
+}
+
+function setStealthUI(on) {
+  S.stealth = on === true;
+  const b = $('#stealthBtn');
+  if (b) {
+    b.classList.toggle('active', S.stealth);
+    b.title = S.stealth ? 'Stealth ON — Kizzy has no route to the internet' : 'Stealth — cut Kizzy off from the internet entirely';
+  }
+  const s = $('#sStealth');
+  if (s) {
+    s.textContent = S.stealth ? 'net: STEALTH' : 'net: online';
+    s.classList.toggle('stealthOn', S.stealth);
+  }
+  document.body.classList.toggle('stealth', S.stealth);
+}
+
+function updateVoiceName() {  const id = $('#baseVoice').value;
+  const v = S.voices.find((x) => x.id === id);
+  $('#voiceName').textContent = v ? v.label : id || 'voice';
+}
+
+/* ── split / divider ───────────────────────────────────────── */
+function applySplit(pct) {
+  const p = Math.max(18, Math.min(62, parseFloat(pct) || 25));
+  $('#chatpane').style.flexBasis = p + '%';
+  $('#presetBtn').textContent = `${Math.round(p)} / ${Math.round(100 - p)}`;
+  localStorage.setItem('kizzy.split', String(p));
+}
+
+function initDivider() {
+  const d = $('#divider');
+  let dragging = false;
+  d.addEventListener('pointerdown', (e) => {
+    dragging = true; d.classList.add('drag'); d.setPointerCapture(e.pointerId);
+    document.body.style.cursor = 'col-resize';
+  });
+  d.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = $('#split').getBoundingClientRect();
+    applySplit(((e.clientX - rect.left) / rect.width) * 100);
+  });
+  d.addEventListener('pointerup', () => {
+    dragging = false; d.classList.remove('drag'); document.body.style.cursor = '';
+  });
+}
+
+/* ── chat ──────────────────────────────────────────────────── */
+function renderMessages() {
+  const box = $('#messages');
+  if (!S.messages.length) {
+    box.innerHTML = `
+      <div class="empty" id="emptyState">
+        <div class="emptyMark">◈</div>
+        <h2>Kizzy is up.</h2>
+        <p>Everything here runs on this laptop. No cloud, no account, no rate limit.</p>
+        <div class="hints">
+          <button class="hint" data-prompt="What can you do on this machine?">What can you do?</button>
+          <button class="hint" data-prompt="Read the files in my Documents folder and summarise the projects.">Summarise my projects</button>
+          <button class="hint" data-prompt="Draft a cover letter for a senior data engineer role.">Draft a cover letter</button>
+        </div>
+      </div>`;
+    $$('.hint').forEach((b) => b.addEventListener('click', () => {
+      $('#input').value = b.dataset.prompt; autosize(); send();
+    }));
+    return;
+  }
+  box.innerHTML = S.messages.map((m, i) => `
+    <div class="msg ${m.role}" data-i="${i}">
+      <div class="who">${m.role === 'user' ? 'you' : 'kizzy'}</div>
+      <div class="body">${fmt(m.content)}${m.streaming ? '<span class="cursor"></span>' : ''}</div>
+      ${(m.tools || []).map((t) => `<div class="tool ${t.ok === false ? 'err' : ''}"><b>${esc(t.name)}</b>${t.args ? ' ' + esc(JSON.stringify(t.args).slice(0, 180)) : ''}${t.output ? '\n' + esc(String(t.output).slice(0, 700)) : ''}</div>`).join('')}
+    </div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateLastMessage() {
+  const box = $('#messages');
+  const last = box.lastElementChild;
+  const m = S.messages[S.messages.length - 1];
+  if (!last || !m) return;
+  last.querySelector('.body').innerHTML = fmt(m.content) + (m.streaming ? '<span class="cursor"></span>' : '');
+  box.scrollTop = box.scrollHeight;
+}
+
+function autosize() {
+  const t = $('#input');
+  t.style.height = 'auto';
+  t.style.height = Math.min(t.scrollHeight, 180) + 'px';
+}
+
+async function send() {
+  const input = $('#input');
+  const text = input.value.trim();
+  if (!text || S.streaming) return;
+  input.value = ''; autosize();
+
+  S.messages.push({ role: 'user', content: text });
+  S.messages.push({ role: 'assistant', content: '', streaming: true, tools: [] });
+  renderMessages();
+  S.streaming = true;
+  $('#sendBtn').disabled = true;
+
+  const history = S.messages
+    .filter((m) => m.content && !m.streaming)
+    .slice(-12)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
+
+  const endpoint = S.mode === 'agent' ? '/api/agent' : '/api/chat';
+  const payload = { messages: history, model: S.settings?.model || undefined, temperature: S.settings?.temperature };
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const cur = () => S.messages[S.messages.length - 1];
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const chunks = S.mode === 'agent' ? buf.split('\n') : buf.split('\n\n');
+      buf = chunks.pop() || '';
+      for (const raw of chunks) {
+        const line = raw.trim();
+        if (!line) continue;
+        let obj;
+        try {
+          obj = JSON.parse(S.mode === 'agent' ? line : line.replace(/^data:\s*/, ''));
+        } catch { continue; }
+
+        if (obj.type === 'delta' && obj.text) {
+          cur().content += obj.text;
+          updateLastMessage();
+        } else if (obj.type === 'tool') {
+          cur().tools.push({ name: obj.name, args: obj.args });
+          updateLastMessage();
+        } else if (obj.type === 'tool_result') {
+          const t = cur().tools[cur().tools.length - 1];
+          if (t) { t.ok = obj.ok; t.output = typeof obj.output === 'string' ? obj.output : JSON.stringify(obj.output); }
+          updateLastMessage();
+        } else if (obj.type === 'usage') {
+          S.tokens += obj.usage.total_tokens || 0;
+          $('#tokens').textContent = `${S.tokens} tok`;
+        } else if (obj.type === 'error') {
+          cur().content += (cur().content ? '\n\n' : '') + `⚠ ${obj.message}`;
+          updateLastMessage();
+        }
+      }
+    }
+  } catch (e) {
+    const cur = S.messages[S.messages.length - 1];
+    cur.content += (cur.content ? '\n\n' : '') + `⚠ ${e.message}\n\nIs the engine running?  local-ai run --address 127.0.0.1:8080`;
+    toast('Engine error: ' + e.message, 'err');
+  } finally {
+    const cur = S.messages[S.messages.length - 1];
+    cur.streaming = false;
+    S.streaming = false;
+    $('#sendBtn').disabled = false;
+    updateLastMessage();
+    if ($('#autoSpeak').checked && cur.content) speak(stripForSpeech(cur.content));
+    refreshBrowserShotIfActive();
+  }
+}
+
+/* ── voice ─────────────────────────────────────────────────── */
+let audioEl = null;
+
+async function speak(text, voiceOverride) {
+  if (!text) return;
+  const voice = voiceOverride || $('#baseVoice').value;
+  try {
+    const r = await fetch('/api/voice/tts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        voice,
+        blend: $('#blendVoice').value,
+        ratio: Number($('#blendRatio').value),
+        mastering: $('#mastering').value,
+        speed: Number($('#speed').value),
+      }),
+    });
+    if (!r.ok) throw new Error('tts ' + r.status);
+    const blob = await r.blob();
+    if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
+    audioEl = new Audio(URL.createObjectURL(blob));
+    await audioEl.play();
+  } catch (e) {
+    // fallback: browser speech synthesis
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      const v = speechSynthesis.getVoices().find((x) => /female|samantha|zira|aria|jenny|google uk english female/i.test(x.name));
+      if (v) u.voice = v;
+      u.rate = 1.0; u.pitch = 1.05;
+      speechSynthesis.speak(u);
+      toast('Kokoro unavailable — using Chrome voice', '');
+    } catch {
+      toast('Voice failed: ' + e.message, 'err');
+    }
+  }
+}
+
+async function saveStudio() {
+  const body = {
+    baseVoice: $('#baseVoice').value,
+    blendVoice: $('#blendVoice').value,
+    blendRatio: Number($('#blendRatio').value),
+    mastering: $('#mastering').value,
+    speed: Number($('#speed').value),
+  };
+  await api('/api/voice/studio', { method: 'POST', body });
+  updateVoiceName();
+  return body;
+}
+
+function initMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#micBtn').title = 'Speech recognition unavailable'; return; }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.onresult = (ev) => {
+    let txt = '';
+    for (const r of ev.results) txt += r[0].transcript;
+    $('#input').value = txt;
+    autosize();
+    if (ev.results[ev.results.length - 1].isFinal) {
+      rec.stop();
+      setTimeout(() => { if ($('#input').value.trim()) send(); }, 120);
+    }
+  };
+  rec.onend = () => { S.listening = false; $('#micBtn').classList.remove('rec'); };
+  rec.onerror = (e) => { S.listening = false; $('#micBtn').classList.remove('rec'); if (e.error !== 'no-speech') toast('Mic: ' + e.error, 'err'); };
+  S.rec = rec;
+}
+
+/* ── tabs ──────────────────────────────────────────────────── */
+function setTab(name) {
+  S.tab = name;
+  $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+  $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + name));
+  if (name === 'files') loadFiles($('#filePath').value);
+  if (name === 'browser') refreshBrowserShot();
+}
+
+/* ── files ─────────────────────────────────────────────────── */
+async function loadFiles(p) {
+  try {
+    const d = await api('/api/fs/tree?path=' + encodeURIComponent(p));
+    $('#filePath').value = d.path;
+    $('#fileList').innerHTML = d.entries.map((e) => `
+      <div class="fileitem ${e.dir ? 'dir' : ''}" data-name="${esc(e.name)}" data-dir="${e.dir}">
+        <span class="ic">${e.dir ? '▸' : '·'}</span>
+        <span>${esc(e.name)}</span>
+        ${e.dir ? '' : `<span class="sz">${(e.size / 1024).toFixed(e.size > 1024 * 1024 ? 0 : 1)}k</span>`}
+      </div>`).join('') || '<div class="muted" style="padding:10px">empty</div>';
+
+    $$('.fileitem').forEach((el) => el.addEventListener('click', async () => {
+      const name = el.dataset.name;
+      const base = $('#filePath').value.replace(/\/$/, '');
+      const next = base === '.' ? name : base + '/' + name;
+      if (el.dataset.dir === 'true') return loadFiles(next);
+      try {
+        const f = await api('/api/fs/read?path=' + encodeURIComponent(next));
+        $('#fileView').textContent = f.content;
+      } catch (e) {
+        $('#fileView').textContent = 'cannot read: ' + e.message;
+      }
+    }));
+  } catch (e) {
+    toast('Files: ' + e.message, 'err');
+  }
+}
+
+/* ── browser ───────────────────────────────────────────────── */
+let shotTimer = null;
+
+async function refreshBrowserShot() {
+  try {
+    const st = await api('/api/chrome/status');
+    if (!st.ok) { $('#shotEmpty').style.display = 'block'; $('#browserShotImg').classList.remove('show'); return; }
+    const r = await fetch('/api/chrome/shot');
+    if (!r.ok) return;
+    const blob = await r.blob();
+    const img = $('#browserShotImg');
+    if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    const u = URL.createObjectURL(blob);
+    img.dataset.url = u;
+    img.src = u;
+    img.classList.add('show');
+    $('#shotEmpty').style.display = 'none';
+  } catch {}
+}
+
+function refreshBrowserShotIfActive() {
+  if (S.tab === 'browser') refreshBrowserShot();
+}
+
+/* ── settings modal ────────────────────────────────────────── */
+async function renderSecurity() {
+  const box = $('#secList');
+  if (!box) return;
+  box.innerHTML = '<div class="secrow"><span>hashing model files…</span></div>';
+  try {
+    const s = await api('/api/security');
+    const rows = (s.models || []).map((m) => `
+      <div class="secrow ${m.ok ? 'good' : 'bad'}">
+        <span class="secdot"></span>
+        <div class="secbody">
+          <b>${esc(m.file)}</b>
+          <span>${esc(m.reason)}${m.sha256 ? ` · sha256 ${esc(m.sha256.slice(0, 16))}…` : ''}</span>
+        </div>
+        <span class="pill ${m.ok ? 'ok' : 'no'}">${m.ok ? 'verified' : 'untrusted'}</span>
+      </div>`).join('');
+    box.innerHTML = rows || '<div class="secrow"><span>no model files present</span></div>';
+    $('#secStamp').textContent = 'checked ' + new Date(s.checkedAt).toLocaleTimeString();
+  } catch (e) {
+    box.innerHTML = `<div class="secrow bad"><span>check failed: ${esc(e.message)}</span></div>`;
+  }
+}
+
+function openSettings() {
+  const s = S.settings || {};
+  $('#permWrite').checked = !!s.permissions?.write;
+  $('#permShell').checked = !!s.permissions?.shell;
+  $('#permBrowser').checked = !!s.permissions?.browser;
+  $('#setWorkspace').value = s.workspace || '';
+  $('#setProvider').value = s.provider || 'local';
+  const p = s.providers?.[s.provider] || s.providers?.local || {};
+  $('#setBaseUrl').value = p.baseUrl || '';
+  $('#setModel').value = s.model || p.model || '';
+  $('#setKey').value = p.apiKey || '';
+  $('#setAutoSpeak').checked = !!s.voice?.autoSpeak;
+  $('#setVoice').value = $('#baseVoice').value;
+  $('#modal').classList.add('show');
+  renderSecurity();
+}
+
+async function saveSettings() {
+  const provider = $('#setProvider').value;
+  const body = {
+    onboarded: true,
+    provider,
+    model: $('#setModel').value.trim(),
+    workspace: $('#setWorkspace').value.trim() || S.settings.workspace,
+    permissions: {
+      write: $('#permWrite').checked,
+      shell: $('#permShell').checked,
+      browser: $('#permBrowser').checked,
+    },
+    voice: { autoSpeak: $('#setAutoSpeak').checked },
+    providers: {
+      [provider]: {
+        ...(S.settings.providers?.[provider] || {}),
+        baseUrl: $('#setBaseUrl').value.trim(),
+        apiKey: $('#setKey').value,
+        model: $('#setModel').value.trim(),
+      },
+    },
+  };
+  S.settings = await api('/api/settings', { method: 'POST', body });
+
+  /* the voice picked in setup must actually become the voice, not just a stored preference */
+  const chosen = $('#setVoice').value;
+  if (chosen && chosen !== $('#baseVoice').value) {
+    $('#baseVoice').value = chosen;
+    await saveStudio();
+    updateVoiceName();
+  }
+
+  $('#autoSpeak').checked = !!S.settings.voice?.autoSpeak;
+  $('#modal').classList.remove('show');
+  toast('Saved · permissions applied', 'ok');
+  health();
+}
+
+/* ── admin hub ─────────────────────────────────────────────────── */
+S.adminTab = 'chat';
+S.adminLarge = false;
+S.adminMessages = [];
+S.adminStreaming = false;
+
+async function openAdmin() {
+  const s = S.settings || {};
+  $('#adminWorkspace').value = s.workspace || '';
+  $('#adminWorkspaceHint').textContent = '';
+  $('#adminPermShell').checked = !!s.permissions?.shell;
+  $('#adminPermWrite').checked = !!s.permissions?.write;
+  $('#adminPermBrowser').checked = !!s.permissions?.browser;
+  $('#adminPersona').value = s.kizzyPersona || '';
+  $('#adminSkills').value = s.kizzySkills || '';
+  $('#adminUncensored').checked = !!(s.kizzyPersona || s.kizzySkills);
+
+  await renderConnections();
+  await loadAdminVoices();
+  setAdminTab('chat');
+  $('#admin').classList.add('show');
+}
+
+async function setAdminTab(name) {
+  S.adminTab = name;
+  $$('.admin-tab').forEach((t) => t.classList.toggle('on', t.dataset.adminTab === name));
+  $$('.admin-panel').forEach((p) => p.classList.toggle('on', p.id === 'admin-panel-' + name));
+  if (name === 'voice') await loadAdminVoices();
+}
+
+async function renderConnections() {
+  try {
+    const c = await api('/api/connections');
+    const con = c.connections || {};
+    const fill = (id, val) => { const el = $(id); if (el) el.value = val || ''; };
+    fill('#adminHfToken', con.huggingface?.token);
+    fill('#adminNvcKey', con.nvidia?.apiKey);
+    fill('#adminGhToken', con.github?.token);
+    fill('#adminGhRepo', con.github?.repo);
+    $('#adminHfEnabled').checked = !!con.huggingface?.enabled;
+    $('#adminNvcEnabled').checked = !!con.nvidia?.enabled;
+    $('#adminGhEnabled').checked = !!con.github?.enabled;
+  } catch (e) {
+    toast('Connections: ' + e.message, 'err');
+  }
+}
+
+async function loadAdminVoices() {
+  const base = $('#adminBaseVoice'), blend = $('#adminBlendVoice');
+  if (!base) return;
+  const opts = S.voices.map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('');
+  if (base) { base.innerHTML = opts; base.value = $('#baseVoice').value || 'af_heart'; }
+  if (blend) { blend.innerHTML = opts; blend.value = $('#blendVoice').value || 'af_bella'; }
+  $('#adminBlendRatio').value = $('#blendRatio').value ?? 0.35;
+  $('#adminBlendVal').textContent = $('#adminBlendRatio').value;
+  $('#adminPitch').value = $('#speed') ? 1.05 : 1.05;
+  $('#adminPitchVal').textContent = '1.05';
+  $('#adminSpeed').value = $('#speed').value ?? 1;
+  $('#adminSpeedVal').textContent = $('#speed').value ?? 1;
+  $('#adminMastering').value = $('#mastering').value || 'max_realism';
+  $('#adminAutoSpeak').checked = !!(S.settings?.voice?.autoSpeak);
+}
+
+async function saveAdmin() {
+  const s = {
+    onboarded: true,
+    workspace: $('#adminWorkspace').value.trim() || S.settings.workspace,
+    permissions: {
+      shell: $('#adminPermShell').checked,
+      write: $('#adminPermWrite').checked,
+      browser: $('#adminPermBrowser').checked,
+    },
+    kizzyPersona: $('#adminPersona').value.trim(),
+    kizzySkills: $('#adminSkills').value.trim(),
+    voice: { autoSpeak: $('#adminAutoSpeak').checked },
+  };
+  await api('/api/settings', { method: 'POST', body: s });
+
+  const con = {
+    huggingface: { enabled: $('#adminHfEnabled').checked, token: $('#adminHfToken').value.trim() },
+    nvidia:      { enabled: $('#adminNvcEnabled').checked, apiKey: $('#adminNvcKey').value.trim() },
+    github:      { enabled: $('#adminGhEnabled').checked, token: $('#adminGhToken').value.trim(), repo: $('#adminGhRepo').value.trim() },
+  };
+  await api('/api/connections', { method: 'POST', body: con });
+
+  /* apply voice suite to the active studio */
+  $('#baseVoice').value = $('#adminBaseVoice').value;
+  $('#blendVoice').value = $('#adminBlendVoice').value;
+  $('#blendRatio').value = $('#adminBlendRatio').value;
+  $('#mastering').value = $('#adminMastering').value;
+  $('#speed').value = $('#adminSpeed').value;
+  await saveStudio();
+  updateVoiceName();
+
+  $('#adminSaved').textContent = 'Saved · applied to Kizzy';
+  setTimeout(() => $('#adminSaved').textContent = '', 2000);
+  toast('Admin settings saved', 'ok');
+}
+
+async function testConnection(provider) {
+  const btn = $(`#adminTest${provider.charAt(0).toUpperCase() + provider.slice(1)}`);
+  const before = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'testing…'; btn.disabled = true; }
+  try {
+    const r = await api(`/api/connections/${provider}/test`, { method: 'POST', body: {} });
+    toast(`${provider}: ${r.ok ? 'reachable (' + r.status + ')' : 'failed — ' + (r.error || r.blocked ? 'blocked by stealth' : '')}`, r.ok ? 'ok' : 'err');
+  } catch (e) {
+    toast(`${provider}: ${e.message}`, 'err');
+  } finally {
+    if (btn) { btn.textContent = before; btn.disabled = false; }
+  }
+}
+
+/* ── admin chat (talks to Kizzy with her current persona/skills) ───── */
+async function renderAdminMessages() {
+  const box = $('#adminMessages');
+  if (!S.adminMessages.length) {
+    box.innerHTML = '<div class="admin-msg kizzy"><div class="who">kizzy</div><div class="body">Admin channel open. Tell me what to upgrade, build, or change — it lands live.</div></div>';
+    return;
+  }
+  box.innerHTML = S.adminMessages.map((m) => `
+    <div class="admin-msg ${m.role === 'user' ? 'user' : 'kizzy'}">
+      <div class="who">${m.role === 'user' ? 'you' : 'kizzy'}</div>
+      <div class="body">${fmt(m.content)}${m.streaming ? '<span class="cursor"></span>' : ''}</div>
+    </div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendAdmin() {
+  const input = $('#adminInput');
+  const text = input.value.trim();
+  if (!text || S.adminStreaming) return;
+  input.value = '';
+  S.adminMessages.push({ role: 'user', content: text });
+  S.adminMessages.push({ role: 'assistant', content: '', streaming: true });
+  S.adminStreaming = true;
+  $('#adminSendBtn').disabled = true;
+  renderAdminMessages();
+
+  const history = S.adminMessages
+    .filter((m) => m.content && !m.streaming)
+    .slice(-12)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
+
+  const persona = $('#adminPersona').value.trim() || (S.settings?.kizzyPersona || '');
+  const skills = $('#adminSkills').value.trim() || (S.settings?.kizzySkills || '');
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ messages: history, systemOverride: persona, extraSystem: skills }),
+    });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const cur = () => S.adminMessages[S.adminMessages.length - 1];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const chunks = buf.split('\n\n');
+      buf = chunks.pop() || '';
+      for (const raw of chunks) {
+        const line = raw.trim();
+        if (!line || !line.startsWith('data:')) continue;
+        let obj; try { obj = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (obj.type === 'delta' && obj.text) { cur().content += obj.text; renderAdminMessages(); }
+        else if (obj.type === 'error') { cur().content += '\n\n⚠ ' + obj.message; renderAdminMessages(); }
+      }
+    }
+  } catch (e) {
+    const cur = S.adminMessages[S.adminMessages.length - 1];
+    cur.content += '\n\n⚠ ' + e.message;
+    renderAdminMessages();
+  } finally {
+    const cur = S.adminMessages[S.adminMessages.length - 1];
+    cur.streaming = false;
+    S.adminStreaming = false;
+    $('#adminSendBtn').disabled = false;
+    renderAdminMessages();
+    if ($('#adminAutoSpeak').checked && cur.content) speak(stripForSpeech(cur.content));
+  }
+}
+
+function toggleAdminLarge() {
+  const on = $('#adminLarge').checked;
+  S.adminLarge = on;
+  $('#adminLargeLabel').textContent = on ? 'Return to 25%' : 'Open large panel';
+  applySplit(on ? '62' : '25');
+  toast(on ? 'Admin panel large — Kizzy listens' : 'Back to 25 / 75', '');
+}
+function wireUI() {
+  initDivider();
+  initMic();
+
+  $('#sendBtn').addEventListener('click', send);
+  $('#input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  $('#input').addEventListener('input', autosize);
+
+  $('#micBtn').addEventListener('click', () => {
+    if (!S.rec) return toast('Speech recognition unavailable in this browser', 'err');
+    if (S.listening) { S.rec.stop(); return; }
+    try { S.rec.start(); S.listening = true; $('#micBtn').classList.add('rec'); } catch {}
+  });
+
+  $('#modeBtn').addEventListener('click', () => {
+    S.mode = S.mode === 'chat' ? 'agent' : 'chat';
+    $('#modeBtn').textContent = S.mode.toUpperCase();
+    $('#modeBtn').classList.toggle('on', S.mode === 'agent');
+    toast(S.mode === 'agent' ? 'Agent mode — can use tools' : 'Chat mode — talk only');
+  });
+
+  $('#clearBtn').addEventListener('click', () => { S.messages = []; S.tokens = 0; $('#tokens').textContent = '0 tok'; renderMessages(); });
+
+  $('#presetBtn').addEventListener('click', () => {
+    const cur = parseFloat(localStorage.getItem('kizzy.split') || '25');
+    applySplit(cur < 30 ? '40' : cur < 45 ? '50' : '25');
+  });
+
+  $('#stealthBtn').addEventListener('click', async () => {
+    const r = await api('/api/stealth', { method: 'POST', body: { on: !S.stealth } });
+    setStealthUI(r.stealth);
+    toast(r.stealth ? 'Stealth on — Kizzy is off the internet, everything local still runs' : 'Stealth off — internet reachable again', r.stealth ? 'ok' : '');
+  });
+
+  $('#voiceOrbBtn').addEventListener('click', () => {    const on = !$('#autoSpeak').checked;
+    $('#autoSpeak').checked = on;
+    $('#voiceOrbBtn').classList.toggle('active', on);
+    if (on) speak('Voice is on. I am right here.');
+  });
+  $('#autoSpeak').addEventListener('change', (e) => $('#voiceOrbBtn').classList.toggle('active', e.target.checked));
+
+  $('#settingsBtn').addEventListener('click', openAdmin);
+  $('#fullBtn').addEventListener('click', () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+
+  $$('.tab').forEach((t) => t.addEventListener('click', () => setTab(t.dataset.tab)));
+  $$('[data-close]').forEach((b) => b.addEventListener('click', () => $('#modal').classList.remove('show')));
+  $('#saveSettings').addEventListener('click', saveSettings);
+  $('#secRecheck')?.addEventListener('click', async () => {
+    await api('/api/security/recheck', { method: 'POST', body: {} });
+    renderSecurity();
+  });
+  $('#keyReveal').addEventListener('click', () => {
+    const k = $('#setKey');
+    k.type = k.type === 'password' ? 'text' : 'password';
+    $('#keyReveal').textContent = k.type === 'password' ? 'show' : 'hide';
+  });
+
+  $('#previewGo').addEventListener('click', () => { $('#previewFrame').src = $('#previewUrl').value; });
+  $('#previewReload').addEventListener('click', () => { const f = $('#previewFrame'); f.src = f.src; });
+  $('#previewUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#previewGo').click(); });
+
+  $('#browserLaunch').addEventListener('click', async () => {
+    const r = await api('/api/chrome/launch', { method: 'POST' });
+    if (r.ok) { toast('Chrome debugging session ready', 'ok'); setTimeout(refreshBrowserShot, 1200); }
+    else toast(r.error || 'launch failed', 'err');
+  });
+  $('#browserGo').addEventListener('click', async () => {
+    const r = await api('/api/chrome/navigate', { method: 'POST', body: { url: $('#browserUrl').value } });
+    if (r.ok) { toast('Navigated', 'ok'); setTimeout(refreshBrowserShot, 1800); }
+    else toast(r.error || 'navigate failed', 'err');
+  });
+  $('#browserShot').addEventListener('click', refreshBrowserShot);
+  $('#browserUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#browserGo').click(); });
+
+  $('#fileGo').addEventListener('click', () => loadFiles($('#filePath').value));
+  $('#fileUp').addEventListener('click', () => {
+    const p = $('#filePath').value.replace(/\/[^/]+$/, '') || '.';
+    loadFiles(p || '.');
+  });
+  $('#filePath').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadFiles($('#filePath').value); });
+
+  $('#baseVoice').addEventListener('change', () => { updateVoiceName(); saveStudio(); });
+  $('#blendVoice').addEventListener('change', saveStudio);
+  $('#blendRatio').addEventListener('input', (e) => { $('#ratioVal').textContent = Number(e.target.value).toFixed(2); });
+  $('#blendRatio').addEventListener('change', saveStudio);
+  $('#mastering').addEventListener('change', saveStudio);
+  $('#speed').addEventListener('input', (e) => { $('#speedVal').textContent = Number(e.target.value).toFixed(2); });
+  $('#speed').addEventListener('change', saveStudio);
+  $('#testVoice').addEventListener('click', () => speak($('#testText').value));
+  $('#saveVoice').addEventListener('click', async () => { await saveStudio(); toast('Voice preset saved', 'ok'); });
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openAdmin(); }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#input').focus(); }
+    if (e.key === 'Escape') { $('#modal').classList.remove('show'); $('#admin').classList.remove('show'); }
+  });
+
+  /* admin hub wiring */
+  $$('.admin-tab').forEach((t) => t.addEventListener('click', () => setAdminTab(t.dataset.adminTab)));
+  $$('[data-admin-close]').forEach((b) => b.addEventListener('click', () => $('#admin').classList.remove('show')));
+  $('#adminLarge').addEventListener('change', toggleAdminLarge);
+  $('#adminCloseLarge').addEventListener('click', () => { $('#adminLarge').checked = false; toggleAdminLarge(); });
+  $('#adminSendBtn').addEventListener('click', sendAdmin);
+  $('#adminInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAdmin(); }
+  });
+  $('#adminInput').addEventListener('input', () => {
+    $('#adminInput').style.height = 'auto';
+    $('#adminInput').style.height = Math.min($('#adminInput').scrollHeight, 120) + 'px';
+  });
+  $('#adminSaveWorkplace').addEventListener('click', saveAdmin);
+  $('#adminReloadPerms').addEventListener('click', openAdmin);
+  $('#adminSaveCompanion').addEventListener('click', saveAdmin);
+  $('#adminReloadCompanion').addEventListener('click', openAdmin);
+  $('#adminSaveVoice').addEventListener('click', saveAdmin);
+  $('#adminTestVoiceBtn').addEventListener('click', () => speak($('#adminTestText').value));
+  $('#adminBlendRatio').addEventListener('input', (e) => { $('#adminBlendVal').textContent = Number(e.target.value).toFixed(2); });
+  $('#adminPitch').addEventListener('input', (e) => { $('#adminPitchVal').textContent = Number(e.target.value).toFixed(2); });
+  $('#adminSpeed').addEventListener('input', (e) => { $('#adminSpeedVal').textContent = Number(e.target.value).toFixed(2); });
+
+  /* connection tests */
+  $$('[id^="adminTest"]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const prov = b.id.replace('adminTest', '');
+      testConnection(prov.charAt(0).toLowerCase() + prov.slice(1));
+    });
+  });
+
+  setInterval(() => { if (S.tab === 'browser') refreshBrowserShot(); }, 3000);
+}
+
+boot();
