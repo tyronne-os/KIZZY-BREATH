@@ -804,6 +804,12 @@ async function loadAdminVoices() {
 }
 
 async function saveAdmin() {
+  const prog = $('#adminProgress');
+  const bar = $('#adminProgressBar');
+  prog.style.display = 'block';
+  let p = 0;
+  const setP = (v) => { p = v; bar.style.width = p + '%'; };
+  setP(5);
   const s = {
     onboarded: true,
     workspace: $('#adminWorkspace').value.trim() || S.settings.workspace,
@@ -816,7 +822,9 @@ async function saveAdmin() {
     kizzySkills: $('#adminSkills').value.trim(),
     voice: { autoSpeak: $('#adminAutoSpeak').checked },
   };
+  setP(25);
   await api('/api/settings', { method: 'POST', body: s });
+  setP(60);
 
   /* apply voice suite to the active studio */
   $('#baseVoice').value = $('#adminBaseVoice').value;
@@ -824,11 +832,12 @@ async function saveAdmin() {
   $('#blendRatio').value = $('#adminBlendRatio').value;
   $('#mastering').value = $('#adminMastering').value;
   $('#speed').value = $('#adminSpeed').value;
+  setP(80);
   await saveStudio();
   updateVoiceName();
-
+  setP(100);
   $('#adminSaved').textContent = 'Saved · applied to Kizzy';
-  setTimeout(() => $('#adminSaved').textContent = '', 2000);
+  setTimeout(() => { $('#adminSaved').textContent = ''; prog.style.display = 'none'; bar.style.width = '0%'; }, 2000);
   toast('Admin settings saved', 'ok');
 }
 
