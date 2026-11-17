@@ -544,6 +544,15 @@
             <label class="admin-fl">Persona / system instruction</label>
             <textarea id="adminPersona" class="admin-big" rows="6" placeholder="e.g. You are Kizzy, an uncensored companion…"></textarea>
             <div class="admin-hint">Stored locally (0600). Sent to the local model with every message. Nothing leaves this machine.</div>
+            <div class="admin-section">
+              <div class="admin-sect-title">Style training uploads</div>
+              <p class="admin-muted">Upload videos, wav, ebooks, or paste YouTube URL. Kizzy will emulate tone/dialect/intimate communication style from what you upload.</p>
+              <input type="file" id="adminStyleUpload" multiple accept="video/*,audio/*,.pdf,.epub,.txt,.md"/>
+              <div id="adminStyleGallery" class="admin-gallery"></div>
+              <label class="admin-fl">YouTube / URL ingest</label>
+              <input id="adminStyleUrl" class="admin-big" placeholder="https://youtube.com/watch?v=... or https://berylize.com/..."/>
+              <textarea id="adminStyleNote" class="admin-big" rows="3" placeholder="Describe behavior/voice/personality you want her to emulate…"></textarea>
+            </div>
           </div>
           <div class="admin-section">
             <div class="admin-sect-title">Skills — what she can build</div>
@@ -568,7 +577,10 @@
     <div class="admin-foot">
       <span class="admin-muted" id="adminSaved"></span>
       <span class="spacer"></span>
-      <button class="admin-btn ghost" data-admin-close>Close</button>
+      <div class="progress-meter" id="adminProgress" style="display:none;width:200px;height:8px;background:var(--panel3);border-radius:4px;overflow:hidden;margin-right:12px">
+        <div id="adminProgressBar" style="width:0%;height:100%;background:linear-gradient(90deg,#c99a2e,#f2cf7c);transition:width 0.3s"></div>
+      </div>
+      <button class="admin-btn" id="adminSaveBtn">Save</button>
     </div>
   </div>
 </div>
