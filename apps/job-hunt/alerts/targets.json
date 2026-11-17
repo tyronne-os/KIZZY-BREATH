@@ -1,0 +1,57 @@
+{
+  "email_hash": "ffd582eba04aa3b000060149bc3f5a9354c7431192c3131773eb3033b6e1312a",
+  "alert_examples": [
+    {
+      "source": "LinkedIn",
+      "role": "Generative AI Engineer",
+      "company": "Fonzi AI",
+      "location": "San Francisco Bay Area (On-site)",
+      "salary": "$170K-$235K / year"
+    },
+    {
+      "source": "LinkedIn",
+      "role": "Founding Engineer",
+      "company": "Fonzi AI",
+      "location": "San Francisco Bay Area (On-site)",
+      "salary": "$175K-$240K / year"
+    },
+    {
+      "source": "LinkedIn",
+      "role": "Senior Agentic AI Engineer — Healthcare AI",
+      "company": "Deloitte",
+      "location": "San Francisco, CA (Hybrid)",
+      "status": "Actively recruiting"
+    },
+    {
+      "source": "LinkedIn",
+      "role": "Lead Forward Deployed Engineer, Frontier GenAI",
+      "company": "Deloitte",
+      "location": "San Jose, CA (Hybrid)",
+      "status": "Actively recruiting"
+    },
+    {
+      "source": "LinkedIn",
+      "role": "Senior Forward Deployed Engineer, AI Agents",
+      "company": "CoreWeave",
+      "location": "San Francisco, CA (On-site)"
+    },
+    {
+      "source": "LinkedIn",
+      "role": "Member of Technical Staff (AI Software Engineer, Agent Engine)",
+      "company": "Perplexity",
+      "location": "San Francisco, CA (On-site)",
+      "salary": "$250K-$405K / year"
+    }
+  ],
+  "target_keywords": [
+    "Generative AI Engineer",
+    "Founding AI Engineer",
+    "Senior Agentic AI Engineer",
+    "Lead Forward Deployed Engineer",
+    "Senior Forward Deployed Engineer",
+    "AI Agents",
+    "Agent Engine",
+    "Forward Deployment Engineer"
+  ],
+  "target_companies": ["Fonzi AI", "Deloitte", "CoreWeave", "Perplexity", "Beryl Labs"]
+}
