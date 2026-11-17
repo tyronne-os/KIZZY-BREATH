@@ -22,3 +22,6 @@ Enable Kizzy to operate on LinkedIn Premium pages with zero-trust automation.
 3. Score fit using target_keywords
 4. Draft outreach / application materials
 5. Present for approval
+
+## Urgency Directive
+User is open to jobs outside field. Immediate hire needed. Prioritize speed and volume. Apply to any relevant opening, do not filter strictly by field match.

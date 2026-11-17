@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<head><title>Kizzy Reports</title></head>
+<body>
+<h1>Job Application Reports</h1>
+<p>Urgency: OPEN TO ALL ROLES - IMMEDIATE HIRE NEEDED</p>
+<div id="report">Loading...</div>
+<script>
+fetch('/api/job/report')
+  .then(r=>r.json())
+  .then(d=>document.getElementById('report').innerText=JSON.stringify(d,null,2));
+</script>
+</body>
+</html>
