@@ -1,12 +1,16 @@
 {
   "identity": "Tyronne Spencer Jacques",
-  "name_variants": ["Tyronne Spencer-Jacques", "Tyronne Jacques"],
+  "name_variants": [
+    "Tyronne Spencer-Jacques",
+    "Tyronne Jacques"
+  ],
   "contact": {
     "address": "2238 Windermere Way, Powder Springs, Georgia 30127",
     "phone": "985-789-0096",
     "email": "tjengineer@berylize.com",
     "website": "www.berylize.com",
-    "linkedin": "https://www.linkedin.com/in/tj-jacques-forward-deployment-engineer-beryl-labs/"
+    "linkedin": "https://www.linkedin.com/in/tj-jacques-forward-deployment-engineer-beryl-labs/",
+    "indeed": "https://profile.indeed.com/?hl=en_US&co=US&from=gnav-homepage"
   },
   "summary": "Results-driven professional spanning technical maintenance coordination, large-scale systems framework development, and AI integration.",
   "skills": [
@@ -24,25 +28,47 @@
       "company": "The ASR Group (Domino Sugar)",
       "role": "Maintenance Planner - Packaging",
       "period": "2012-11 to Present",
-      "highlights": ["LLM-driven predictive maintenance", "Cross-department workflow coordination"]
+      "highlights": [
+        "LLM-driven predictive maintenance",
+        "Cross-department workflow coordination"
+      ]
     },
     {
       "company": "Berylize.com",
       "role": "Lead Technical Engineer",
       "period": "2023-01 to Present",
-      "highlights": ["AI + video conferencing UI", "Real-time interactive virtual environments"]
+      "highlights": [
+        "AI + video conferencing UI",
+        "Real-time interactive virtual environments"
+      ]
     },
     {
       "company": "Sears Credit",
       "role": "Group Asset Manager",
       "period": "1998-05 to 2005-09",
-      "highlights": ["Portfolio asset management", "Resource optimization"]
+      "highlights": [
+        "Portfolio asset management",
+        "Resource optimization"
+      ]
     }
   ],
   "education": [
-    {"degree": "Bachelor's in Business", "school": "Tulane University", "year": 1994},
-    {"cert": "AWS Cloud Services Certification", "issuer": "LSU", "year": 2024},
-    {"cert": "AI Engineering & LLM for Data Science", "issuer": "LSU Bootcamp"}
+    {
+      "degree": "Bachelor's in Business",
+      "school": "Tulane University",
+      "year": 1994
+    },
+    {
+      "cert": "AWS Cloud Services Certification",
+      "issuer": "LSU",
+      "year": 2024
+    },
+    {
+      "cert": "AI Engineering & LLM for Data Science",
+      "issuer": "LSU Bootcamp"
+    }
   ],
-  "source_files": ["documents/Tyronne_Jacques_Application_Combined (1).pdf"]
+  "source_files": [
+    "documents/Tyronne_Jacques_Application_Combined (1).pdf"
+  ]
 }
