@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>Kizzy Job Hunt Live</title>
+<link rel="stylesheet" href="/style.css"/>
+<style>
+body { background:#0b0b0f; color:#e8e8ee; font-family:system-ui; padding:24px; }
+.card { background:#141420; border:1px solid #222; border-radius:12px; padding:16px; margin-bottom:16px; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th,td { padding:8px; border-bottom:1px solid #222; text-align:left; }
+code { background:#0f0f16; padding:2px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+<h1>Job Hunt Live — Dutchess Kizzy Jacques</h1>
+<div class="card">
+<h3>Applications Log <span id="appCount"></span></h3>
+<table id="appTable"><thead><tr><th>Timestamp</th><th>Action</th><th>Companies</th></tr></thead><tbody></tbody></table>
+</div>
+<div class="card">
+<h3>Interactions Log <span id="intCount"></span></h3>
+<table id="intTable"><thead><tr><th>Timestamp</th><th>Type</th><th>Identity</th></tr></thead><tbody></tbody></table>
+</div>
+<script>
+async function fetchLogs(type){
+  const r = await fetch('/api/job-hunt/logs?type='+type+'&limit=200');
+  return await r.json();
+}
+function render(){
+  fetchLogs('applications').then(d=>{
+    document.getElementById('appCount').textContent = '('+d.count+')';
+    const tb = document.querySelector('#appTable tbody');
+    tb.innerHTML = d.entries.slice().reverse().map(e=>`<tr><td>${e.timestamp}</td><td>${e.action||''}</td><td>${(e.companies||[]).join(', ')}</td></tr>`).join('');
+  });
+  fetchLogs('interactions').then(d=>{
+    document.getElementById('intCount').textContent = '('+d.count+')';
+    const tb = document.querySelector('#intTable tbody');
+    tb.innerHTML = d.entries.slice().reverse().map(e=>`<tr><td>${e.timestamp}</td><td>${e.type||''}</td><td>${e.identity||''}</td></tr>`).join('');
+  });
+}
+render();
+setInterval(render,3000);
+</script>
+</body>
+</html>

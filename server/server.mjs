@@ -722,6 +722,20 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, settings);
     }
 
+    if (req.method === 'GET' && p === '/api/job-hunt/logs') {
+      const type = url.searchParams.get('type') || 'applications';
+      const limit = Number(url.searchParams.get('limit') || 100);
+      const file = type === 'interactions' ? 'interactions.jsonl' : 'applications.jsonl';
+      const logPath = path.join(ROOT, 'apps/job-hunt/logs', file);
+      try {
+        const content = await fsp.readFile(logPath, 'utf8');
+        const lines = content.trim().split('\n').filter(Boolean).slice(-limit).map(l => { try { return JSON.parse(l); } catch { return { raw: l }; } });
+        return json(res, 200, { ok: true, type, count: lines.length, entries: lines });
+      } catch {
+        return json(res, 200, { ok: true, type, count: 0, entries: [] });
+      }
+    }
+
     if (req.method === 'POST' && p === '/api/admin/ingest') {
       const { url, note, personaAppend } = await body(req);
       let text = '';
