@@ -493,14 +493,15 @@ async function saveExpert(expertId) {
 
 /* ── mode toggle ───────────────────────────────────────────────── */
 function toggleMode() {
-  const order = ['chat', 'task', 'work'];
+  const order = ['chat', 'task', 'tj', 'work'];
   const i = order.indexOf(S.mode);
   S.mode = order[(i + 1) % order.length];
-  const labels = { chat: 'CHAT', task: 'TASK', work: 'WORK' };
-  const descs = { chat: 'talk', task: 'admin jobs · agent', work: 'build · engineer' };
+  const labels = { chat: 'CHAT', task: 'TASK', tj: 'TJ', work: 'WORK' };
+  const descs = { chat: 'talk', task: 'admin jobs · agent', tj: 'chill · companion', work: 'build · engineer' };
   $('#modeBtn').textContent = labels[S.mode];
   $('#modeBtn').classList.toggle('on', S.mode !== 'chat');
-  $('#modeDot').classList.toggle('agent', S.mode !== 'chat');
+  $('#modeDot').classList.toggle('agent', S.mode !== 'chat' && S.mode !== 'tj');
+  $('#modeDot').classList.toggle('tj', S.mode === 'tj');
   $('#modePill').textContent = S.mode;
   $('#modePill').title = descs[S.mode];
   toast(`${S.mode.toUpperCase()} mode — ${descs[S.mode]}`);
@@ -737,8 +738,8 @@ async function openAdmin() {
   $('#adminSkills').value = s.kizzySkills || '';
   $('#adminUncensored').checked = !!(s.kizzyPersona || s.kizzySkills);
 
-  await renderConnections();
   await loadAdminVoices();
+  await runSecurityDaily();
   setAdminTab('chat');
   $('#admin').classList.add('show');
 }
@@ -750,20 +751,39 @@ async function setAdminTab(name) {
   if (name === 'voice') await loadAdminVoices();
 }
 
-async function renderConnections() {
+async function runSecurityDaily() {
   try {
-    const c = await api('/api/connections');
-    const con = c.connections || {};
-    const fill = (id, val) => { const el = $(id); if (el) el.value = val || ''; };
-    fill('#adminHfToken', con.huggingface?.token);
-    fill('#adminNvcKey', con.nvidia?.apiKey);
-    fill('#adminGhToken', con.github?.token);
-    fill('#adminGhRepo', con.github?.repo);
-    $('#adminHfEnabled').checked = !!con.huggingface?.enabled;
-    $('#adminNvcEnabled').checked = !!con.nvidia?.enabled;
-    $('#adminGhEnabled').checked = !!con.github?.enabled;
+    const res = await fetch('/api/security/daily');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    const el = $('#adminSecurityResult');
+    const bad = d.checks.filter((c) => !c.ok);
+    el.innerHTML = `
+      <div style="margin-top:6px;padding:8px;border-radius:7px;background:${d.overall === 'ok' ? 'rgba(74,212,160,.12)' : 'rgba(244,89,94,.12)'};border:1px solid ${d.overall === 'ok' ? 'var(--ok)' : 'var(--danger)'}">
+        <div style="font-size:11px;font-weight:700;color:${d.overall === 'ok' ? 'var(--ok)' : 'var(--danger)'}">Security audit: ${d.overall.toUpperCase()}</div>
+        <div style="font-size:10.5px;color:var(--muted);margin-top:3px">${d.at}</div>
+        ${bad.length ? bad.map((c) => `<div style="font-size:10px;margin-top:2px">⚠ ${c.name}: ${c.details.join('; ')}</div>`).join('') : '<div style="font-size:10px;margin-top:2px;color:var(--dim)">All checks passed.</div>'}
+      </div>`;
   } catch (e) {
-    toast('Connections: ' + e.message, 'err');
+    $('#adminSecurityResult').textContent = 'Audit failed: ' + e.message;
+  }
+}
+
+async function viewCdpLog() {
+  try {
+    const res = await fetch('/api/security/cdp-log?limit=20');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    const el = $('#adminSecurityCdpLogResult');
+    if (!d.log || d.log.length === 0) {
+      el.innerHTML = '<div style="margin-top:6px;font-size:10.5px;color:var(--dim)">No CDP usage logged yet.</div>';
+      return;
+    }
+    el.innerHTML = '<div style="margin-top:6px"><div style="font-size:11px;font-weight:700;color:var(--amber)">CDP usage (last 20)</div>' +
+      d.log.map((l) => `<div style="font-size:10px;font-family:var(--mono);color:var(--muted);margin-top:2px">${l.at} ${l.method}</div>`).join('') +
+      '</div>';
+  } catch (e) {
+    $('#adminSecurityCdpLogResult').textContent = 'Log failed: ' + e.message;
   }
 }
 
@@ -798,13 +818,6 @@ async function saveAdmin() {
   };
   await api('/api/settings', { method: 'POST', body: s });
 
-  const con = {
-    huggingface: { enabled: $('#adminHfEnabled').checked, token: $('#adminHfToken').value.trim() },
-    nvidia:      { enabled: $('#adminNvcEnabled').checked, apiKey: $('#adminNvcKey').value.trim() },
-    github:      { enabled: $('#adminGhEnabled').checked, token: $('#adminGhToken').value.trim(), repo: $('#adminGhRepo').value.trim() },
-  };
-  await api('/api/connections', { method: 'POST', body: con });
-
   /* apply voice suite to the active studio */
   $('#baseVoice').value = $('#adminBaseVoice').value;
   $('#blendVoice').value = $('#adminBlendVoice').value;
@@ -817,20 +830,6 @@ async function saveAdmin() {
   $('#adminSaved').textContent = 'Saved · applied to Kizzy';
   setTimeout(() => $('#adminSaved').textContent = '', 2000);
   toast('Admin settings saved', 'ok');
-}
-
-async function testConnection(provider) {
-  const btn = $(`#adminTest${provider.charAt(0).toUpperCase() + provider.slice(1)}`);
-  const before = btn ? btn.textContent : '';
-  if (btn) { btn.textContent = 'testing…'; btn.disabled = true; }
-  try {
-    const r = await api(`/api/connections/${provider}/test`, { method: 'POST', body: {} });
-    toast(`${provider}: ${r.ok ? 'reachable (' + r.status + ')' : 'failed — ' + (r.error || r.blocked ? 'blocked by stealth' : '')}`, r.ok ? 'ok' : 'err');
-  } catch (e) {
-    toast(`${provider}: ${e.message}`, 'err');
-  } finally {
-    if (btn) { btn.textContent = before; btn.disabled = false; }
-  }
 }
 
 /* ── admin chat (talks to Kizzy with her current persona/skills) ───── */
@@ -1033,13 +1032,10 @@ function wireUI() {
   $('#adminPitch').addEventListener('input', (e) => { $('#adminPitchVal').textContent = Number(e.target.value).toFixed(2); });
   $('#adminSpeed').addEventListener('input', (e) => { $('#adminSpeedVal').textContent = Number(e.target.value).toFixed(2); });
 
-  /* connection tests */
-  $$('[id^="adminTest"]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const prov = b.id.replace('adminTest', '');
-      testConnection(prov.charAt(0).toLowerCase() + prov.slice(1));
-    });
-  });
+  $('#adminSecurityDaily').addEventListener('click', runSecurityDaily);
+  $('#adminSecurityCdpLog').addEventListener('click', viewCdpLog);
+
+  /* security audit runs on admin open too */
 
   setInterval(() => { if (S.tab === 'browser') refreshBrowserShot(); }, 3000);
 }

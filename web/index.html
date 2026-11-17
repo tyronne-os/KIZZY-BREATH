@@ -157,6 +157,13 @@
             <span class="expertLabel">expert</span>
             <select id="expertSelect" class="expertSelect"></select>
           </div>
+          <div class="composerStaff" id="composerStaff">
+            <span class="expertLabel">TJ's Staff</span>
+            <select id="staffSelect" class="expertSelect">
+              <option value="">— none —</option>
+              <option value="beryl">Beryl Krewe — REA crew</option>
+            </select>
+          </div>
         </div>
         <div class="composerBox">
           <div class="attachments" id="attachments"></div>
@@ -435,10 +442,10 @@
             </label>
           </div>
           <div class="admin-messages" id="adminMessages"></div>
-          <div class="admin-composer">
-            <textarea id="adminInput" rows="1" placeholder="Tell Kizzy what to upgrade, build, or change… (⏎ send · ⇧⏎ newline)"></textarea>
-            <button class="admin-send" id="adminSendBtn">Send</button>
-          </div>
+        </div>
+        <div class="admin-composer">
+          <textarea id="adminInput" rows="1" placeholder="Tell Kizzy what to upgrade, build, or change… (⏎ send · ⇧⏎ newline)"></textarea>
+          <button class="admin-send" id="adminSendBtn">Send</button>
         </div>
       </div>
 
@@ -460,32 +467,14 @@
             <label class="admin-switchline"><input type="checkbox" id="adminPermBrowser" /><span class="admin-track"></span><span>Drive Chrome</span></label>
           </div>
           <div class="admin-section">
-            <div class="admin-sect-title">External connections</div>
-            <p class="admin-muted">Kizzy can reach Hugging Face, NVIDIA NGC/Enterprise, and GitHub. Stored locally (0600). Blocked entirely while stealth is on.</p>
-            <div class="admin-grid2">
-              <div>
-                <label class="admin-switchline"><input type="checkbox" id="adminHfEnabled" /><span class="admin-track"></span><span>Hugging Face</span></label>
-                <input id="adminHfToken" class="admin-big" type="password" spellcheck="false" placeholder="hf_…" />
-                <button class="admin-btn ghost" id="adminTestHuggingface" style="margin-top:6px">Test Hugging Face</button>
-              </div>
-              <div>
-                <label class="admin-switchline"><input type="checkbox" id="adminNvcEnabled" /><span class="admin-track"></span><span>NVIDIA NGC / Enterprise</span></label>
-                <input id="adminNvcKey" class="admin-big" type="password" spellcheck="false" placeholder="nvapi-…" />
-                <button class="admin-btn ghost" id="adminTestNvidia" style="margin-top:6px">Test NVIDIA</button>
-              </div>
+            <div class="admin-sect-title">Security daily audit</div>
+            <p class="admin-muted">Zero-trust check: CDP port binds to localhost only, no tunnel/reverse-proxy processes, LocalAI on loopback. Runs automatically every 24 hours.</p>
+            <div class="admin-btnrow">
+              <button class="admin-btn ghost" id="adminSecurityDaily">Run security audit now</button>
+              <button class="admin-btn ghost" id="adminSecurityCdpLog">View CDP usage log</button>
             </div>
-            <label class="admin-fl">GitHub</label>
-            <div class="admin-grid2">
-              <div>
-                <label class="admin-switchline"><input type="checkbox" id="adminGhEnabled" /><span class="admin-track"></span><span>GitHub access</span></label>
-                <input id="adminGhToken" class="admin-big" type="password" spellcheck="false" placeholder="ghp_…" />
-              </div>
-              <div>
-                <label class="admin-fl">Private repo (memory)</label>
-                <input id="adminGhRepo" class="admin-big" spellcheck="false" placeholder="tyronne-os/kizzy-memory" />
-                <button class="admin-btn ghost" id="adminTestGithub" style="margin-top:6px">Test GitHub</button>
-              </div>
-            </div>
+            <div class="admin-hint" id="adminSecurityResult"></div>
+            <div class="admin-hint" id="adminSecurityCdpLogResult" style="margin-top:8px"></div>
           </div>
           <div class="admin-btnrow">
             <button class="admin-btn ghost" id="adminReloadPerms">Reload from settings</button>
