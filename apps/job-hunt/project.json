@@ -1,0 +1,14 @@
+{
+  "id": "job-hunt-dutchess-kizzy-jacques",
+  "title": "Job Hunt — Dutchess Kizzy Jacques",
+  "status": "active",
+  "urgency": "OPEN TO ALL ROLES - IMMEDIATE HIRE NEEDED",
+  "updated": "2026-11-17T10:45:00Z",
+  "owner": "Tyronne Spencer Jacques",
+  "profile": "/apps/job-hunt/profile/profile.json",
+  "reports": "/apps/job-hunt/reports/REPORT.md",
+  "alerts": "/apps/job-hunt/alerts/targets.json",
+  "social_queue": "/apps/job-hunt/social/post-queue.json",
+  "next_run": "every 30 min",
+  "modules": ["scraper","applier","email-monitor","linkedin-mastery","social-post-queue"]
+}
