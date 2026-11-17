@@ -1,6 +1,17 @@
 {
   "version": 1,
   "models": {
+    "Gemmasutra-Mini-2B-v1-Q4_K_M.gguf": {
+      "sha256": "29ba3db911fbadef4452ba757ddd9ce58fb892b7a872f19eefd0743c961797fb",
+      "size": 1708582784,
+      "recorded": "2026-11-17T10:38:38.000Z",
+      "source": "https://huggingface.co/TheDrummer/Gemmasutra-Mini-2B-v1-GGUF/resolve/main/Gemmasutra-Mini-2B-v1-Q4_K_M.gguf",
+      "repo": "TheDrummer/Gemmasutra-Mini-2B-v1-GGUF",
+      "revision": "main",
+      "remotePath": "Gemmasutra-Mini-2B-v1-Q4_K_M.gguf",
+      "localBytes": 1708582784,
+      "verifiedLocally": true
+    },
     "Qwen3.5-4B-Uncensored-Q4_K_M.gguf": {
       "sha256": "79e28ecacf84e75b6056cf4059636d435aa9eb67795780f7b7dbc7d32a962741",
       "size": 2707513696,

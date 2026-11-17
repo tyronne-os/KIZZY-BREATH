@@ -1,0 +1,18 @@
+name: gemmasutra-mini-2b-v1
+backend: llama-cpp
+context_size: 4096
+f16: false
+threads: 8
+mmap: true
+options:
+  - use_jinja:true
+parameters:
+  model: Gemmasutra-Mini-2B-v1-Q4_K_M.gguf
+  temperature: 0.8
+  top_p: 0.9
+  top_k: 40
+  min_p: 0
+  repeat_penalty: 1.05
+  n_batch: 512
+template:
+  use_tokenizer_template: true

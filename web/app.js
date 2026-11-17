@@ -810,6 +810,13 @@ async function saveAdmin() {
   let p = 0;
   const setP = (v) => { p = v; bar.style.width = p + '%'; };
   setP(5);
+  // ingest style training URL/note if present
+  const styleUrl = $('#adminStyleUrl')?.value.trim();
+  const styleNote = $('#adminStyleNote')?.value.trim();
+  if (styleUrl) {
+    setP(15);
+    await api('/api/admin/ingest', { method: 'POST', body: { url: styleUrl, note: styleNote, personaAppend: '' } });
+  }
   const s = {
     onboarded: true,
     workspace: $('#adminWorkspace').value.trim() || S.settings.workspace,
@@ -823,7 +830,8 @@ async function saveAdmin() {
     voice: { autoSpeak: $('#adminAutoSpeak').checked },
   };
   setP(25);
-  await api('/api/settings', { method: 'POST', body: s });
+  const updated = await api('/api/settings', { method: 'POST', body: s });
+  S.settings = updated || S.settings;
   setP(60);
 
   /* apply voice suite to the active studio */

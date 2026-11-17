@@ -507,6 +507,16 @@ You operate with the Beryl Neocortex personality layer. Memory is your primary o
   },
 };
 
+const MODEL_MAP = {
+  tj: 'gemmasutra-mini-2b-v1',
+  beryl: 'qwen3-1.7b-abliterated',
+  kizzy: 'qwen3-1.7b-abliterated',
+  task: 'qwen3-1.7b-abliterated',
+  work: 'qwen3-1.7b-abliterated',
+  research: 'qwen3-1.7b-abliterated',
+  write: 'qwen3-1.7b-abliterated',
+};
+
 /* Build the system message. Honors: per-expert custom instruction, then
  * per-expert skills, then global override, then global skills, then PERSONA. */
 function systemTextFor(expert, override, skills) {
@@ -712,6 +722,35 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, settings);
     }
 
+    if (req.method === 'POST' && p === '/api/admin/ingest') {
+      const { url, note, personaAppend } = await body(req);
+      let text = '';
+      if (url) {
+        try {
+          const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+          const ct = r.headers.get('content-type') || '';
+          if (ct.includes('text')) {
+            text = await r.text();
+          } else {
+            text = `URL ingested: ${url}`;
+          }
+        } catch (e) {
+          text = `URL fetch failed: ${url} — ${e.message}`;
+        }
+      }
+      const append = [
+        personaAppend || '',
+        note ? `Note: ${note}` : '',
+        url ? `URL: ${url}` : '',
+        text ? `Content excerpt: ${text.slice(0, 8000)}` : ''
+      ].filter(Boolean).join('\n\n');
+      if (append) {
+        settings.kizzyPersona = (settings.kizzyPersona || '') + '\n\n' + append;
+        writeSettings(settings);
+      }
+      return json(res, 200, { ok: true, added: append.length });
+    }
+
     /* ── security daily audit ─────────────────────────────────── */
     if (req.method === 'GET' && p === '/api/security/daily') {
       const report = await dailySecurityAudit();
@@ -778,8 +817,11 @@ const server = http.createServer(async (req, res) => {
       const patch = await body(req);
       if (patch.expert && EXPERTS[patch.expert]) {
         settings.expert = patch.expert;
+        if (MODEL_MAP[patch.expert]) {
+          settings.model = MODEL_MAP[patch.expert];
+        }
         writeSettings(settings);
-        return json(res, 200, { ok: true, expert: settings.expert });
+        return json(res, 200, { ok: true, expert: settings.expert, model: settings.model });
       }
       return json(res, 400, { ok: false, error: 'unknown expert' });
     }
