@@ -42,3 +42,12 @@ Last updated: 2026-11-17T10:45:00Z
 - Identity: Tyronne Spencer Jacques
 - Targets: Fonzi AI, Deloitte, CoreWeave, Perplexity, Beryl Labs
 - Status: Hunter loop active, next run in 30 min
+
+## Tracking Logs
+- Applications log: `apps/job-hunt/logs/applications.jsonl`
+- Interactions log: `apps/job-hunt/logs/interactions.jsonl`
+- Summarize: `apps/job-hunt/logs/summarize.sh`
+
+Each scan run appends a timestamped entry with identity, targets, companies.
+When an application is actually submitted, an entry with action: 'applied' will be appended.
+Email responses will be logged with type: 'email_response'.
