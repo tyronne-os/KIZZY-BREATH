@@ -89,7 +89,7 @@
             <textPath href="#kz-ribbon" startOffset="0">KIZZY</textPath>
           </text>
         </svg>
-        <span class="sub">local · offline · hers</span>
+        <span class="sub">ANY THING FOR YOU SIMPLY ASK ME</span>
       </div>
     </div>
 
@@ -143,10 +143,30 @@
       </div>
 
       <div class="composer">
+        <div class="composerTop">
+          <div class="composerMode" id="composerMode">
+            <span class="modePill" id="modePill">chat</span>
+            <span class="modeDot" id="modeDot"></span>
+          </div>
+          <div class="composerGit" id="composerGit">
+            <span class="gitIcon">⌘</span>
+            <span class="gitText" id="gitText">git · connected</span>
+            <span class="gitPill" id="gitPill">clean</span>
+          </div>
+          <div class="composerExpert" id="composerExpert">
+            <span class="expertLabel">expert</span>
+            <select id="expertSelect" class="expertSelect"></select>
+          </div>
+        </div>
         <div class="composerBox">
-          <textarea id="input" rows="1" placeholder="Message Kizzy…  (⏎ send · ⇧⏎ newline)"></textarea>
+          <div class="attachments" id="attachments"></div>
+          <textarea id="input" rows="1" placeholder="Message Kizzy…  (⏎ send · ⇧⏎ newline · ⌘U upload file)"></textarea>
           <div class="composerActions">
-            <button class="orb" id="micBtn" title="Hold to talk">
+            <label class="uploadLabel" id="uploadLabel" title="Upload file (⌘U)">
+              <svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2l4 4 4-4v2h6v-6h-2v6h-6V7H9v6H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <input type="file" id="fileInput" multiple style="display:none" />
+            </label>
+            <button class="orb" id="micBtn" title="Hold to talk · click to read aloud">
               <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
             </button>
             <button class="send" id="sendBtn" title="Send">
@@ -158,6 +178,10 @@
           <label class="switchline" title="Speak every reply with the selected voice">
             <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
           </label>
+          <button class="composerBtn" id="readAloudBtn" title="Read aloud — Kizzy reads the last message">
+            <svg viewBox="0 0 24 24"><path d="M1 9v2h3l3.5 2.5V6.5l4 2.5v11.5l-1 1.49L1 20.8V9z" fill="currentColor"/><path d="M15.5 3a6 6 0 1 1 0 12 6 6 0 0 1 0-12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="readLabel" id="readLabel">Read aloud</span>
+          </button>
           <span class="voicename" id="voiceName">Heart · US</span>
           <span class="spacer"></span>
           <span class="tokens" id="tokens">0 tok</span>
@@ -558,6 +582,11 @@
       <button class="admin-btn ghost" data-admin-close>Close</button>
     </div>
   </div>
+</div>
+
+<div id="readToast" class="readToast">
+  <span class="rtSpeaking"></span>
+  <span id="readLabelToast">Reading…</span>
 </div>
 
 <div id="toasts"></div>

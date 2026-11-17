@@ -21,6 +21,7 @@ const HOME = process.env.HOME || '/tmp';
 const ROOT = path.resolve(process.cwd());
 const BACKUP_ROOT = path.join(HOME, '.local', 'state', 'kizzy', 'backups');
 const USB_CANDIDATES = [
+  path.join('/media', 'kizzy-memory'),
   path.join('/media', `${process.env.USER || 'nola2027'}`, 'KIZZY-MEMORY'),
   path.join('/media', `${process.env.USER || 'nola2027'}`, 'kizzy-memory'),
   path.join('/mnt', 'kizzy-memory'),

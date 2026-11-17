@@ -15,6 +15,12 @@ const S = {
   rec: null,
   listening: false,
   stealth: false,
+  attachments: [],
+  reading: null,
+  gitStatus: { clean: true, ahead: 0, behind: 0, modified: [] },
+  expert: 'kizzy',
+  experts: [],
+  skills: [],
 };
 
 /* ── utils ─────────────────────────────────────────────────── */
@@ -56,10 +62,12 @@ function stripForSpeech(t) {
 
 /* ── boot ──────────────────────────────────────────────────── */
 async function boot() {
-  await Promise.all([loadSettings(), loadVoices(), health()]);
+  await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills()]);
   wireUI();
   renderMessages();
   setInterval(health, 12000);
+  setInterval(pollGitStatus, 5000);
+  pollGitStatus();
   if (!S.settings?.onboarded) openAdmin();
 }
 
@@ -189,6 +197,7 @@ function renderMessages() {
     <div class="msg ${m.role}" data-i="${i}">
       <div class="who">${m.role === 'user' ? 'you' : 'kizzy'}</div>
       <div class="body">${fmt(m.content)}${m.streaming ? '<span class="cursor"></span>' : ''}</div>
+      <button class="speakBtn" id="speakBtn${i}" title="Read aloud" onclick="readMessage(${i})">▶</button>
       ${(m.tools || []).map((t) => `<div class="tool ${t.ok === false ? 'err' : ''}"><b>${esc(t.name)}</b>${t.args ? ' ' + esc(JSON.stringify(t.args).slice(0, 180)) : ''}${t.output ? '\n' + esc(String(t.output).slice(0, 700)) : ''}</div>`).join('')}
     </div>`).join('');
   box.scrollTop = box.scrollHeight;
@@ -214,6 +223,8 @@ async function send() {
   const text = input.value.trim();
   if (!text || S.streaming) return;
   input.value = ''; autosize();
+  S.attachments = [];
+  renderAttachments();
 
   S.messages.push({ role: 'user', content: text });
   S.messages.push({ role: 'assistant', content: '', streaming: true, tools: [] });
@@ -226,8 +237,16 @@ async function send() {
     .slice(-12)
     .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
 
-  const endpoint = S.mode === 'agent' ? '/api/agent' : '/api/chat';
-  const payload = { messages: history, model: S.settings?.model || undefined, temperature: S.settings?.temperature };
+  const files = S.attachments.map((a) => ({ name: a.name, type: a.type, data: a.data }));
+
+  const endpoint = S.mode === 'chat' ? '/api/chat' : '/api/agent';
+  const payload = {
+    messages: history,
+    files,
+    expert: S.expert,
+    model: S.settings?.model || undefined,
+    temperature: S.settings?.temperature,
+  };
 
   try {
     const res = await fetch(endpoint, {
@@ -246,14 +265,14 @@ async function send() {
       const { done, value } = await reader.read();
       if (done) break;
       buf += dec.decode(value, { stream: true });
-      const chunks = S.mode === 'agent' ? buf.split('\n') : buf.split('\n\n');
+      const chunks = S.mode !== 'chat' ? buf.split('\n') : buf.split('\n\n');
       buf = chunks.pop() || '';
       for (const raw of chunks) {
         const line = raw.trim();
         if (!line) continue;
         let obj;
         try {
-          obj = JSON.parse(S.mode === 'agent' ? line : line.replace(/^data:\s*/, ''));
+          obj = JSON.parse(S.mode !== 'chat' ? line : line.replace(/^data:\s*/, ''));
         } catch { continue; }
 
         if (obj.type === 'delta' && obj.text) {
@@ -288,6 +307,203 @@ async function send() {
     if ($('#autoSpeak').checked && cur.content) speak(stripForSpeech(cur.content));
     refreshBrowserShotIfActive();
   }
+}
+
+/* ── attachments ───────────────────────────────────────────────── */
+function renderAttachments() {
+  const box = $('#attachments');
+  if (!S.attachments.length) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = S.attachments.map((a, i) => `
+    <div class="attachment">
+      <span class="attName">📎 ${esc(a.name)}</span>
+      <button class="attRemove" onclick="removeAttachment(${i})">✕</button>
+    </div>`).join('');
+}
+
+function removeAttachment(i) {
+  S.attachments.splice(i, 1);
+  renderAttachments();
+}
+
+async function handleFileSelect(e) {
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  for (const f of files) {
+    if (f.size > 5 * 1024 * 1024) {
+      toast(`File too large: ${f.name} (max 5 MB)`, 'err');
+      continue;
+    }
+    const ab = await f.arrayBuffer();
+    const bytes = new Uint8Array(ab);
+    let data = '';
+    const isText = /text\/*|json|javascript|html|css|py|md|sh|yaml|yml/.test(f.type) || /\.(txt|json|js|html|css|py|md|sh|yaml|yml|cpp|h|rs|go|java|ts)$/i.test(f.name);
+    if (isText) {
+      const dec = new TextDecoder();
+      data = dec.decode(bytes);
+    } else {
+      data = btoa(String.fromCharCode(...bytes));
+    }
+    S.attachments.push({ name: f.name, type: f.type, data, isText, size: f.size });
+  }
+  e.target.value = '';
+  renderAttachments();
+}
+
+/* ── read aloud ────────────────────────────────────────────────── */
+let readingAudio = null;
+
+function readToast(show, text) {
+  const el = $('#readToast');
+  if (!el) return;
+  if (show) {
+    $('#readLabelToast').textContent = text;
+    el.classList.add('show');
+  } else {
+    el.classList.remove('show');
+  }
+}
+
+async function readMessage(i) {
+  const m = S.messages[i];
+  if (!m || !m.content) return;
+  stopReading();
+  S.reading = i;
+  updateSpeakBtns();
+  const btn = $('#speakBtn' + i);
+  if (btn) btn.classList.add('speaking');
+  readToast(true, `Reading: ${m.role === 'user' ? 'you' : 'kizzy'}`);
+  try {
+    await speak(stripForSpeech(m.content));
+  } catch (e) {
+    toast('Read aloud failed: ' + e.message, 'err');
+  } finally {
+    stopReading();
+  }
+}
+
+async function readLastMessage() {
+  if (!S.messages.length) return toast('Nothing to read yet.', '');
+  stopReading();
+  S.reading = S.messages.length - 1;
+  updateSpeakBtns();
+  const btn = $('#speakBtn' + S.reading);
+  if (btn) btn.classList.add('speaking');
+  readToast(true, `Reading last message`);
+  try {
+    await speak(stripForSpeech(S.messages[S.reading].content));
+  } catch (e) {
+    toast('Read aloud failed: ' + e.message, 'err');
+  } finally {
+    stopReading();
+  }
+}
+
+function stopReading() {
+  S.reading = null;
+  updateSpeakBtns();
+  if (readingAudio) { try { readingAudio.pause(); } catch {}; readingAudio = null; }
+  readToast(false, '');
+}
+
+function updateSpeakBtns() {
+  S.messages.forEach((_, i) => {
+    const btn = $('#speakBtn' + i);
+    if (btn) {
+      btn.classList.toggle('speaking', S.reading === i);
+      btn.textContent = S.reading === i ? '⏹' : '▶';
+    }
+  });
+}
+
+/* ── mic: press-to-talk / read-aloud toggle ────────────────────── */
+let micHeld = false;
+async function micPressed() {
+  micHeld = true;
+  $('#micBtn').classList.add('rec');
+  if (!S.rec) return toast('Speech recognition unavailable in this browser', 'err');
+  try { S.rec.start(); S.listening = true; } catch {}
+}
+
+async function micReleased() {
+  micHeld = false;
+  $('#micBtn').classList.remove('rec');
+  if (S.listening) { S.rec.stop(); return; }
+  /* short click = read aloud last message */
+  await readLastMessage();
+}
+
+/* ── git status ────────────────────────────────────────────────── */
+async function pollGitStatus() {
+  try {
+    const res = await fetch('/api/git/status');
+    if (!res.ok) return;
+    const d = await res.json();
+    S.gitStatus = d;
+    $('#gitText').textContent = `git · ${d.branch || '?'}`;
+    $('#gitPill').textContent = d.clean ? 'clean' : `${d.changed || 0} changed`;
+    $('#gitPill').className = 'gitPill ' + (d.clean ? '' : 'dirty');
+    $('#modePill').textContent = S.mode;
+  } catch {}
+}
+
+async function loadExperts() {
+  try {
+    const res = await fetch('/api/experts');
+    if (!res.ok) return;
+    const d = await res.json();
+    S.experts = d.experts || [];
+    S.expert = d.current || 'kizzy';
+    renderExperts();
+  } catch {}
+}
+
+function renderExperts() {
+  const sel = $('#expertSelect');
+  if (!sel || !S.experts.length) return;
+  sel.innerHTML = S.experts.map((e) =>
+    `<option value="${e.id}" ${e.id === S.expert ? 'selected' : ''}>${e.label}</option>`
+  ).join('');
+}
+
+async function loadSkills() {
+  try {
+    const res = await fetch('/api/skills');
+    if (!res.ok) return;
+    const d = await res.json();
+    S.skills = d.skills || [];
+  } catch {}
+}
+
+async function saveExpert(expertId) {
+  try {
+    const res = await fetch('/api/experts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ expert: expertId }),
+    });
+    if (res.ok) {
+      S.expert = expertId;
+      toast(`Expert: ${S.experts.find((e) => e.id === expertId)?.label || expertId}`);
+    }
+  } catch {}
+}
+
+/* ── mode toggle ───────────────────────────────────────────────── */
+function toggleMode() {
+  const order = ['chat', 'task', 'work'];
+  const i = order.indexOf(S.mode);
+  S.mode = order[(i + 1) % order.length];
+  const labels = { chat: 'CHAT', task: 'TASK', work: 'WORK' };
+  const descs = { chat: 'talk', task: 'admin jobs · agent', work: 'build · engineer' };
+  $('#modeBtn').textContent = labels[S.mode];
+  $('#modeBtn').classList.toggle('on', S.mode !== 'chat');
+  $('#modeDot').classList.toggle('agent', S.mode !== 'chat');
+  $('#modePill').textContent = S.mode;
+  $('#modePill').title = descs[S.mode];
+  toast(`${S.mode.toUpperCase()} mode — ${descs[S.mode]}`);
 }
 
 /* ── voice ─────────────────────────────────────────────────── */
@@ -707,30 +923,24 @@ function wireUI() {
   });
   $('#input').addEventListener('input', autosize);
 
-  $('#micBtn').addEventListener('click', () => {
-    if (!S.rec) return toast('Speech recognition unavailable in this browser', 'err');
-    if (S.listening) { S.rec.stop(); return; }
-    try { S.rec.start(); S.listening = true; $('#micBtn').classList.add('rec'); } catch {}
-  });
+  $('#micBtn').addEventListener('mousedown', micPressed);
+  $('#micBtn').addEventListener('mouseup', micReleased);
+  $('#micBtn').addEventListener('mouseleave', micReleased);
+  $('#micBtn').addEventListener('touchstart', (e) => { e.preventDefault(); micPressed(); });
+  $('#micBtn').addEventListener('touchend', micReleased);
 
-  $('#modeBtn').addEventListener('click', () => {
-    S.mode = S.mode === 'chat' ? 'agent' : 'chat';
-    $('#modeBtn').textContent = S.mode.toUpperCase();
-    $('#modeBtn').classList.toggle('on', S.mode === 'agent');
-    toast(S.mode === 'agent' ? 'Agent mode — can use tools' : 'Chat mode — talk only');
-  });
+  $('#fileInput').addEventListener('change', handleFileSelect);
+  $('#readAloudBtn').addEventListener('click', readLastMessage);
+
+  $('#modeBtn').addEventListener('click', toggleMode);
+
+  $('#expertSelect').addEventListener('change', (e) => saveExpert(e.target.value));
 
   $('#clearBtn').addEventListener('click', () => { S.messages = []; S.tokens = 0; $('#tokens').textContent = '0 tok'; renderMessages(); });
 
   $('#presetBtn').addEventListener('click', () => {
     const cur = parseFloat(localStorage.getItem('kizzy.split') || '25');
     applySplit(cur < 30 ? '40' : cur < 45 ? '50' : '25');
-  });
-
-  $('#stealthBtn').addEventListener('click', async () => {
-    const r = await api('/api/stealth', { method: 'POST', body: { on: !S.stealth } });
-    setStealthUI(r.stealth);
-    toast(r.stealth ? 'Stealth on — Kizzy is off the internet, everything local still runs' : 'Stealth off — internet reachable again', r.stealth ? 'ok' : '');
   });
 
   $('#voiceOrbBtn').addEventListener('click', () => {    const on = !$('#autoSpeak').checked;
@@ -796,7 +1006,8 @@ function wireUI() {
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openAdmin(); }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#input').focus(); }
-    if (e.key === 'Escape') { $('#modal').classList.remove('show'); $('#admin').classList.remove('show'); }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'u') { e.preventDefault(); $('#fileInput').click(); }
+    if (e.key === 'Escape') { $('#modal').classList.remove('show'); $('#admin').classList.remove('show'); stopReading(); }
   });
 
   /* admin hub wiring */

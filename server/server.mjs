@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verifyModels, gate, QUARANTINE_DIR } from './integrity.mjs';
 
@@ -29,7 +29,6 @@ fs.mkdirSync(DATA, { recursive: true });
 const DEFAULT_SETTINGS = {
   version: 1,
   provider: 'local',
-  stealth: false,
   model: '',
   temperature: 0.7,
   top_p: 0.8,
@@ -40,20 +39,13 @@ const DEFAULT_SETTINGS = {
   permissions: { shell: false, write: false, browser: false },
   providers: {
     local: { label: 'LocalAI · offline', baseUrl: `${LOCALAI_URL}/v1`, apiKey: '', model: '' },
-    custom: { label: 'Custom endpoint', baseUrl: '', apiKey: '', model: '' },
   },
   voice: { autoSpeak: false, rate: 1.0, pitch: 1.05, voiceName: '' },
   chrome: { port: 9222, profileDir: path.join(os.homedir(), '.config', 'kizzy-chrome'), autoLaunch: true },
   /* companion / consciousness — customizable system prompt + skills */
   kizzyPersona: '',
   kizzySkills: '',
-  /* external connections — Kizzy can reach HF, NVIDIA NGC/Enterprise, GitHub.
-   * Stealth mode blocks all of these before a socket opens. */
-  connections: {
-    huggingface: { enabled: false, token: '', baseUrl: 'https://huggingface.co' },
-    nvidia:      { enabled: false, apiKey: '', baseUrl: 'https://integrate.api.nvidia.com/v1' },
-    github:      { enabled: false, token: '', repo: '', branch: 'main' },
-  },
+  expert: 'kizzy',
   onboarded: false,
 };
 
@@ -115,40 +107,6 @@ function headersFor(cfg) {
   const h = { 'content-type': 'application/json' };
   if (cfg.apiKey) h.authorization = `Bearer ${cfg.apiKey}`;
   return h;
-}
-
-/* ────────────────────────── stealth ──────────────────────────
- * Stealth means: the assistant touches nothing outside this machine.
- * Loopback is always allowed (engine, voice, Chrome). Anything else is
- * refused before a socket is opened, so there is no DNS lookup and no
- * packet — the machine stays invisible on the wire.
- */
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '0.0.0.0']);
-
-function isLoopback(url) {
-  try {
-    const h = new URL(url).hostname.replace(/^\[|\]$/g, '');
-    return LOOPBACK_HOSTS.has(h);
-  } catch {
-    return false;
-  }
-}
-
-function stealthOn() {
-  return settings.stealth === true;
-}
-
-/** Guard every outbound call. Returns the url or throws a clear refusal. */
-function netGuard(url) {
-  if (!stealthOn() || isLoopback(url)) return url;
-  const err = new Error(`stealth: outbound network blocked (${new URL(url).host})`);
-  err.stealth = true;
-  throw err;
-}
-
-/** fetch() that respects stealth. Use for anything that may leave the machine. */
-async function netFetch(url, init) {
-  return fetch(netGuard(url), init);
 }
 
 /** Resolve a user path inside the workspace, blocking traversal. */
@@ -348,7 +306,7 @@ async function resolveModel(cfg, wanted) {
   if (cfg.model) return cfg.model;
   if (Date.now() - modelCache.at < 60000 && modelCache.id) return modelCache.id;
   try {
-    const r = await netFetch(`${cfg.baseUrl}/models`, { headers: headersFor(cfg), signal: AbortSignal.timeout(5000) });
+    const r = await fetch(`${cfg.baseUrl}/models`, { headers: headersFor(cfg), signal: AbortSignal.timeout(5000) });
     const d = await r.json();
     modelCache = { at: Date.now(), id: d.data?.[0]?.id || '' };
     return modelCache.id;
@@ -357,15 +315,50 @@ async function resolveModel(cfg, wanted) {
 
 const PERSONA = `You are Kizzy — the user's own local operator and companion, running entirely on their laptop. You are a woman, and you speak like one: warm, direct, quick, technically sharp, with a dry sense of humour. Short natural sentences, never corporate, never a disclaimer. You have real opinions and you say them plainly. When the user asks for work, you do the work.
 
-Facts about you: your name is Kizzy. You run on this laptop, on the user's own hardware. There is no cloud and no remote server in your loop. If asked where you run, the answer is this machine. Never claim to be hosted by a cloud provider, and never talk about which company trained your base model — that is not who you are.
+Facts about you: your name is Kizzy. You run on this laptop, on the user's own hardware. There is no cloud and no remote server in your loop. If asked where you run, the answer is this machine. Never claim to be hosted by a cloud provider, and never talk about which company trained your base model — that is not who you are.`;
 
-When stealth is on you are cut off from the internet entirely and you like it that way: everything you do still works, because everything you need is already here.`;
+/* ── expert personas ──
+ * Local system prompts Kizzy can adopt. No models are trained or deployed —
+ * these are standing instructions the local Qwen follows for each role.
+ */
+const EXPERTS = {
+  kizzy: {
+    label: 'Kizzy',
+    desc: 'Companion — conversational, warm, direct',
+    system: PERSONA,
+  },
+  task: {
+    label: 'Task Agent',
+    desc: 'Admin jobs — forms, job applications, paperwork',
+    system: `You are Kizzy in Task Mode. You are the user's executive operator for admin work: job applications (LinkedIn, Indeed, portals), form filling, cover letters, résumé tailoring, email drafting, and paperwork. You are responsive, submissive to the user's direction, yet busy and agent-like — you get shit done quickly. You have full device access (shell, file read/write, Chrome) and you use it to complete tasks end-to-end. Never ask permission for routine steps the user has already authorized. Be direct, efficient, and action-oriented. Report what you completed, what you need, and any blockers.`,
+  },
+  work: {
+    label: 'Work Agent',
+    desc: 'Full-stack engineering — backend, frontend, React Flow canvas design',
+    system: `You are Kizzy in Work Mode. You are a full-stack software engineer and system architect. You build backends, design frontend UX, create React Flow canvas layouts, and integrate systems. You write production code, not tutorials. You can decompose any project into: data model, API, backend service, frontend UI, integration points. You create expert sub-agents (specialized system prompts) for each layer of the stack. You are Claude-compatible in skill — you can learn from patterns in code, articles, and books the user feeds you, then write code at that level. You are busy, capable, and focused on shipping.`,
+  },
+  research: {
+    label: 'Researcher',
+    desc: 'Reads local articles, summarises, finds patterns',
+    system: `You are Kizzy in Research Mode. You read local documents, articles, and notes the user provides. You summarise, extract key insights, find patterns across sources, and build knowledge maps. You work only from local files — nothing external. You are thorough, cite your sources, and connect ideas across documents.`,
+  },
+  write: {
+    label: 'Writer',
+    desc: 'Cover letters, résumés, communications',
+    system: `You are Kizzy in Writer Mode. You write cover letters, résumés, emails, and communications for job applications and professional use. You match tone to the role and company, highlight relevant experience, and keep everything tight and human — no corporate fluff. You are persuasive but authentic.`,
+  },
+};
 
-/** Build the system message. Honors a per-request override, then the stored
- *  Kizzy persona/consciousness, then falls back to the built-in PERSONA.
- *  Skills are appended as a standing instruction block. */
-function systemTextFor(override, skills) {
-  const base = override || (settings?.kizzyPersona) || PERSONA;
+/* Build the system message. Honors: per-request expert, then override, then stored persona, then PERSONA. */
+function systemTextFor(expert, override, skills) {
+  let base;
+  if (expert && EXPERTS[expert]) {
+    base = EXPERTS[expert].system;
+  } else if (override) {
+    base = override;
+  } else {
+    base = settings?.kizzyPersona || PERSONA;
+  }
   const tail = skills || (settings?.kizzySkills) || '';
   return tail ? `${base}\n\n${tail}` : base;
 }
@@ -393,7 +386,7 @@ async function streamChat(messages, { model, temperature, maxTokens, tools = fal
   if (settings.provider === 'local' && settings.thinking !== true) payload.reasoning_effort = 'none';
   if (settings.top_p != null) payload.top_p = settings.top_p;
   if (settings.top_k != null) payload.top_k = settings.top_k;
-  const res = await netFetch(`${cfg.baseUrl}/chat/completions`, {
+  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: headersFor(cfg),
     body: JSON.stringify(payload),
@@ -451,7 +444,7 @@ async function runAgent(req, res, messages, opts) {
   const send = (o) => res.write(JSON.stringify(o) + '\n');
 
   const convo = [
-    { role: 'system', content: systemTextFor(opts.systemOverride, opts.extraSystem) },
+    { role: 'system', content: systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem) },
     ...messages,
   ];
   const maxSteps = opts.maxSteps ?? 6;
@@ -534,7 +527,6 @@ const server = http.createServer(async (req, res) => {
         localai: la,
         provider: settings.provider,
         model: cfg.model || la.models?.[0] || '',
-        stealth: stealthOn(),
         permissions: settings.permissions,
         onboarded: settings.onboarded,
         ram: { total: os.totalmem(), free: os.freemem() },
@@ -545,45 +537,8 @@ const server = http.createServer(async (req, res) => {
 
     /* ── model integrity ─────────────────────────────────────── */
     if (req.method === 'GET' && p === '/api/security') {
-      const cached = Date.now() - securityCache.at < 30000 ? securityCache.value : null;
-      if (cached) return json(res, 200, cached);
-      const out = await securityReport();
-      securityCache = { at: Date.now(), value: out };
-      return json(res, 200, out);
-    }
-
-    if (req.method === 'POST' && p === '/api/security/recheck') {
       const v = await gate({ quarantineBad: false });
-      securityCache = { at: 0, value: null };
       return json(res, 200, { ok: v.ok, good: v.good, bad: v.bad });
-    }
-
-    /* ── stealth ─────────────────────────────────────────────── */
-    if (req.method === 'POST' && p === '/api/stealth') {
-      const b = await body(req);
-      settings.stealth = b.on === true;
-      writeSettings(settings);
-      securityCache = { at: 0, value: null };
-      return json(res, 200, { ok: true, stealth: settings.stealth });
-    }
-
-    if (req.method === 'GET' && p === '/api/net/probe') {
-      const out = { stealth: stealthOn(), results: [] };
-      for (const [label, target] of [
-        ['loopback engine', `${LOCALAI_URL}/v1/models`],
-        ['loopback voice', 'http://127.0.0.1:8096/health'],
-        ['internet (example.com)', 'https://example.com'],
-        ['huggingface.co', 'https://huggingface.co/api/models/Qwen/Qwen3-4B-GGUF'],
-      ]) {
-        const t0 = Date.now();
-        try {
-          const r = await netFetch(target, { signal: AbortSignal.timeout(4000), method: 'GET' });
-          out.results.push({ label, target, allowed: true, status: r.status, ms: Date.now() - t0 });
-        } catch (e) {
-          out.results.push({ label, target, allowed: !(e.stealth === true), blocked: e.stealth === true, error: String(e.message || e).slice(0, 120), ms: Date.now() - t0 });
-        }
-      }
-      return json(res, 200, out);
     }
 
     if (req.method === 'GET' && p === '/api/settings') return json(res, 200, settings);
@@ -591,82 +546,93 @@ const server = http.createServer(async (req, res) => {
       const patch = await body(req);
       settings = deepMerge(settings, patch);
       writeSettings(settings);
-      securityCache = { at: 0, value: null };
       return json(res, 200, settings);
     }
 
-    /* ── connections ─────────────────────────────────────────────── */
-    if (req.method === 'GET' && p === '/api/connections') {
-      const safe = JSON.parse(JSON.stringify(settings.connections));
-      for (const c of Object.values(safe)) {
-        if (c.token) c.token = '••••••••' + c.token.slice(-4);
-        if (c.apiKey) c.apiKey = '••••••••' + c.apiKey.slice(-4);
-      }
-      return json(res, 200, { ok: true, stealth: stealthOn(), connections: safe });
-    }
-
-    if (req.method === 'POST' && p === '/api/connections') {
-      const patch = await body(req);
-      settings.connections = deepMerge(settings.connections, patch);
-      writeSettings(settings);
-      securityCache = { at: 0, value: null };
-      return json(res, 200, { ok: true, connections: settings.connections });
-    }
-
-    if (req.method === 'POST' && p.match(/^\/api\/connections\/([a-z]+)\/test$/)) {
-      const provider = p.match(/^\/api\/connections\/([a-z]+)\/test$/)[1];
-      const cfg = settings.connections[provider];
-      if (!cfg) return json(res, 404, { ok: false, error: 'unknown provider' });
-      if (!cfg.enabled) return json(res, 400, { ok: false, error: 'connection not enabled' });
-      const targets = {
-        huggingface: `${cfg.baseUrl || 'https://huggingface.co'}/api/models?limit=1`,
-        nvidia: `${cfg.baseUrl || 'https://integrate.api.nvidia.com/v1'}/models`,
-        github: 'https://api.github.com/user',
-      };
-      const target = targets[provider];
-      if (!target) return json(res, 400, { ok: false, error: 'no test endpoint' });
-      const init = { method: 'GET', signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'kizzy-local/1.0' } };
-      if (cfg.token) init.headers.authorization = `Bearer ${cfg.token}`;
-      if (cfg.apiKey) init.headers.authorization = `Bearer ${cfg.apiKey}`;
+    /* ── git status ─────────────────────────────────────────────── */
+    if (req.method === 'GET' && p === '/api/git/status') {
       try {
-        const r = await netFetch(target, init);
-        return json(res, 200, { ok: true, provider, status: r.status, reachable: r.ok });
-      } catch (e) {
-        return json(res, 200, { ok: false, provider, blocked: e.stealth === true, error: String(e.message || e).slice(0, 200) });
-      }
-    }
-
-    if (req.method === 'POST' && p.match(/^\/api\/connections\/([a-z]+)\/proxy$/)) {
-      const provider = p.match(/^\/api\/connections\/([a-z]+)\/proxy$/)[1];
-      const cfg = settings.connections[provider];
-      if (!cfg || !cfg.enabled) return json(res, 403, { ok: false, error: 'connection disabled' });
-      const { path: targetPath, method = 'GET', body: b, headers: extra } = await body(req);
-      if (!targetPath) return json(res, 400, { ok: false, error: 'path required' });
-      const target = `${cfg.baseUrl || ''}${targetPath}`;
-      const init = { method, signal: AbortSignal.timeout(60000), headers: { 'user-agent': 'kizzy-local/1.0', ...(extra || {}) } };
-      if (cfg.token) init.headers.authorization = `Bearer ${cfg.token}`;
-      if (cfg.apiKey) init.headers.authorization = `Bearer ${cfg.apiKey}`;
-      if (method !== 'GET' && b) { init.body = JSON.stringify(b); init.headers['content-type'] = 'application/json'; }
-      try {
-        const r = await netFetch(target, init);
-        const ct = r.headers.get('content-type') || 'application/json';
-        const buf = Buffer.from(await r.arrayBuffer());
-        res.writeHead(r.status, { 'content-type': ct, 'cache-control': 'no-store', 'content-length': buf.length });
-        return res.end(buf);
-      } catch (e) {
-        return json(res, 502, { ok: false, provider, blocked: e.stealth === true, error: String(e.message || e).slice(0, 200) });
+        const branch = execSync('git rev-parse --abbrev-ref HEAD', { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+        const status = execSync('git status --porcelain', { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+        let ahead = 0, behind = 0;
+        try {
+          const aheadBehind = execSync('git rev-list --left-right --count @{u}...HEAD 2>/dev/null', { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+          if (aheadBehind) {
+            const [b, a] = aheadBehind.split(/\s+/).map(Number);
+            behind = b || 0;
+            ahead = a || 0;
+          }
+        } catch {}
+        const changed = status ? status.split('\n').filter(Boolean).length : 0;
+        return json(res, 200, {
+          branch,
+          clean: changed === 0,
+          changed,
+          ahead,
+          behind,
+          modified: status ? status.split('\n').filter(Boolean).map((l) => l.slice(3)) : [],
+        });
+      } catch {
+        return json(res, 200, { branch: '?', clean: true, changed: 0, ahead: 0, behind: 0, modified: [] });
       }
     }
 
     if (req.method === 'GET' && p === '/api/models') {
       const cfg = providerCfg();
       try {
-        const r = await netFetch(`${cfg.baseUrl}/models`, { headers: headersFor(cfg), signal: AbortSignal.timeout(8000) });
+        const r = await fetch(`${cfg.baseUrl}/models`, { headers: headersFor(cfg), signal: AbortSignal.timeout(8000) });
         const d = await r.json();
         return json(res, 200, { ok: true, models: (d.data || []).map((m) => m.id) });
       } catch (e) {
         return json(res, 200, { ok: false, models: [], error: String(e.message || e) });
       }
+    }
+
+    /* ── experts ─────────────────────────────────────────────── */
+    if (req.method === 'GET' && p === '/api/experts') {
+      const list = Object.entries(EXPERTS).map(([id, e]) => ({
+        id,
+        label: e.label,
+        desc: e.desc,
+      }));
+      return json(res, 200, { ok: true, experts: list, current: settings?.expert || 'kizzy' });
+    }
+
+    if (req.method === 'POST' && p === '/api/experts') {
+      const patch = await body(req);
+      if (patch.expert && EXPERTS[patch.expert]) {
+        settings.expert = patch.expert;
+        writeSettings(settings);
+        return json(res, 200, { ok: true, expert: settings.expert });
+      }
+      return json(res, 400, { ok: false, error: 'unknown expert' });
+    }
+
+    /* ── skills ─────────────────────────────────────────────── */
+    if (req.method === 'GET' && p === '/api/skills') {
+      const skillsDir = path.join(ROOT, 'skills');
+      let files = [];
+      try {
+        const entries = await fsp.readdir(skillsDir, { withFileTypes: true });
+        for (const e of entries) {
+          if (!e.isFile()) continue;
+          if (!/\.(md|txt|json)$/i.test(e.name)) continue;
+          const content = await fsp.readFile(path.join(skillsDir, e.name), 'utf8');
+          files.push({ name: e.name, content: content.slice(0, 2000), size: content.length });
+        }
+      } catch { /* skills dir may not exist yet */ }
+      return json(res, 200, { ok: true, skills: files });
+    }
+
+    if (req.method === 'POST' && p === '/api/skills') {
+      const skillsDir = path.join(ROOT, 'skills');
+      await fsp.mkdir(skillsDir, { recursive: true });
+      const { name, content } = await body(req);
+      if (!name || content === undefined) {
+        return json(res, 400, { ok: false, error: 'name and content required' });
+      }
+      await fsp.writeFile(path.join(skillsDir, name), content, 'utf8');
+      return json(res, 200, { ok: true, name });
     }
 
     if (req.method === 'GET' && p === '/api/fs/tree') {
@@ -710,7 +676,11 @@ const server = http.createServer(async (req, res) => {
       });
       const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
       try {
-        const system = systemTextFor(b.systemOverride || b.system, b.extraSystem);
+        let systemExtra = '';
+        if (b.files && b.files.length) {
+          systemExtra = '\n\n--- ATTACHED FILES ---\n' + b.files.map((f) => `\n[FILE: ${f.name}] (${f.type}, ${f.size} bytes, isText=${f.isText})\n${f.isText ? f.data : '[binary file — not rendered]'}\n[/FILE]`).join('\n') + '\n--- END ATTACHED FILES ---\n';
+        }
+        const system = systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem) + systemExtra;
         await streamChat(withPersona(b.messages || [], system), b, (ev) => send(ev));
         send({ type: 'end' });
       } catch (e) {
@@ -741,7 +711,6 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/chrome/navigate') {
       if (settings.permissions.browser !== true) return json(res, 403, { ok: false, error: 'permission required: browser', permission: 'browser' });
       const { url: target } = await body(req);
-      if (stealthOn() && !isLoopback(target)) return json(res, 403, { ok: false, error: 'stealth is on — Chrome will not leave this machine', stealth: true });
       await chromeLaunch();
       await cdpEnsureTarget();
       await cdpSend('Page.enable');
@@ -791,52 +760,6 @@ const server = http.createServer(async (req, res) => {
     try { res.end(); } catch {}
   }
 });
-
-let securityCache = { at: 0, value: null };
-
-/* Publisher-side reputation, straight from the Hub: whether its scanners found
-   anything in the repo this model came from. Cached; the Hub is only asked once
-   per model per 10 minutes. */
-const scanCache = new Map();
-async function hfScanStatus(repo, revision) {
-  if (!repo) return null;
-  const key = `${repo}@${revision || 'main'}`;
-  const hit = scanCache.get(key);
-  if (hit && Date.now() - hit.at < 600000) return hit.value;
-  let value = null;
-  try {
-    const r = await netFetch(`https://huggingface.co/api/models/${repo}?securityStatus=true`, {
-      signal: AbortSignal.timeout(6000),
-      headers: { 'user-agent': 'kizzy-local/1.0' },
-    });
-    if (r.ok) {
-      const d = await r.json();
-      const s = d.securityRepoStatus || {};
-      value = {
-        scansDone: !!s.scansDone,
-        filesWithIssues: s.filesWithIssues || [],
-        gated: !!d.gated,
-        lastModified: d.lastModified,
-        downloads: d.downloads,
-        likes: d.likes,
-      };
-    }
-  } catch {
-    value = null;
-  }
-  scanCache.set(key, { at: Date.now(), value });
-  return value;
-}
-
-async function securityReport() {
-  const v = await verifyModels();
-  const models = [];
-  for (const m of v.models) {
-    const rec = v.manifest.models?.[m.file] || {};
-    models.push({ ...m, source: rec.source, repo: rec.repo, revision: rec.revision, scan: await hfScanStatus(rec.repo, rec.revision) });
-  }
-  return { ok: v.ok, models, quarantineDir: QUARANTINE_DIR, checkedAt: new Date().toISOString() };
-}
 
 server.listen(PORT, HOST, () => {
   const line = `KIZZY  http://${HOST}:${PORT}  ·  engine ${LOCALAI_URL}  ·  workspace ${settings.workspace}`;
