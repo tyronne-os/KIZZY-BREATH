@@ -1036,6 +1036,23 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: !!comfyuiUrl, url: comfyuiUrl });
     }
 
+    if (req.method === 'POST' && p === '/api/github/test') {
+      const githubCfg = settings.providers?.github || {};
+      const baseUrl = githubCfg.baseUrl || 'https://api.github.com';
+      const token = githubCfg.apiKey || '';
+      if (!token) return json(res, 400, { ok: false, error: 'No GitHub token configured' });
+      try {
+        const r = await fetch(`${baseUrl}/user`, {
+          headers: { 'authorization': `Bearer ${token}`, 'accept': 'application/vnd.github+json' },
+          signal: AbortSignal.timeout(10000),
+        });
+        const d = await r.json();
+        return json(res, 200, { ok: r.ok, user: d.login, name: d.name, repos: d.public_repos, status: r.status });
+      } catch (e) {
+        return json(res, 200, { ok: false, error: String(e.message || e) });
+      }
+    }
+
     if (req.method === 'GET' && p === '/api/job-hunt/logs') {
       const type = url.searchParams.get('type') || 'applications';
       const limit = Number(url.searchParams.get('limit') || 100);
