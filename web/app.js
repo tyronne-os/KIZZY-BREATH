@@ -988,6 +988,15 @@ function openSettings() {
   $('#setKey').value = p.apiKey || '';
   $('#setAutoSpeak').checked = !!s.voice?.autoSpeak;
   $('#setVoice').value = $('#baseVoice').value;
+
+  /* Kaggle-specific fields */
+  const k = s.providers?.kaggle || {};
+  $('#kaggleBaseUrl').value = k.baseUrl || '';
+  $('#kaggleModel').value = k.model || 'huihui_ai/qwen2.5-abliterate:3b';
+  $('#kaggleComfyUrl').value = k.comfyuiUrl || '';
+  $('#kaggleApiKey').value = k.apiKey || 'ollama';
+  $('#sectionKaggle').style.display = (s.provider === 'kaggle') ? 'block' : 'none';
+
   $('#modal').classList.add('show');
   renderSecurity();
 }
@@ -1014,6 +1023,19 @@ async function saveSettings() {
       },
     },
   };
+
+  /* Kaggle provider extra fields */
+  if (provider === 'kaggle') {
+    body.providers.kaggle = {
+      ...(S.settings.providers?.kaggle || {}),
+      baseUrl: $('#kaggleBaseUrl').value.trim(),
+      model: $('#kaggleModel').value.trim(),
+      comfyuiUrl: $('#kaggleComfyUrl').value.trim(),
+      apiKey: $('#kaggleApiKey').value.trim() || 'ollama',
+    };
+    body.model = $('#kaggleModel').value.trim();
+  }
+
   S.settings = await api('/api/settings', { method: 'POST', body });
 
   /* the voice picked in setup must actually become the voice, not just a stored preference */
@@ -1310,6 +1332,51 @@ function wireUI() {
     const k = $('#setKey');
     k.type = k.type === 'password' ? 'text' : 'password';
     $('#keyReveal').textContent = k.type === 'password' ? 'show' : 'hide';
+  });
+
+  /* Kaggle provider UI */
+  $('#setProvider').addEventListener('change', (e) => {
+    $('#sectionKaggle').style.display = (e.target.value === 'kaggle') ? 'block' : 'none';
+  });
+
+  $('#kaggleTest').addEventListener('click', async () => {
+    const status = $('#kaggleStatus');
+    status.textContent = 'Testing…';
+    try {
+      const r = await api('/api/kaggle/test', { method: 'POST', body: {} });
+      if (r.ok) {
+        status.textContent = `✅ Connected · Models: ${(r.models || []).join(', ') || 'none'}`;
+        status.style.color = 'var(--ok)';
+      } else {
+        status.textContent = `❌ ${r.error || 'Connection failed'}`;
+        status.style.color = 'var(--danger)';
+      }
+    } catch (e) {
+      status.textContent = `❌ ${e.message}`;
+      status.style.color = 'var(--danger)';
+    }
+  });
+
+  $('#kaggleAutoDiscover').addEventListener('click', async () => {
+    const status = $('#kaggleStatus');
+    status.textContent = 'Discovering…';
+    try {
+      const r = await api('/api/kaggle/status');
+      if (r.baseUrl) {
+        $('#kaggleBaseUrl').value = r.baseUrl;
+        $('#kaggleModel').value = r.model || 'huihui_ai/qwen2.5-abliterate:3b';
+        $('#kaggleComfyUrl').value = r.comfyuiUrl || '';
+        $('#kaggleApiKey').value = 'ollama';
+        status.textContent = `✅ Auto-discovered: ${r.baseUrl}`;
+        status.style.color = 'var(--ok)';
+      } else {
+        status.textContent = '⚠️ No tunnel_info.json found — run the Kaggle notebook first';
+        status.style.color = 'var(--amber)';
+      }
+    } catch (e) {
+      status.textContent = `❌ ${e.message}`;
+      status.style.color = 'var(--danger)';
+    }
   });
 
   $('#previewGo').addEventListener('click', () => { $('#previewFrame').src = $('#previewUrl').value; });

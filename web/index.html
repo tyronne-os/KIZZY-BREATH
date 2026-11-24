@@ -435,6 +435,7 @@
         <label class="fl">Provider</label>
         <select id="setProvider" class="big">
           <option value="local">LocalAI · on this laptop (offline)</option>
+          <option value="kaggle">Kaggle Dual T4 · Lulu Studio (free GPU)</option>
           <option value="nvidia-enterprise">NVIDIA Enterprise · Nemotron 3 Ultra 550B</option>
           <option value="nvidia-nim">NVIDIA NIM · Nemotron 3 Ultra 550B</option>
           <option value="huggingface">Hugging Face Router · Llama 3.3 70B</option>
@@ -455,6 +456,38 @@
           <input id="setKey" class="big" type="password" spellcheck="false" placeholder="sk-… or nvapi-…" />
           <button class="btn ghost" id="keyReveal">show</button>
         </div>
+      </div>
+
+      <!-- Kaggle backend config (shows when provider=kaggle) -->
+      <div class="section" id="sectionKaggle" style="display:none">
+        <div class="shead">🌸 Kaggle Lulu Studio Backend</div>
+        <p class="muted">Free 2× T4 GPUs (32GB VRAM) on Kaggle. Run the notebook, paste the tunnel URL here.</p>
+        <div class="grid2">
+          <div>
+            <label class="fl">Ollama API URL <span class="muted">(from tunnel_info.json)</span></label>
+            <input id="kaggleBaseUrl" class="big" spellcheck="false" placeholder="https://xxx.trycloudflare.com/v1" />
+          </div>
+          <div>
+            <label class="fl">Model <span class="muted">(Ollama tag)</span></label>
+            <input id="kaggleModel" class="big" spellcheck="false" placeholder="huihui_ai/qwen2.5-abliterate:3b" />
+          </div>
+        </div>
+        <div class="grid2">
+          <div>
+            <label class="fl">ComfyUI URL <span class="muted">(for video gen)</span></label>
+            <input id="kaggleComfyUrl" class="big" spellcheck="false" placeholder="https://yyy.trycloudflare.com" />
+          </div>
+          <div>
+            <label class="fl">API Key <span class="muted">(usually "ollama")</span></label>
+            <input id="kaggleApiKey" class="big" spellcheck="false" placeholder="ollama" />
+          </div>
+        </div>
+        <div class="btnrow">
+          <button class="btn" id="kaggleTest">Test Connection</button>
+          <button class="btn ghost" id="kaggleAutoDiscover">Auto-Discover from Notebook</button>
+          <span class="muted small" id="kaggleStatus"></span>
+        </div>
+        <p class="muted small">📓 Run <code>kaggle/lulu-kaggle-backend.ipynb</code> on Kaggle (GPU T4×2) → copy <b>Ollama API URL</b> and <b>ComfyUI URL</b> from output</p>
       </div>
 
       <div class="section">

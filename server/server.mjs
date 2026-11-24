@@ -61,6 +61,14 @@ const DEFAULT_SETTINGS = {
       apiKey: 'HF_TOKEN_REDACTED',
       model: 'meta-llama/Llama-3.3-70B-Instruct',
     },
+    kaggle: {
+      label: 'Kaggle Dual T4 (Lulu Studio)',
+      baseUrl: '',
+      apiKey: 'ollama',
+      model: 'huihui_ai/qwen2.5-abliterate:3b',
+      comfyuiUrl: '',
+      autoDiscover: true,
+    },
   },
   voice: { autoSpeak: false, rate: 1.0, pitch: 1.05, voiceName: '' },
   chrome: { port: 9222, profileDir: path.join(os.homedir(), '.config', 'kizzy-chrome'), autoLaunch: true },
@@ -711,6 +719,14 @@ const MODEL_MAP = {
   write: 'qwen3-1.7b-abliterated',
 };
 
+/* Local 3B uncensored models (auto-downloaded by LocalAI on first use) */
+const LOCAL_3B_MODELS = {
+  'qwen2.5-3b-abliterated': 'qwen2.5-3b-abliterated',           // huihui-ai, Apache 2.0
+  'phi-4-mini-heretic': 'phi-4-mini-heretic',                   // richardyoung, MIT, 5/100 refusals, 128K ctx
+  'dolphin3-qwen2.5-3b': 'dolphin3-qwen2.5-3b',                 // Loverboy69, Apache 2.0
+  'qwen2.5-3b-uncensored': 'qwen2.5-3b-uncensored',             // arzaan789, dual abliteration
+};
+
 /* Build the system message. Honors: per-expert custom instruction, then
  * per-expert skills, then global override, then global skills, then PERSONA. */
 function systemTextFor(expert, override, skills) {
@@ -949,6 +965,63 @@ const server = http.createServer(async (req, res) => {
       settings = deepMerge(settings, patch);
       writeSettings(settings);
       return json(res, 200, publicSettings(settings));
+    }
+
+    /* ── Kaggle Lulu Studio backend ─────────────────────────────── */
+    if (req.method === 'GET' && p === '/api/kaggle/status') {
+      const kaggleCfg = settings.providers?.kaggle || {};
+      let tunnelInfo = { ollama_base_url: '', comfyui_url: '', model: '', started_at: 0 };
+      try {
+        const infoPath = path.join(ROOT, 'kaggle', 'tunnel_info.json');
+        if (fs.existsSync(infoPath)) {
+          tunnelInfo = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+        }
+      } catch {}
+      return json(res, 200, {
+        ok: true,
+        configured: !!kaggleCfg.baseUrl,
+        baseUrl: kaggleCfg.baseUrl || tunnelInfo.ollama_base_url,
+        comfyuiUrl: kaggleCfg.comfyuiUrl || tunnelInfo.comfyui_url,
+        model: kaggleCfg.model || tunnelInfo.model,
+        tunnelMethod: kaggleCfg.tunnelMethod || tunnelInfo.tunnel_method,
+        lastHeartbeat: tunnelInfo.last_heartbeat,
+        idleMinutes: tunnelInfo.idle_minutes,
+        autoDiscover: kaggleCfg.autoDiscover !== false,
+      });
+    }
+
+    if (req.method === 'POST' && p === '/api/kaggle/configure') {
+      const { baseUrl, comfyuiUrl, model, apiKey, tunnelMethod } = await body(req);
+      if (!settings.providers.kaggle) settings.providers.kaggle = {};
+      if (baseUrl) settings.providers.kaggle.baseUrl = baseUrl.replace(/\/$/, '');
+      if (comfyuiUrl) settings.providers.kaggle.comfyuiUrl = comfyuiUrl.replace(/\/$/, '');
+      if (model) settings.providers.kaggle.model = model;
+      if (apiKey) settings.providers.kaggle.apiKey = apiKey;
+      if (tunnelMethod) settings.providers.kaggle.tunnelMethod = tunnelMethod;
+      writeSettings(settings);
+      return json(res, 200, { ok: true, provider: publicSettings(settings).providers.kaggle });
+    }
+
+    if (req.method === 'POST' && p === '/api/kaggle/test') {
+      const kaggleCfg = settings.providers?.kaggle || {};
+      const baseUrl = kaggleCfg.baseUrl || '';
+      if (!baseUrl) return json(res, 400, { ok: false, error: 'No Kaggle backend URL configured' });
+      try {
+        const r = await fetch(`${baseUrl}/models`, {
+          headers: { 'authorization': `Bearer ${kaggleCfg.apiKey || 'ollama'}` },
+          signal: AbortSignal.timeout(10000),
+        });
+        const d = await r.json();
+        return json(res, 200, { ok: r.ok, models: (d.data || []).map(m => m.id), status: r.status });
+      } catch (e) {
+        return json(res, 200, { ok: false, error: String(e.message || e) });
+      }
+    }
+
+    if (req.method === 'GET' && p === '/api/kaggle/comfyui') {
+      const kaggleCfg = settings.providers?.kaggle || {};
+      const comfyuiUrl = kaggleCfg.comfyuiUrl || '';
+      return json(res, 200, { ok: !!comfyuiUrl, url: comfyuiUrl });
     }
 
     if (req.method === 'GET' && p === '/api/job-hunt/logs') {
