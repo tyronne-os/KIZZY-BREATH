@@ -211,6 +211,7 @@
         <button class="tab on" data-tab="preview">Preview</button>
         <button class="tab" data-tab="browser">Browser</button>
         <button class="tab" data-tab="files">Files</button>
+        <button class="tab" data-tab="builder">Builder</button>
         <button class="tab" data-tab="studio">Voice studio</button>
         <span class="spacer"></span>
         <span class="pill" id="workPill">ready</span>
@@ -219,7 +220,7 @@
       <!-- preview -->
       <div class="panel on" id="panel-preview">
         <div class="urlrow">
-          <input id="previewUrl" value="http://localhost:8085/leaders" spellcheck="false" />
+          <input id="previewUrl" value="http://127.0.0.1:8099/" spellcheck="false" />
           <button class="btn" id="previewGo">Open</button>
           <button class="btn ghost" id="previewReload">Reload</button>
         </div>
@@ -229,7 +230,7 @@
       <!-- browser -->
       <div class="panel" id="panel-browser">
         <div class="urlrow">
-          <input id="browserUrl" value="https://www.indeed.com" spellcheck="false" />
+          <input id="browserUrl" value="about:blank" spellcheck="false" />
           <button class="btn" id="browserGo">Navigate</button>
           <button class="btn ghost" id="browserLaunch">Launch Chrome</button>
           <button class="btn ghost" id="browserShot">Snapshot</button>
@@ -247,6 +248,48 @@
         <div class="filesplit">
           <div class="filelist" id="fileList"></div>
           <pre class="fileview" id="fileView">Select a file…</pre>
+        </div>
+      </div>
+
+      <!-- local builder / computer use -->
+      <div class="panel" id="panel-builder">
+        <div class="builderWrap">
+          <div class="builderCol">
+            <h3>Local tool runner</h3>
+            <p class="muted small">Runs on this machine only. No cloud, no remote service.</p>
+            <label class="fl">Tool</label>
+            <select id="builderTool">
+              <option value="computer.get_app_state">computer.get_app_state — read the desktop</option>
+              <option value="computer.screenshot">computer.screenshot — capture screen</option>
+              <option value="computer.list_windows">computer.list_windows — open windows</option>
+              <option value="computer.doctor">computer.doctor — readiness</option>
+              <option value="computer.click">computer.click — click desktop element</option>
+              <option value="computer.type_text">computer.type_text — type into focused field</option>
+              <option value="computer.press_key">computer.press_key — key/combo</option>
+              <option value="computer.activate_window">computer.activate_window — focus window</option>
+              <option value="fs.list">fs.list — list workspace folder</option>
+              <option value="fs.read">fs.read — read workspace file</option>
+              <option value="shell.exec">shell.exec — run command (needs shell permission)</option>
+            </select>
+            <label class="fl">Arguments (JSON)</label>
+            <textarea id="builderArgs" rows="5" spellcheck="false">{}</textarea>
+            <div class="btnrow">
+              <button class="btn" id="builderRun">Run tool</button>
+              <button class="btn ghost" id="builderClear">Clear output</button>
+            </div>
+            <pre class="builderOut" id="builderOut">Ready.</pre>
+          </div>
+          <div class="builderCol">
+            <h3>Autonomy status</h3>
+            <p class="muted small">Computer use is local and offline. Shell, writes and browser need a permission switch in Settings.</p>
+            <div class="builderStatus" id="builderStatus">Loading…</div>
+            <div class="btnrow"><button class="btn ghost" id="builderRefresh">Refresh status</button></div>
+            <div class="builderFacts">
+              <div><b>Local clock</b><span id="builderClock">—</span></div>
+              <div><b>Workspace</b><span id="builderWorkspace">—</span></div>
+              <div><b>Network</b><span id="builderNetwork">loopback only by default</span></div>
+            </div>
+          </div>
         </div>
       </div>
 

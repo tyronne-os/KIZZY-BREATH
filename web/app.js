@@ -835,6 +835,58 @@ function initMic() {
   S.rec = rec;
 }
 
+/* ── local builder ─────────────────────────────────────────────── */
+const BUILDER_ARGS = {
+  'computer.get_app_state': '{\n  "app_name_or_bundle_identifier": "gjs",\n  "interactive_only": true\n}',
+  'computer.screenshot': '{}',
+  'computer.list_windows': '{}',
+  'computer.doctor': '{}',
+  'computer.click': '{\n  "app_name_or_bundle_identifier": "gjs",\n  "element_index": 2,\n  "click_count": 2\n}',
+  'computer.type_text': '{\n  "text": "hello"\n}',
+  'computer.press_key': '{\n  "key": "Super+D"\n}',
+  'computer.activate_window': '{\n  "app_id": "com.google.Chrome.desktop"\n}',
+  'fs.list': '{ "path": "." }',
+  'fs.read': '{ "path": "package.json" }',
+  'shell.exec': '{ "cmd": "pwd", "cwd": "." }',
+};
+
+async function loadBuilderStatus() {
+  try {
+    const d = await api('/api/builder/status');
+    const p = d.permissions || {};
+    const c = d.computer || {};
+    $('#builderClock').textContent = d.clock?.local || '—';
+    $('#builderWorkspace').textContent = d.workspace || '—';
+    $('#builderNetwork').textContent = p.external ? 'external permitted' : 'loopback only';
+    const row = (label, on) => `<div><b>${label}</b><span class="${on ? 'bsOn' : 'bsOff'}">${on ? 'ON' : 'off'}</span></div>`;
+    $('#builderStatus').innerHTML = [
+      row('Computer use', !!p.computer),
+      row('Shell', !!p.shell),
+      row('File writes', !!p.write),
+      row('Browser/CDP', !!p.browser),
+      row('External network', !!p.external),
+      `<div><b>Desktop bridge</b><span class="${c.available ? 'bsOn' : 'bsOff'}">${c.available ? 'ready' : 'unavailable'}</span></div>`,
+    ].join('');
+  } catch (e) {
+    $('#builderStatus').textContent = 'Status unavailable: ' + e.message;
+  }
+}
+
+async function runBuilderTool() {
+  const name = $('#builderTool').value;
+  const out = $('#builderOut');
+  let args;
+  try { args = JSON.parse($('#builderArgs').value || '{}'); }
+  catch (e) { out.textContent = 'Argument error: ' + e.message; return; }
+  out.textContent = 'Running ' + name + '…';
+  try {
+    const d = await api('/api/builder/tool', { method: 'POST', body: { name, args } });
+    out.textContent = typeof d.output === 'string' ? d.output : JSON.stringify(d.output, null, 2);
+  } catch (e) {
+    out.textContent = 'Error: ' + e.message;
+  }
+}
+
 /* ── tabs ──────────────────────────────────────────────────── */
 function setTab(name) {
   S.tab = name;
@@ -842,6 +894,7 @@ function setTab(name) {
   $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + name));
   if (name === 'files') loadFiles($('#filePath').value);
   if (name === 'browser') refreshBrowserShot();
+  if (name === 'builder') loadBuilderStatus();
 }
 
 /* ── files ─────────────────────────────────────────────────── */
@@ -1239,6 +1292,12 @@ function wireUI() {
   });
 
   $$('.tab').forEach((t) => t.addEventListener('click', () => setTab(t.dataset.tab)));
+
+  $('#builderTool').addEventListener('change', (e) => { $('#builderArgs').value = BUILDER_ARGS[e.target.value] || '{}'; });
+  $('#builderArgs').value = BUILDER_ARGS[$('#builderTool').value] || '{}';
+  $('#builderRun').addEventListener('click', runBuilderTool);
+  $('#builderClear').addEventListener('click', () => { $('#builderOut').textContent = 'Ready.'; });
+  $('#builderRefresh').addEventListener('click', loadBuilderStatus);
   $$('[data-close]').forEach((b) => b.addEventListener('click', () => $('#modal').classList.remove('show')));
   $('#saveSettings').addEventListener('click', saveSettings);
   $('#secRecheck')?.addEventListener('click', async () => {

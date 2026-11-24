@@ -39,7 +39,7 @@ const DEFAULT_SETTINGS = {
   thinking: false,
   maxTokens: 2048,
   workspace: path.join(os.homedir(), 'Documents'),
-  permissions: { shell: false, write: false, browser: false, external: false },
+  permissions: { shell: false, write: false, browser: false, external: false, computer: true },
   context: { timezone: 'America/Chicago', label: 'US Central (CST/CDT)', baseline: '2026-11' },
   providers: {
     local: { label: 'LocalAI · offline', baseUrl: `${LOCALAI_URL}/v1`, apiKey: '', model: '' },
@@ -195,6 +195,50 @@ function chatSummary(c) {
 }
 function builderAudit(entry) {
   try { fs.appendFileSync(BUILDER_LOG, JSON.stringify({ at: contextStamp().iso, ...entry }) + '\n', { mode: 0o600 }); } catch {}
+}
+
+/* ────────────────────────── offline guard ──────────────────────── */
+function externalAllowed() {
+  return settings.permissions?.external === true;
+}
+function assertLocalUrl(raw) {
+  if (externalAllowed()) return;
+  let u;
+  try { u = new URL(raw); } catch { throw Object.assign(new Error('invalid URL'), { perm: 'external' }); }
+  const h = String(u.hostname || '').toLowerCase();
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(h)) {
+    throw Object.assign(new Error('external network is disabled in Kizzy (enable it in permissions if you really want it)'), { perm: 'external' });
+  }
+}
+
+/* ────────────────────────── computer-use bridge ───────────────── */
+const CU_BIN = fs.existsSync('/home/nola2027/.local/bin/computer-use-linux')
+  ? '/home/nola2027/.local/bin/computer-use-linux' : 'computer-use-linux';
+const CU_TOOLS = new Set([
+  'get_app_state', 'screenshot', 'list_apps', 'list_windows', 'focused_window',
+  'click', 'type_text', 'press_key', 'scroll', 'drag', 'perform_action',
+  'set_value', 'activate_window', 'move_window', 'resize_window', 'doctor',
+]);
+function computerCall(name, args = {}) {
+  if (!CU_TOOLS.has(name)) throw new Error(`computer tool not allowed: ${name}`);
+  const lines = [
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'kizzy', version: '1' } } },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name, arguments: args && typeof args === 'object' ? args : {} } },
+  ].map((x) => JSON.stringify(x)).join('\n') + '\n';
+  const raw = execFileSync(CU_BIN, ['mcp'], {
+    input: lines, encoding: 'utf8', timeout: 90000, maxBuffer: 12 * 1024 * 1024,
+  });
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { continue; }
+    if (msg.id !== 2) continue;
+    if (msg.error) throw new Error(msg.error.message || JSON.stringify(msg.error));
+    const text = (msg.result?.content || []).map((c) => c.text || '').join('\n');
+    try { return JSON.parse(text); } catch { return text; }
+  }
+  throw new Error('computer-use bridge returned no result');
 }
 
 /* ────────────────────────── localai health ────────────────────────── */
@@ -502,12 +546,19 @@ You can use tools. To call a tool, reply with a fenced block exactly like this a
 \`\`\`
 
 Available tools:
-- fs.list {"path":"."} — list a directory
-- fs.read {"path":"file"} — read a file
-- fs.write {"path":"file","content":"..."} — write a file
-- shell.exec {"cmd":"...","cwd":"."} — run a shell command
+- fs.list {"path":"."} — list a directory inside the workspace
+- fs.read {"path":"file"} — read a file inside the workspace
+- fs.write {"path":"file","content":"..."} — write a file (needs write permission)
+- shell.exec {"cmd":"...","cwd":"."} — run a local shell command (needs shell permission)
+- computer.get_app_state {"app_name_or_bundle_identifier":"gjs","interactive_only":true} — read the desktop
+- computer.screenshot {} — capture the screen
+- computer.list_windows {} — list open windows
+- computer.click {"app_name_or_bundle_identifier":"gjs","element_index":2,"snapshot_id":"...","click_count":2} — click
+- computer.type_text {"text":"..."} — type text into the focused field
+- computer.press_key {"key":"Super+H"} — press a key or combo
+- computer.activate_window {"app_id":"..."} — focus a window
 
-Rules: one tool per message. Wait for the result before the next step. Never invent tool output. When the task is done, answer in plain prose with no tool block.`;
+Rules: one tool per message. Wait for the result before the next step. Never invent tool output. The computer bridge is local and offline; use it for GUI tasks. When the task is done, answer in plain prose with no tool block.`;
 
 let modelCache = { at: 0, id: '' };
 async function resolveModel(cfg, wanted) {
@@ -685,7 +736,7 @@ async function runAgent(req, res, messages, opts) {
   const send = (o) => res.write(JSON.stringify(o) + '\n');
 
   const convo = [
-    { role: 'system', content: systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem) },
+    { role: 'system', content: systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem) + '\n\n' + SYSTEM_BASE },
     ...messages,
   ];
   const maxSteps = opts.maxSteps ?? 6;
@@ -708,8 +759,17 @@ async function runAgent(req, res, messages, opts) {
       send({ type: 'tool', name: call.name, args: call.args });
       let result, ok = true;
       try {
-        result = await runTool(call.name, call.args);
+        if (String(call.name).startsWith('computer.')) {
+          if (settings.permissions?.computer !== true) {
+            throw Object.assign(new Error('permission required: computer'), { perm: 'computer' });
+          }
+          result = computerCall(String(call.name).slice('computer.'.length), call.args || {});
+        } else {
+          result = await runTool(call.name, call.args);
+        }
+        builderAudit({ action: 'agent.tool', name: call.name, ok: true });
       } catch (e) {
+        builderAudit({ action: 'agent.tool', name: call.name, ok: false, error: String(e.message || e) });
         ok = false;
         result = { error: String(e.message || e), permission: e.perm || null };
       }
@@ -759,6 +819,17 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   try {
+    /* External-network routes stay dark unless the user explicitly opts in.
+       Everything Kizzy needs to build runs on 127.0.0.1. */
+    const EXTERNAL_ROUTES = [
+      '/api/job-hunt/jev/classify', '/api/job-hunt/jev/rank',
+      '/api/beryl/buzz/score', '/api/beryl/buzz/classify-comment',
+      '/api/admin/ingest',
+    ];
+    if (EXTERNAL_ROUTES.includes(p) && !externalAllowed()) {
+      return json(res, 403, { ok: false, error: 'external network disabled — enable permissions.external to use this', permission: 'external' });
+    }
+
     if (req.method === 'GET' && p === '/api/health') {
       const la = await probeLocalAI();
       const cfg = providerCfg();
@@ -855,6 +926,7 @@ const server = http.createServer(async (req, res) => {
       let text = '';
       if (url) {
         try {
+          assertLocalUrl(url);
           const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
           const ct = r.headers.get('content-type') || '';
           if (ct.includes('text')) {
@@ -1018,6 +1090,53 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { path: f, content: await fsp.readFile(abs, 'utf8') });
     }
 
+    /* ── local builder / computer use ─────────────────────────── */
+    if (req.method === 'GET' && p === '/api/builder/status') {
+      let computer = { available: false, error: 'not probed' };
+      try {
+        const d = computerCall('doctor', {});
+        computer = {
+          available: !!(d?.readiness?.blockers?.length === 0),
+          input: d?.capabilities?.input || [],
+          screenshot: d?.capabilities?.screenshot || [],
+          blockers: d?.readiness?.blockers || [],
+        };
+      } catch (e) { computer.error = String(e.message || e); }
+      return json(res, 200, {
+        ok: true,
+        clock: contextStamp(),
+        permissions: settings.permissions,
+        computer,
+        tools: {
+          computer: [...CU_TOOLS],
+          local: ['fs.list', 'fs.read', 'fs.write', 'shell.exec'],
+        },
+        workspace: settings.workspace,
+      });
+    }
+
+    if (req.method === 'POST' && p === '/api/builder/tool') {
+      const { name, args } = await body(req);
+      if (!name || typeof name !== 'string') return json(res, 400, { ok: false, error: 'tool name required' });
+      try {
+        let output;
+        if (name.startsWith('computer.')) {
+          if (settings.permissions?.computer !== true) {
+            throw Object.assign(new Error('permission required: computer'), { perm: 'computer' });
+          }
+          const actual = name.slice('computer.'.length);
+          output = computerCall(actual, args || {});
+        } else {
+          output = await runTool(name, args);
+        }
+        builderAudit({ action: 'builder.tool', name, ok: true });
+        return json(res, 200, { ok: true, output });
+      } catch (e) {
+        builderAudit({ action: 'builder.tool', name, ok: false, error: String(e.message || e) });
+        return json(res, e.perm ? 403 : 400, { ok: false, error: String(e.message || e), permission: e.perm || null });
+      }
+    }
+
     if (req.method === 'POST' && p === '/api/tool') {
       const { name, args } = await body(req);
       try {
@@ -1164,6 +1283,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/chrome/navigate') {
       if (settings.permissions.browser !== true) return json(res, 403, { ok: false, error: 'permission required: browser', permission: 'browser' });
       const { url: target } = await body(req);
+      assertLocalUrl(target);
       await chromeLaunch();
       await cdpEnsureTarget();
       await cdpSend('Page.enable');

@@ -1,0 +1,39 @@
+{
+  "projects": [
+    {
+      "id": "default",
+      "name": "General",
+      "createdAt": "2026-11-24T20:45:32.974Z",
+      "updatedAt": "2026-11-24T20:46:11.743Z"
+    }
+  ],
+  "chats": [
+    {
+      "id": "chat_mwv5zy8w_36weqe",
+      "projectId": "default",
+      "title": "What is today in US Central time? Answer in one senten…",
+      "createdAt": "2026-11-24T20:46:11.743Z",
+      "updatedAt": "2026-11-24T20:47:00.602Z",
+      "messages": [
+        {
+          "role": "user",
+          "content": "What is today in US Central time? Answer in one sentence."
+        },
+        {
+          "role": "assistant",
+          "content": "Today in US Central time is Tuesday, November 24, 2026 at 14:46:28 CST."
+        }
+      ],
+      "tokens": 284
+    },
+    {
+      "id": "chat_mwv61lji_qkn31r",
+      "projectId": "default",
+      "title": "Scoped chat",
+      "createdAt": "2026-11-24T20:47:28.589Z",
+      "updatedAt": "2026-11-24T20:47:28.589Z",
+      "messages": [],
+      "tokens": 0
+    }
+  ]
+}

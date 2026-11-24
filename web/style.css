@@ -591,3 +591,26 @@ input.big:focus{border-color:rgba(233,161,59,.45)}
 .homeMuted{margin:6px 8px 8px;font-size:10px;color:var(--dim)}
 .threadEmpty{opacity:.65}
 .threadEmpty p{font-size:11px}
+
+/* ── local builder ──────────────────────────────────────────── */
+.builderWrap{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;padding:14px;overflow:auto;height:100%}
+.builderCol{min-width:0;display:flex;flex-direction:column;gap:8px}
+.builderCol h3{margin:0;font-size:13px}
+.builderCol textarea,.builderCol select{
+  width:100%;background:#080a0e;border:1px solid var(--line);border-radius:8px;color:var(--text);
+  padding:8px;font-family:var(--mono);font-size:11px;resize:vertical;
+}
+.builderOut{
+  flex:1;min-height:120px;max-height:45vh;overflow:auto;margin:0;padding:10px;
+  background:#05070a;border:1px solid var(--line);border-radius:8px;
+  color:var(--muted);font-family:var(--mono);font-size:10.5px;white-space:pre-wrap;word-break:break-word;
+}
+.builderStatus{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--line);border-radius:8px;background:rgba(16,8,30,.5)}
+.builderStatus div{display:flex;justify-content:space-between;gap:10px;font-size:11px}
+.builderStatus b{color:var(--muted);font-weight:500}
+.bsOn{color:var(--ok);font-family:var(--mono);font-size:10px}
+.bsOff{color:var(--dim);font-family:var(--mono);font-size:10px}
+.builderFacts{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.builderFacts div{display:flex;flex-direction:column;gap:1px}
+.builderFacts b{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.builderFacts span{font-size:10.5px;color:var(--muted);font-family:var(--mono);word-break:break-all}
