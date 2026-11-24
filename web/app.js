@@ -1384,4 +1384,257 @@ function wireUI() {
   setInterval(() => { if (S.tab === 'browser') refreshBrowserShot(); }, 3000);
 }
 
+/* ────────────────── live voice chat ────────────────── */
+let vc = {
+  active: false,
+  handsFree: false,
+  mediaStream: null,
+  mediaRecorder: null,
+  audioContext: null,
+  ws: null,
+  expert: 'tj',
+  silentChunks: 0,
+  speaking: false,
+  vadThreshold: 0.015,
+};
+
+async function vcStart() {
+  if (vc.active) return;
+  vc.expert = $('#vcExpert').value;
+  vc.handsFree = $('#vcHandsFree').checked;
+
+  try {
+    vc.mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch (e) {
+    toast('Microphone access denied: ' + e.message, 'err');
+    return;
+  }
+
+  vc.audioContext = new AudioContext({ sampleRate: 16000 });
+  const source = vc.audioContext.createMediaStreamSource(vc.mediaStream);
+  const processor = vc.audioContext.createScriptProcessor(4096, 1, 1);
+  source.connect(processor);
+  processor.connect(vc.audioContext.destination);
+
+  processor.onaudioprocess = (e) => {
+    if (!vc.active || vc.speaking) return;
+    const input = e.inputBuffer.getChannelData(0);
+    const rms = Math.sqrt(input.reduce((sum, s) => sum + s * s, 0) / input.length);
+    $('#vcListening').textContent = rms > vc.vadThreshold ? '🎙️ Active' : '👂 Waiting';
+    $('#vcListening').className = 'vcVal ' + (rms > vc.vadThreshold ? 'active' : '');
+
+    if (rms > vc.vadThreshold) {
+      vc.silentChunks = 0;
+      vcSendAudio(input);
+    } else if (vc.handsFree) {
+      vc.silentChunks++;
+      if (vc.silentChunks > 20) vcProcessTurn();
+    }
+  };
+
+  vc.active = true;
+  $('#vcDot').classList.add('on');
+  $('#vcState').textContent = vc.handsFree ? 'Listening…' : 'Push to talk';
+  $('#vcStart').disabled = true;
+  $('#vcStop').disabled = false;
+  $('#vcExpert').disabled = true;
+  $('#vcHandsFree').disabled = true;
+  vcAddTranscript('system', 'Voice chat started · ' + (vc.handsFree ? 'Hands-free' : 'Push-to-talk') + ' · Expert: ' + vc.expert);
+
+  /* connect to voice server for TTS */
+  vcConnectVoice();
+}
+
+function vcStop() {
+  if (!vc.active) return;
+  vc.active = false;
+  vc.handsFree = false;
+  if (vc.mediaStream) {
+    vc.mediaStream.getTracks().forEach(t => t.stop());
+    vc.mediaStream = null;
+  }
+  if (vc.audioContext) {
+    vc.audioContext.close();
+    vc.audioContext = null;
+  }
+  if (vc.ws) {
+    vc.ws.close();
+    vc.ws = null;
+  }
+  $('#vcDot').classList.remove('on', 'busy');
+  $('#vcState').textContent = 'Disconnected';
+  $('#vcStart').disabled = false;
+  $('#vcStop').disabled = true;
+  $('#vcExpert').disabled = false;
+  $('#vcHandsFree').disabled = false;
+  $('#vcListening').textContent = '—';
+  $('#vcThinking').textContent = '—';
+  $('#vcSpeaking').textContent = '—';
+  $('#vcTools').textContent = '—';
+  vcAddTranscript('system', 'Voice chat stopped');
+}
+
+function vcToggle() {
+  if (vc.active) vcStop();
+  else vcStart();
+}
+
+function vcSendAudio(pcmData) {
+  if (!vc.ws || vc.ws.readyState !== WebSocket.OPEN) return;
+  const int16 = new Int16Array(pcmData.length);
+  for (let i = 0; i < pcmData.length; i++) {
+    int16[i] = Math.max(-32768, Math.min(32767, Math.round(pcmData[i] * 32767)));
+  }
+  vc.ws.send(int16.buffer);
+}
+
+function vcConnectVoice() {
+  const wsUrl = `ws://${location.host}/api/voice/stream?expert=${vc.expert}`;
+  vc.ws = new WebSocket(wsUrl);
+  vc.ws.binaryType = 'arraybuffer';
+
+  vc.ws.onopen = () => console.log('Voice WS connected');
+  vc.ws.onclose = () => { if (vc.active && vc.handsFree) setTimeout(vcConnectVoice, 1000); };
+  vc.ws.onerror = (e) => console.error('Voice WS error', e);
+
+  vc.ws.onmessage = async (event) => {
+    if (event.data instanceof ArrayBuffer) {
+      await vcPlayAudio(event.data);
+    } else {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg.type === 'transcript') {
+          vcAddTranscript('user', msg.text);
+          vcProcessUserMessage(msg.text);
+        } else if (msg.type === 'tool_call') {
+          vcLogTool(msg.name, msg.args, 'pending');
+        } else if (msg.type === 'tool_result') {
+          vcLogTool(msg.name, msg.args, msg.ok ? 'done' : 'error', msg.output);
+        }
+      } catch {}
+    }
+  };
+}
+
+async function vcPlayAudio(arrayBuffer) {
+  vc.speaking = true;
+  $('#vcSpeaking').textContent = '🔊 Speaking';
+  $('#vcSpeaking').className = 'vcVal busy';
+  $('#vcDot').classList.add('busy');
+
+  try {
+    const audioCtx = new AudioContext({ sampleRate: 24000 });
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    const source = audioCtx.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(audioCtx.destination);
+    source.start();
+    await new Promise(r => source.onended = r);
+  } catch (e) {
+    console.error('Audio play error', e);
+  }
+
+  vc.speaking = false;
+  $('#vcSpeaking').textContent = '—';
+  $('#vcSpeaking').className = 'vcVal';
+  $('#vcDot').classList.remove('busy');
+}
+
+async function vcProcessUserMessage(text) {
+  $('#vcThinking').textContent = '🤔 Thinking';
+  $('#vcThinking').className = 'vcVal busy';
+  vcAddTranscript('agent', '…');
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        expert: vc.expert,
+        messages: [{ role: 'user', content: text }],
+        tools: true,
+      }),
+    });
+
+    const reader = res.body.getReader();
+    let fullText = '';
+    let toolCalls = [];
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = new TextDecoder().decode(value);
+      for (const line of chunk.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        try {
+          const evt = JSON.parse(line.slice(5));
+          if (evt.type === 'delta' && evt.text) {
+            fullText += evt.text;
+            vcUpdateLastTranscript('agent', fullText);
+          } else if (evt.type === 'tool') {
+            toolCalls.push({ name: evt.name, args: evt.args });
+            vcLogTool(evt.name, evt.args, 'pending');
+            $('#vcTools').textContent = '🔧 ' + evt.name;
+            $('#vcTools').className = 'vcVal busy';
+          } else if (evt.type === 'tool_result') {
+            const tc = toolCalls[toolCalls.length - 1];
+            if (tc) vcLogTool(tc.name, tc.args, evt.ok ? 'done' : 'error', evt.output);
+            $('#vcTools').textContent = evt.ok ? '✅ Done' : '❌ Error';
+            $('#vcTools').className = 'vcVal ' + (evt.ok ? 'active' : 'error');
+          }
+        } catch {}
+      }
+    }
+
+    vcAddTranscript('agent', fullText || '(no response)');
+  } catch (e) {
+    vcUpdateLastTranscript('agent', 'Error: ' + e.message);
+  }
+
+  $('#vcThinking').textContent = '—';
+  $('#vcThinking').className = 'vcVal';
+}
+
+function vcProcessTurn() {
+  vc.silentChunks = 0;
+}
+
+function vcAddTranscript(role, text) {
+  const el = document.createElement('div');
+  el.className = 'vcMsg ' + role;
+  el.textContent = text;
+  $('#vcTranscript').appendChild(el);
+  $('#vcTranscript').scrollTop = $('#vcTranscript').scrollHeight;
+  return el;
+}
+
+function vcUpdateLastTranscript(role, text) {
+  const msgs = $('#vcTranscript').querySelectorAll('.vcMsg.' + role);
+  if (msgs.length) msgs[msgs.length - 1].textContent = text;
+}
+
+function vcLogTool(name, args, status, output) {
+  const log = $('#vcToolLog');
+  const existing = log.querySelector('[data-tool="' + name + '"]');
+  if (existing) {
+    existing.className = 'vcToolEntry ' + status;
+    existing.innerHTML = '<b class="toolName">' + name + '</b> <span class="toolArgs">' + JSON.stringify(args).slice(0, 120) + '</span>' + (output ? '<div class="toolResult">' + String(output).slice(0, 200) + '</div>' : '');
+  } else {
+    const el = document.createElement('div');
+    el.className = 'vcToolEntry ' + status;
+    el.dataset.tool = name;
+    el.innerHTML = '<b class="toolName">' + name + '</b> <span class="toolArgs">' + JSON.stringify(args).slice(0, 120) + '</span>' + (output ? '<div class="toolResult">' + String(output).slice(0, 200) + '</div>' : '');
+    log.appendChild(el);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+/* wire voice chat UI */
+$('#vcStart').addEventListener('click', vcStart);
+$('#vcStop').addEventListener('click', vcStop);
+$('#vcExpert').addEventListener('change', (e) => { vc.expert = e.target.value; });
+$('#vcHandsFree').addEventListener('change', (e) => { vc.handsFree = e.target.checked; });
+
 boot();

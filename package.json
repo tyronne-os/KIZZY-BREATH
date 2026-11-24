@@ -22,6 +22,7 @@
   },
   "homepage": "https://github.com/tyronne-os/Kognitively-KIZZY#readme",
   "dependencies": {
-    "@typesafe-ai/sdk": "^0.7.0"
+    "@typesafe-ai/sdk": "^0.7.0",
+    "ws": "^8.23.0"
   }
 }

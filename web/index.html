@@ -213,6 +213,7 @@
         <button class="tab" data-tab="files">Files</button>
         <button class="tab" data-tab="builder">Builder</button>
         <button class="tab" data-tab="studio">Voice studio</button>
+        <button class="tab" data-tab="voicechat">Voice chat</button>
         <span class="spacer"></span>
         <span class="pill" id="workPill">ready</span>
       </div>
@@ -332,6 +333,49 @@
             </div>
             <p class="muted small">Backup chain: Kokoro → retry voice → Chrome speech synthesis. If the model fails mid-sentence you still hear her.</p>
           </div>
+        </div>
+      </div>
+
+      <!-- live voice chat with computer use -->
+      <div class="panel" id="panel-voicechat">
+        <div class="voiceChat">
+          <div class="vcHeader">
+            <h3>Live Voice Chat</h3>
+            <div class="vcStatus" id="vcStatus">
+              <span class="vcDot" id="vcDot"></span>
+              <span id="vcState">Disconnected</span>
+            </div>
+          </div>
+          <div class="vcTranscript" id="vcTranscript"></div>
+          <div class="vcControls">
+            <button class="btn vcBtn" id="vcStart" title="Start voice chat (hold to talk, or toggle hands-free)">
+              <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z" fill="currentColor"/><path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h2z" fill="currentColor"/></svg>
+              <span>Start</span>
+            </button>
+            <button class="btn ghost vcBtn" id="vcStop" disabled title="Stop voice chat">
+              <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-1.85.63-3.55 1.69-4.9L16.9 18.31c-.39.72-.69 1.53-.69 2.41 0 4.41 3.59 8 8 8zm8-8h-2.55c-.47-2.78-2.79-5-5.66-5-2.56 0-4.76 1.87-5.48 4.43-.58-.17-1.18-.29-1.8-.29-2.86 0-5.29 2.34-5.59 5.23C3.37 19.54 5.73 22 8.47 22c.71 0 1.37-.05 2.01-.14.03 2.45 2.04 4.43 4.49 4.43 3.64 0 6.73-2.95 7.09-6.57z" fill="currentColor"/></svg>
+              <span>Stop</span>
+            </button>
+            <label class="switchline vcSwitch">
+              <input type="checkbox" id="vcHandsFree" />
+              <span class="track"></span>
+              <span>Hands-free</span>
+            </label>
+            <select id="vcExpert" class="vcSelect">
+              <option value="tj">TJ Mode</option>
+              <option value="kizzy">Kizzy</option>
+              <option value="task">Task Agent</option>
+              <option value="work">Work Agent</option>
+              <option value="beryl">Beryl Krewe</option>
+            </select>
+          </div>
+          <div class="vcActivity" id="vcActivity">
+            <div class="vcRow"><span class="vcLabel">Listening</span><span class="vcVal" id="vcListening">—</span></div>
+            <div class="vcRow"><span class="vcLabel">Thinking</span><span class="vcVal" id="vcThinking">—</span></div>
+            <div class="vcRow"><span class="vcLabel">Speaking</span><span class="vcVal" id="vcSpeaking">—</span></div>
+            <div class="vcRow"><span class="vcLabel">Tools</span><span class="vcVal" id="vcTools">—</span></div>
+          </div>
+          <div class="vcToolLog" id="vcToolLog"></div>
         </div>
       </div>
     </section>
