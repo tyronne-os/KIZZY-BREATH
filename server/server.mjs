@@ -71,6 +71,12 @@ const DEFAULT_SETTINGS = {
       kaggleApiKey: 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
       ngrokToken: '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
     },
+    github: {
+      label: 'GitHub API',
+      baseUrl: 'https://api.github.com',
+      apiKey: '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',
+      model: '',
+    },
   },
   voice: { autoSpeak: false, rate: 1.0, pitch: 1.05, voiceName: '' },
   chrome: { port: 9222, profileDir: path.join(os.homedir(), '.config', 'kizzy-chrome'), autoLaunch: true },
