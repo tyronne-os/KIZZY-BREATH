@@ -373,6 +373,9 @@ async function chromeVersion() {
   } catch { return null; }
 }
 
+const NATIVE_CHROME = '/tmp/chrome-extracted/opt/google/chrome/chrome';
+const USE_NATIVE_CHROME = fs.existsSync(NATIVE_CHROME);
+
 async function chromeLaunch() {
   const v = await chromeVersion();
   if (v) return { ok: true, already: true, browser: v.Browser };
@@ -391,7 +394,8 @@ async function chromeLaunch() {
     '--window-size=1440,900',
     'about:blank',
   ];
-  const child = spawn('google-chrome', args, { detached: true, stdio: 'ignore' });
+  const chromeBin = USE_NATIVE_CHROME ? NATIVE_CHROME : 'google-chrome';
+  const child = spawn(chromeBin, args, { detached: true, stdio: 'ignore' });
   child.unref();
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
