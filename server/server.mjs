@@ -70,6 +70,24 @@ function writeSettings(s) {
   try { fs.chmodSync(SETTINGS_FILE, 0o600); } catch {}
 }
 
+const REDACTED = '••••••••';
+function publicSettings(s) {
+  const out = structuredClone(s);
+  for (const [k, v] of Object.entries(out.providers || {})) {
+    if (v && typeof v === 'object' && v.apiKey) v.apiKey = REDACTED;
+  }
+  return out;
+}
+function keepRedactedKeys(patch, current) {
+  const out = structuredClone(patch);
+  for (const [k, v] of Object.entries(out.providers || {})) {
+    if (v && typeof v === 'object' && v.apiKey === REDACTED) {
+      v.apiKey = current.providers?.[k]?.apiKey || '';
+    }
+  }
+  return out;
+}
+
 function deepMerge(base, patch) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) return patch;
   const out = Array.isArray(base) ? [...base] : { ...base };
@@ -819,6 +837,14 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   try {
+    /* Loopback-only CSRF guard: a local page from another origin cannot drive
+       Kizzy's mutating APIs. CLI/curl calls with no Origin still work. */
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
+      const origin = String(req.headers.origin);
+      const allowed = [`http://${HOST}:${PORT}`, `http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`];
+      if (!allowed.includes(origin)) return json(res, 403, { ok: false, error: 'cross-origin request blocked' });
+    }
+
     /* External-network routes stay dark unless the user explicitly opts in.
        Everything Kizzy needs to build runs on 127.0.0.1. */
     const EXTERNAL_ROUTES = [
@@ -854,12 +880,18 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: v.ok, good: v.good, bad: v.bad });
     }
 
-    if (req.method === 'GET' && p === '/api/settings') return json(res, 200, settings);
+    if (req.method === 'POST' && p === '/api/security/recheck') {
+      const v = await gate({ quarantineBad: false });
+      builderAudit({ action: 'security.recheck', ok: v.ok });
+      return json(res, 200, { ok: v.ok, good: v.good, bad: v.bad, clock: contextStamp() });
+    }
+
+    if (req.method === 'GET' && p === '/api/settings') return json(res, 200, publicSettings(settings));
     if (req.method === 'POST' && p === '/api/settings') {
-      const patch = await body(req);
+      const patch = keepRedactedKeys(await body(req), settings);
       settings = deepMerge(settings, patch);
       writeSettings(settings);
-      return json(res, 200, settings);
+      return json(res, 200, publicSettings(settings));
     }
 
     if (req.method === 'GET' && p === '/api/job-hunt/logs') {
@@ -1063,8 +1095,10 @@ const server = http.createServer(async (req, res) => {
       if (!name || content === undefined) {
         return json(res, 400, { ok: false, error: 'name and content required' });
       }
-      await fsp.writeFile(path.join(skillsDir, name), content, 'utf8');
-      return json(res, 200, { ok: true, name });
+      const safe = path.basename(String(name)).replace(/[^a-zA-Z0-9._-]/g, '_');
+      if (!safe || safe !== name) return json(res, 400, { ok: false, error: 'invalid skill name' });
+      await fsp.writeFile(path.join(skillsDir, safe), content, 'utf8');
+      return json(res, 200, { ok: true, name: safe });
     }
 
     if (req.method === 'GET' && p === '/api/fs/tree') {

@@ -2,3 +2,5 @@
 {"at":"2026-11-24T20:47:28.570Z","action":"project.create","id":"proj_mwv61liy_bb73fl","name":"Beryl Labs"}
 {"at":"2026-11-24T20:47:28.590Z","action":"chat.create","id":"chat_mwv61lji_qkn31r"}
 {"at":"2026-11-24T20:47:28.638Z","action":"project.delete","id":"proj_mwv61liy_bb73fl"}
+{"at":"2026-11-24T20:53:38.467Z","action":"builder.tool","name":"computer.list_windows","ok":true}
+{"at":"2026-11-24T20:53:49.098Z","action":"builder.tool","name":"computer.get_app_state","ok":true}
