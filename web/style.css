@@ -560,3 +560,34 @@ input.big:focus{border-color:rgba(233,161,59,.45)}
 .admin-hidden{display:none!important}
 
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+/* ── chat + project manager ─────────────────────────────────── */
+.clockline{font-family:var(--mono);font-size:9.5px;color:var(--dim);white-space:nowrap}
+.chatHome{padding:4px 0 16px;animation:fade .4s ease}
+.homeHead{display:flex;align-items:flex-start;gap:8px;justify-content:space-between}
+.homeEyebrow{font-size:8.5px;letter-spacing:.18em;color:var(--dim);text-transform:uppercase}
+.chatHome h2{margin:4px 0 2px;font-size:17px;letter-spacing:-.01em}
+.homeClock{margin:0;font-size:10px;color:var(--muted);font-family:var(--mono)}
+.homePrimary,.homeBtn{
+  border:1px solid rgba(192,132,252,.32);background:var(--amberSoft);color:var(--text);
+  border-radius:8px;padding:6px 9px;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;
+}
+.homePrimary:hover,.homeBtn:hover{border-color:var(--amber);background:rgba(192,132,252,.22)}
+.homeBar{display:flex;align-items:center;gap:8px;margin:14px 0 10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.homeCount{font-size:9.5px;color:var(--dim);font-family:var(--mono)}
+.projectList{display:flex;flex-direction:column;gap:10px}
+.projectCard{border:1px solid var(--line);border-radius:10px;background:rgba(16,8,30,.6);overflow:hidden}
+.projectHead{display:flex;align-items:center;gap:7px;padding:8px 10px;background:rgba(192,132,252,.06);border-bottom:1px solid var(--line)}
+.projectHead b{font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--text)}
+.projCount{font-family:var(--mono);font-size:9px;color:var(--dim);background:var(--panel2);border-radius:999px;padding:1px 6px}
+.chatItems{padding:5px}
+.chatRow{display:flex;align-items:center;gap:2px;border-radius:7px}
+.chatRow:hover{background:rgba(255,255,255,.035)}
+.chatItem{flex:1;min-width:0;text-align:left;background:none;border:0;color:var(--text);padding:6px 7px;cursor:pointer;display:flex;flex-direction:column;gap:1px}
+.chatItem b{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.chatItem small{font-size:9px;color:var(--dim);font-family:var(--mono)}
+.miniIcon{flex:0 0 auto;background:none;border:0;color:var(--dim);font-size:10px;padding:4px;cursor:pointer;line-height:1}
+.miniIcon:hover{color:var(--amber)}
+.homeMuted{margin:6px 8px 8px;font-size:10px;color:var(--dim)}
+.threadEmpty{opacity:.65}
+.threadEmpty p{font-size:11px}

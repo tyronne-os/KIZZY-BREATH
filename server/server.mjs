@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execSync } from 'node:child_process';
+import { spawn, execSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verifyModels, gate, QUARANTINE_DIR } from './integrity.mjs';
 
@@ -17,6 +17,9 @@ const ROOT = path.resolve(__dirname, '..');
 const WEB = path.join(ROOT, 'web');
 const DATA = path.join(ROOT, 'data');
 const SETTINGS_FILE = path.join(DATA, 'settings.json');
+const CHATS_DIR = path.join(DATA, 'chats');
+const CHATS_FILE = path.join(CHATS_DIR, 'index.json');
+const BUILDER_LOG = path.join(DATA, 'builder-audit.jsonl');
 const LOCALAI_URL = (process.env.LOCALAI_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const PORT = Number(process.env.KIZZY_PORT || 8099);
 const HOST = '127.0.0.1';
@@ -36,7 +39,8 @@ const DEFAULT_SETTINGS = {
   thinking: false,
   maxTokens: 2048,
   workspace: path.join(os.homedir(), 'Documents'),
-  permissions: { shell: false, write: false, browser: false },
+  permissions: { shell: false, write: false, browser: false, external: false },
+  context: { timezone: 'America/Chicago', label: 'US Central (CST/CDT)', baseline: '2026-11' },
   providers: {
     local: { label: 'LocalAI · offline', baseUrl: `${LOCALAI_URL}/v1`, apiKey: '', model: '' },
   },
@@ -127,6 +131,70 @@ function human(bytes) {
   let i = 0, n = bytes;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${u[i]}`;
+}
+
+/* ────────────────────────── live context ──────────────────────────
+ * Kizzy always knows the real local date/time. US Central is the canonical
+ * clock for this workspace; DST is handled by Intl (CST in winter, CDT in summer).
+ */
+const CTX_TZ = 'America/Chicago';
+function contextStamp(at = new Date()) {
+  const f = new Intl.DateTimeFormat('en-US', {
+    timeZone: CTX_TZ, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: false, timeZoneName: 'short',
+  });
+  const parts = Object.fromEntries(f.formatToParts(at).filter((x) => x.type !== 'literal').map((x) => [x.type, x.value]));
+  const cst = `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.year} · ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
+  return {
+    iso: at.toISOString(),
+    timezone: CTX_TZ,
+    local: cst,
+    baseline: settings.context?.baseline || '2026-11',
+    line: `Current local date and time — ${cst} (${CTX_TZ}).`,
+    note: `Workspace current-date baseline: ${settings.context?.baseline || '2026-11'} (November 2026). If a fact is newer than your model's training cutoff, say so plainly and verify with a local file or tool instead of guessing.`,
+  };
+}
+function contextBlock() {
+  const c = contextStamp();
+  return `\n\n--- LIVE CONTEXT (authoritative) ---\n${c.line}\n${c.note}\n--- END LIVE CONTEXT ---`;
+}
+
+/* ────────────────────────── chat / project store ────────────────── */
+fs.mkdirSync(CHATS_DIR, { recursive: true });
+function blankChatStore() {
+  return { projects: [{ id: 'default', name: 'General', createdAt: new Date().toISOString() }], chats: [] };
+}
+function loadChatStore() {
+  try {
+    const d = JSON.parse(fs.readFileSync(CHATS_FILE, 'utf8'));
+    if (!Array.isArray(d.projects) || !Array.isArray(d.chats)) return blankChatStore();
+    if (!d.projects.some((p) => p.id === 'default')) d.projects.unshift(blankChatStore().projects[0]);
+    return d;
+  } catch { return blankChatStore(); }
+}
+let chatStore = loadChatStore();
+function saveChatStore() {
+  const tmp = `${CHATS_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(chatStore, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, CHATS_FILE);
+}
+function newId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+function titleFrom(messages) {
+  const first = messages?.find((m) => m.role === 'user' && m.content);
+  const t = String(first?.content || '').replace(/\s+/g, ' ').trim();
+  return t ? t.slice(0, 54) + (t.length > 54 ? '…' : '') : 'New chat';
+}
+function chatSummary(c) {
+  return {
+    id: c.id, projectId: c.projectId, title: c.title,
+    createdAt: c.createdAt, updatedAt: c.updatedAt,
+    count: (c.messages || []).length, tokens: c.tokens || 0,
+  };
+}
+function builderAudit(entry) {
+  try { fs.appendFileSync(BUILDER_LOG, JSON.stringify({ at: contextStamp().iso, ...entry }) + '\n', { mode: 0o600 }); } catch {}
 }
 
 /* ────────────────────────── localai health ────────────────────────── */
@@ -533,7 +601,7 @@ function systemTextFor(expert, override, skills) {
   const expSkills = settings?.expertSkills?.[expert] || '';
   const globalSkills = skills || settings?.kizzySkills || '';
   const tail = [expSkills, globalSkills].filter(Boolean).join('\n\n');
-  return tail ? `${base}\n\n${tail}` : base;
+  return `${tail ? `${base}\n\n${tail}` : base}${contextBlock()}`;
 }
 
 /** Prepend the persona unless the caller already supplied a system message. */
@@ -700,6 +768,7 @@ const server = http.createServer(async (req, res) => {
         localai: la,
         provider: settings.provider,
         model: cfg.model || la.models?.[0] || '',
+        clock: contextStamp(),
         permissions: settings.permissions,
         onboarded: settings.onboarded,
         ram: { total: os.totalmem(), free: os.freemem() },
@@ -955,6 +1024,99 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, output: await runTool(name, args) });
       } catch (e) {
         return json(res, e.perm ? 403 : 400, { ok: false, error: String(e.message || e), permission: e.perm || null });
+      }
+    }
+
+    /* ── chat + project management (persistent, local-only) ────── */
+    if (req.method === 'GET' && p === '/api/chats') {
+      return json(res, 200, {
+        ok: true,
+        projects: chatStore.projects,
+        chats: chatStore.chats.map(chatSummary).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        clock: contextStamp(),
+      });
+    }
+
+    if (req.method === 'POST' && p === '/api/chats') {
+      const b = await body(req);
+      const projectId = chatStore.projects.some((x) => x.id === b.projectId) ? b.projectId : 'default';
+      const now = contextStamp().iso;
+      const chat = {
+        id: newId('chat'), projectId,
+        title: String(b.title || 'New chat').slice(0, 120),
+        createdAt: now, updatedAt: now, messages: [], tokens: 0,
+      };
+      chatStore.chats.push(chat);
+      const proj = chatStore.projects.find((x) => x.id === projectId);
+      if (proj) proj.updatedAt = now;
+      saveChatStore();
+      builderAudit({ action: 'chat.create', id: chat.id });
+      return json(res, 200, { ok: true, chat: { ...chatSummary(chat), messages: [] } });
+    }
+
+    let m;
+    if ((m = p.match(/^\/api\/chats\/([^/]+)$/))) {
+      const chat = chatStore.chats.find((c) => c.id === m[1]);
+      if (!chat) return json(res, 404, { ok: false, error: 'chat not found' });
+
+      if (req.method === 'GET') {
+        return json(res, 200, { ok: true, chat: { ...chatSummary(chat), messages: chat.messages || [] } });
+      }
+      if (req.method === 'PATCH' || req.method === 'PUT') {
+        const b = await body(req);
+        if (b.title !== undefined) chat.title = String(b.title || 'Untitled chat').slice(0, 120);
+        if (b.projectId && chatStore.projects.some((x) => x.id === b.projectId)) chat.projectId = b.projectId;
+        if (Array.isArray(b.messages)) {
+          chat.messages = b.messages.slice(-400).map((x) => ({
+            role: x.role === 'user' ? 'user' : 'assistant',
+            content: String(x.content || '').slice(0, 40000),
+            ...(Array.isArray(x.tools) ? { tools: x.tools.slice(0, 40) } : {}),
+          }));
+        }
+        if (Number.isFinite(b.tokens)) chat.tokens = Math.max(0, Number(b.tokens));
+        chat.updatedAt = contextStamp().iso;
+        saveChatStore();
+        return json(res, 200, { ok: true, chat: { ...chatSummary(chat), messages: chat.messages } });
+      }
+      if (req.method === 'DELETE') {
+        chatStore.chats = chatStore.chats.filter((c) => c.id !== chat.id);
+        saveChatStore();
+        builderAudit({ action: 'chat.delete', id: chat.id });
+        return json(res, 200, { ok: true });
+      }
+    }
+
+    if (req.method === 'POST' && p === '/api/projects') {
+      const b = await body(req);
+      const name = String(b.name || '').trim().slice(0, 80);
+      if (!name) return json(res, 400, { ok: false, error: 'project name required' });
+      const now = contextStamp().iso;
+      const proj = { id: newId('proj'), name, createdAt: now, updatedAt: now };
+      chatStore.projects.push(proj);
+      saveChatStore();
+      builderAudit({ action: 'project.create', id: proj.id, name });
+      return json(res, 200, { ok: true, project: proj });
+    }
+
+    if ((m = p.match(/^\/api\/projects\/([^/]+)$/))) {
+      const proj = chatStore.projects.find((x) => x.id === m[1]);
+      if (!proj) return json(res, 404, { ok: false, error: 'project not found' });
+      if (req.method === 'PATCH' || req.method === 'PUT') {
+        const b = await body(req);
+        const name = String(b.name || '').trim().slice(0, 80);
+        if (!name) return json(res, 400, { ok: false, error: 'project name required' });
+        proj.name = name;
+        proj.updatedAt = contextStamp().iso;
+        saveChatStore();
+        return json(res, 200, { ok: true, project: proj });
+      }
+      if (req.method === 'DELETE') {
+        if (proj.id === 'default') return json(res, 400, { ok: false, error: 'cannot delete General' });
+        chatStore.projects = chatStore.projects.filter((x) => x.id !== proj.id);
+        for (const c of chatStore.chats) if (c.projectId === proj.id) c.projectId = 'default';
+        saveChatStore();
+        builderAudit({ action: 'project.delete', id: proj.id });
+        return json(res, 200, { ok: true });
       }
     }
 

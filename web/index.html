@@ -124,23 +124,13 @@
       <div class="panehead">
         <span class="label">Composer</span>
         <div class="headtools">
+          <button class="minibtn" id="chatsBtn" title="Chats and projects">chats</button>
           <button class="minibtn" id="modeBtn" title="Chat or Agent">CHAT</button>
-          <button class="minibtn" id="clearBtn" title="Clear thread">clear</button>
+          <button class="minibtn" id="newChatBtn" title="Start a new chat">+ new</button>
         </div>
       </div>
 
-      <div id="messages" class="messages">
-        <div class="empty" id="emptyState">
-          <div class="emptyMark">◈</div>
-          <h2>Kizzy is up.</h2>
-          <p>Everything here runs on this laptop. No cloud, no account, no rate limit.</p>
-          <div class="hints">
-            <button class="hint" data-prompt="What can you do on this machine?">What can you do?</button>
-            <button class="hint" data-prompt="Read the files in my Documents folder and summarise the projects.">Summarise my projects</button>
-            <button class="hint" data-prompt="Draft a cover letter for a senior data engineer role.">Draft a cover letter</button>
-          </div>
-        </div>
-      </div>
+      <div id="messages" class="messages"></div>
 
       <div class="composer">
         <div class="composerTop">
@@ -191,6 +181,7 @@
           </button>
           <span class="voicename" id="voiceName">Heart · US</span>
           <span class="spacer"></span>
+          <span class="clockline" id="localClock" title="Kizzy's local time — US Central">—</span>
           <span class="tokens" id="tokens">0 tok</span>
         </div>
       </div>

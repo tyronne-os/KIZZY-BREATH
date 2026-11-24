@@ -23,6 +23,11 @@ const S = {
   experts: [],
   skills: [],
   projectId: 'default',
+  view: 'home',
+  projects: [],
+  chats: [],
+  activeChatId: null,
+  clock: null,
 };
 
 // persistence
@@ -33,6 +38,8 @@ function saveSession(){
       messages: S.messages,
       mode: S.mode,
       projectId: S.projectId,
+      activeChatId: S.activeChatId,
+      view: S.view,
       expert: S.expert,
       tokens: S.tokens
     }));
@@ -46,6 +53,8 @@ function loadSession(){
     if(Array.isArray(data.messages)) S.messages = data.messages;
     if(data.mode) S.mode = data.mode;
     if(data.projectId) S.projectId = data.projectId;
+    if(data.activeChatId) S.activeChatId = data.activeChatId;
+    if(data.view) S.view = data.view;
     if(data.expert) S.expert = data.expert;
     if(data.tokens) S.tokens = data.tokens;
   }catch{}
@@ -91,9 +100,10 @@ function stripForSpeech(t) {
 /* ── boot ──────────────────────────────────────────────────── */
 async function boot() {
   loadSession();
-  await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills()]);
+  await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills(), loadChatStore()]);
   wireUI();
   renderMessages();
+  setInterval(tickClock, 30000);
   setInterval(health, 12000);
   setInterval(pollGitStatus, 5000);
   pollGitStatus();
@@ -117,8 +127,9 @@ async function health() {
     $('#sModel').textContent = ok ? `${h.localai.models.length} model${h.localai.models.length === 1 ? '' : 's'} · ${h.localai.ms}ms` : (h.localai?.error || '');
     $('#sRam').textContent = `${(h.ram.free / 1e9).toFixed(1)}G free / ${(h.ram.total / 1e9).toFixed(0)}G`;
     const p = h.permissions || {};
-    const on = ['shell', 'write', 'browser'].filter((k) => p[k]);
-    $('#sPerms').textContent = 'perms: ' + (on.length ? on.join(' · ') : 'read-only');
+    const on = ['shell', 'write', 'browser', 'external'].filter((k) => p[k]);
+    $('#sPerms').textContent = 'perms: ' + (on.length ? on.join(' · ') : 'local-only');
+    if (h.clock) { S.clock = h.clock; tickClock(); }
     setStealthUI(h.stealth === true);
     $('#workPill').textContent = ok ? 'ready' : 'engine down';
   } catch (e) {
@@ -202,24 +213,209 @@ function initDivider() {
   });
 }
 
+/* ── chat / project manager ───────────────────────────────── */
+async function loadChatStore() {
+  try {
+    const d = await api('/api/chats');
+    S.projects = d.projects || [];
+    S.chats = d.chats || [];
+    if (d.clock) S.clock = d.clock;
+    if (S.activeChatId && !S.chats.find((c) => c.id === S.activeChatId)) S.activeChatId = null;
+  } catch (e) {
+    toast('Could not load saved chats: ' + e.message, 'err');
+  }
+}
+
+function tickClock() {
+  const el = $('#localClock');
+  if (!el) return;
+  const text = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }).format(new Date());
+  el.textContent = text;
+}
+
+function localTitle(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  return t ? t.slice(0, 54) + (t.length > 54 ? '…' : '') : 'New chat';
+}
+
+let chatSaveTimer = null;
+function persistActiveChat() {
+  if (!S.activeChatId) return;
+  clearTimeout(chatSaveTimer);
+  chatSaveTimer = setTimeout(async () => {
+    const chat = S.chats.find((c) => c.id === S.activeChatId);
+    if (!chat) return;
+    chat.messages = S.messages.filter((m) => m.content && !m.streaming).map((m) => ({
+      role: m.role, content: m.content,
+      ...(Array.isArray(m.tools) && m.tools.length ? { tools: m.tools } : {}),
+    }));
+    chat.count = chat.messages.length;
+    chat.tokens = S.tokens;
+    chat.updatedAt = new Date().toISOString();
+    if (chat.messages.length && chat.title === 'New chat') chat.title = localTitle(chat.messages[0].content);
+    try {
+      await api('/api/chats/' + encodeURIComponent(chat.id), {
+        method: 'PATCH',
+        body: { title: chat.title, messages: chat.messages, tokens: S.tokens },
+      });
+      saveSession();
+    } catch (e) { toast('Chat save failed: ' + e.message, 'err'); }
+  }, 300);
+}
+
+async function openChat(id) {
+  try {
+    const d = await api('/api/chats/' + encodeURIComponent(id));
+    S.activeChatId = id;
+    S.messages = d.chat.messages || [];
+    S.tokens = d.chat.tokens || 0;
+    S.projectId = d.chat.projectId || 'default';
+    S.view = 'thread';
+    $('#tokens').textContent = `${S.tokens} tok`;
+    renderMessages();
+    $('#input').focus();
+  } catch (e) { toast('Could not open chat: ' + e.message, 'err'); }
+}
+
+async function newChat(projectId = S.projectId || 'default') {
+  try {
+    const d = await api('/api/chats', { method: 'POST', body: { projectId, title: 'New chat' } });
+    S.chats.unshift(d.chat);
+    S.activeChatId = d.chat.id;
+    S.projectId = d.chat.projectId;
+    S.messages = [];
+    S.tokens = 0;
+    S.view = 'thread';
+    $('#tokens').textContent = '0 tok';
+    renderMessages();
+    $('#input').focus();
+  } catch (e) { toast('Could not start chat: ' + e.message, 'err'); }
+}
+
+async function renameChat(id) {
+  const c = S.chats.find((x) => x.id === id);
+  if (!c) return;
+  const name = prompt('Rename chat', c.title);
+  if (!name || !name.trim()) return;
+  try {
+    await api('/api/chats/' + encodeURIComponent(id), { method: 'PATCH', body: { title: name.trim() } });
+    await loadChatStore(); renderMessages();
+  } catch (e) { toast('Rename failed: ' + e.message, 'err'); }
+}
+
+async function deleteChat(id) {
+  if (!confirm('Delete this chat permanently?')) return;
+  try {
+    await api('/api/chats/' + encodeURIComponent(id), { method: 'DELETE' });
+    S.chats = S.chats.filter((c) => c.id !== id);
+    if (S.activeChatId === id) { S.activeChatId = null; S.messages = []; S.view = 'home'; }
+    renderMessages();
+  } catch (e) { toast('Delete failed: ' + e.message, 'err'); }
+}
+
+async function newProject() {
+  const name = prompt('New project name');
+  if (!name || !name.trim()) return;
+  try {
+    const d = await api('/api/projects', { method: 'POST', body: { name: name.trim() } });
+    S.projects.push(d.project);
+    S.projectId = d.project.id;
+    await loadChatStore(); renderMessages();
+  } catch (e) { toast('Could not create project: ' + e.message, 'err'); }
+}
+
+async function renameProject(id) {
+  const p = S.projects.find((x) => x.id === id);
+  if (!p) return;
+  const name = prompt('Rename project', p.name);
+  if (!name || !name.trim()) return;
+  try {
+    await api('/api/projects/' + encodeURIComponent(id), { method: 'PATCH', body: { name: name.trim() } });
+    await loadChatStore(); renderMessages();
+  } catch (e) { toast('Rename failed: ' + e.message, 'err'); }
+}
+
+async function deleteProject(id) {
+  if (!confirm('Delete this project? Its chats move to General.')) return;
+  try {
+    await api('/api/projects/' + encodeURIComponent(id), { method: 'DELETE' });
+    await loadChatStore(); renderMessages();
+  } catch (e) { toast('Delete failed: ' + e.message, 'err'); }
+}
+
+function fmtWhen(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit',
+  }).format(d);
+}
+
+function renderChatHome() {
+  const box = $('#messages');
+  const clock = S.clock?.local || '';
+  box.innerHTML = `
+    <div class="chatHome">
+      <div class="homeHead">
+        <div>
+          <div class="homeEyebrow">KIZZY · LOCAL WORKSPACE</div>
+          <h2>Chats &amp; projects</h2>
+          <p class="homeClock">${esc(clock)}</p>
+        </div>
+        <button class="homePrimary" id="homeNewChat">+ New chat</button>
+      </div>
+      <div class="homeBar">
+        <button class="homeBtn" id="homeNewProject">+ New project</button>
+        <span class="homeCount">${S.chats.length} chat${S.chats.length === 1 ? '' : 's'} · ${S.projects.length} project${S.projects.length === 1 ? '' : 's'}</span>
+      </div>
+      <div class="projectList">
+        ${S.projects.map((p) => {
+          const list = S.chats.filter((c) => c.projectId === p.id).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+          return `<section class="projectCard">
+            <header class="projectHead">
+              <b>${esc(p.name)}</b><span class="projCount">${list.length}</span>
+              <span class="spacer"></span>
+              <button class="miniIcon" data-project-rename="${esc(p.id)}" title="Rename project">✎</button>
+              ${p.id === 'default' ? '' : `<button class="miniIcon" data-project-delete="${esc(p.id)}" title="Delete project">✕</button>`}
+            </header>
+            <div class="chatItems">
+              ${list.length ? list.map((c) => `
+                <div class="chatRow">
+                  <button class="chatItem" data-chat="${esc(c.id)}">
+                    <b>${esc(c.title)}</b>
+                    <small>${esc(fmtWhen(c.updatedAt))}${c.count ? ` · ${c.count} msg` : ''}</small>
+                  </button>
+                  <button class="miniIcon" data-chat-rename="${esc(c.id)}" title="Rename chat">✎</button>
+                  <button class="miniIcon" data-chat-delete="${esc(c.id)}" title="Delete chat">✕</button>
+                </div>`).join('') : '<p class="homeMuted">No chats in this project yet.</p>'}
+            </div>
+          </section>`;
+        }).join('')}
+      </div>
+    </div>`;
+
+  $('#homeNewChat').onclick = () => newChat();
+  $('#homeNewProject').onclick = newProject;
+  $$('[data-chat]', box).forEach((b) => b.onclick = () => openChat(b.dataset.chat));
+  $$('[data-chat-rename]', box).forEach((b) => b.onclick = () => renameChat(b.dataset.chatRename));
+  $$('[data-chat-delete]', box).forEach((b) => b.onclick = () => deleteChat(b.dataset.chatDelete));
+  $$('[data-project-rename]', box).forEach((b) => b.onclick = () => renameProject(b.dataset.projectRename));
+  $$('[data-project-delete]', box).forEach((b) => b.onclick = () => deleteProject(b.dataset.projectDelete));
+}
+
 /* ── chat ──────────────────────────────────────────────────── */
 function renderMessages() {
   const box = $('#messages');
+  if (S.view === 'home' || (!S.activeChatId && !S.messages.length)) {
+    renderChatHome();
+    return;
+  }
   if (!S.messages.length) {
-    box.innerHTML = `
-      <div class="empty" id="emptyState">
-        <div class="emptyMark">◈</div>
-        <h2>Kizzy is up.</h2>
-        <p>Everything here runs on this laptop. No cloud, no account, no rate limit.</p>
-        <div class="hints">
-          <button class="hint" data-prompt="What can you do on this machine?">What can you do?</button>
-          <button class="hint" data-prompt="Read the files in my Documents folder and summarise the projects.">Summarise my projects</button>
-          <button class="hint" data-prompt="Draft a cover letter for a senior data engineer role.">Draft a cover letter</button>
-        </div>
-      </div>`;
-    $$('.hint').forEach((b) => b.addEventListener('click', () => {
-      $('#input').value = b.dataset.prompt; autosize(); send();
-    }));
+    box.innerHTML = '<div class="empty threadEmpty"><div class="emptyMark">◈</div><p>New chat. Type below to start.</p></div>';
     return;
   }
   box.innerHTML = S.messages.map((m, i) => `
@@ -231,6 +427,7 @@ function renderMessages() {
     </div>`).join('');
   box.scrollTop = box.scrollHeight;
   saveSession();
+  persistActiveChat();
 }
 
 function updateLastMessage() {
@@ -253,8 +450,15 @@ async function send() {
   const text = input.value.trim();
   if (!text || S.streaming) return;
   input.value = ''; autosize();
+  const files = S.attachments.map((a) => ({ name: a.name, type: a.type, size: a.size, isText: a.isText, data: a.data }));
   S.attachments = [];
   renderAttachments();
+
+  if (!S.activeChatId) await newChat(S.projectId || 'default');
+  const active = S.chats.find((c) => c.id === S.activeChatId);
+  if (active && active.title === 'New chat') active.title = localTitle(text);
+  S.view = 'thread';
+  S.projectId = active?.projectId || S.projectId;
 
   S.messages.push({ role: 'user', content: text });
   S.messages.push({ role: 'assistant', content: '', streaming: true, tools: [] });
@@ -267,8 +471,6 @@ async function send() {
     .filter((m) => m.content && !m.streaming)
     .slice(-12)
     .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
-
-  const files = S.attachments.map((a) => ({ name: a.name, type: a.type, data: a.data }));
 
   const endpoint = S.mode === 'chat' ? '/api/chat' : '/api/agent';
   const payload = {
@@ -338,6 +540,8 @@ async function send() {
     updateLastMessage();
     if ($('#autoSpeak').checked && cur.content) speak(stripForSpeech(cur.content));
     refreshBrowserShotIfActive();
+    saveSession();
+    persistActiveChat();
   }
 }
 
@@ -1008,7 +1212,13 @@ function wireUI() {
 
   $('#expertSelect').addEventListener('change', (e) => saveExpert(e.target.value));
 
-  $('#clearBtn').addEventListener('click', () => { S.messages = []; S.tokens = 0; $('#tokens').textContent = '0 tok'; renderMessages(); });
+  $('#chatsBtn').addEventListener('click', async () => {
+    persistActiveChat();
+    await loadChatStore();
+    S.view = 'home';
+    renderMessages();
+  });
+  $('#newChatBtn').addEventListener('click', () => newChat());
 
   $('#presetBtn').addEventListener('click', () => {
     const cur = parseFloat(localStorage.getItem('kizzy.split') || '25');
