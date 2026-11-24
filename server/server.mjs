@@ -392,6 +392,9 @@ async function chromeLaunch() {
     '--disable-features=Translate,MediaRouter,BrowserSideNavigation',
     '--disable-infobars',
     '--window-size=1440,900',
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
     'about:blank',
   ];
   const chromeBin = USE_NATIVE_CHROME ? NATIVE_CHROME : 'google-chrome';
