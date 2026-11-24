@@ -9,6 +9,7 @@ const S = {
   messages: [],
   mode: 'chat',
   streaming: false,
+  abortCtrl: null,
   voices: [],
   tab: 'preview',
   tokens: 0,
@@ -21,7 +22,34 @@ const S = {
   expert: 'kizzy',
   experts: [],
   skills: [],
+  projectId: 'default',
 };
+
+// persistence
+const STORE_KEY = 'kizzy.session.v1';
+function saveSession(){
+  try{
+    localStorage.setItem(STORE_KEY, JSON.stringify({
+      messages: S.messages,
+      mode: S.mode,
+      projectId: S.projectId,
+      expert: S.expert,
+      tokens: S.tokens
+    }));
+  }catch{}
+}
+function loadSession(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return;
+    const data = JSON.parse(raw);
+    if(Array.isArray(data.messages)) S.messages = data.messages;
+    if(data.mode) S.mode = data.mode;
+    if(data.projectId) S.projectId = data.projectId;
+    if(data.expert) S.expert = data.expert;
+    if(data.tokens) S.tokens = data.tokens;
+  }catch{}
+}
 
 /* ── utils ─────────────────────────────────────────────────── */
 async function api(path, opts = {}) {
@@ -62,6 +90,7 @@ function stripForSpeech(t) {
 
 /* ── boot ──────────────────────────────────────────────────── */
 async function boot() {
+  loadSession();
   await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills()]);
   wireUI();
   renderMessages();
@@ -201,6 +230,7 @@ function renderMessages() {
       ${(m.tools || []).map((t) => `<div class="tool ${t.ok === false ? 'err' : ''}"><b>${esc(t.name)}</b>${t.args ? ' ' + esc(JSON.stringify(t.args).slice(0, 180)) : ''}${t.output ? '\n' + esc(String(t.output).slice(0, 700)) : ''}</div>`).join('')}
     </div>`).join('');
   box.scrollTop = box.scrollHeight;
+  saveSession();
 }
 
 function updateLastMessage() {
@@ -231,6 +261,7 @@ async function send() {
   renderMessages();
   S.streaming = true;
   $('#sendBtn').disabled = true;
+  S.abortCtrl = new AbortController();
 
   const history = S.messages
     .filter((m) => m.content && !m.streaming)
@@ -253,6 +284,7 @@ async function send() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: S.abortCtrl?.signal,
     });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
 
@@ -493,15 +525,33 @@ async function saveExpert(expertId) {
 
 /* ── mode toggle ───────────────────────────────────────────────── */
 function toggleMode() {
-  const order = ['chat', 'task', 'tj', 'work'];
+  const order = ['chat', 'kizzy', 'task', 'work', 'tj', 'research', 'write', 'beryl'];
   const i = order.indexOf(S.mode);
   S.mode = order[(i + 1) % order.length];
-  const labels = { chat: 'CHAT', task: 'TASK', tj: 'TJ', work: 'WORK' };
-  const descs = { chat: 'talk', task: 'admin jobs · agent', tj: 'chill · companion', work: 'build · engineer' };
+  const labels = { 
+    chat: 'CHAT', 
+    kizzy: 'KIZZY', 
+    task: 'TASK', 
+    work: 'WORK', 
+    tj: 'TJ', 
+    research: 'RESEARCH', 
+    write: 'WRITE', 
+    beryl: 'BERYL' 
+  };
+  const descs = { 
+    chat: 'talk', 
+    kizzy: 'kizzy core · personal',
+    task: 'admin jobs · agent', 
+    work: 'build · engineer', 
+    tj: 'chill · companion', 
+    research: 'deep research · synthesis',
+    write: 'writing · creative',
+    beryl: 'beryl neocortex · attachment mode'
+  };
   $('#modeBtn').textContent = labels[S.mode];
   $('#modeBtn').classList.toggle('on', S.mode !== 'chat');
-  $('#modeDot').classList.toggle('agent', S.mode !== 'chat' && S.mode !== 'tj');
-  $('#modeDot').classList.toggle('tj', S.mode === 'tj');
+  $('#modeDot').classList.toggle('agent', S.mode !== 'chat' && S.mode !== 'tj' && S.mode !== 'beryl');
+  $('#modeDot').classList.toggle('tj', S.mode === 'tj' || S.mode === 'beryl');
   $('#modePill').textContent = S.mode;
   $('#modePill').title = descs[S.mode];
   toast(`${S.mode.toUpperCase()} mode — ${descs[S.mode]}`);
@@ -938,6 +988,12 @@ function wireUI() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
   });
   $('#input').addEventListener('input', autosize);
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.streaming && S.abortCtrl) {
+      S.abortCtrl.abort();
+      toast('Generation stopped — conversation preserved for resume');
+    }
+  });
 
   $('#micBtn').addEventListener('mousedown', micPressed);
   $('#micBtn').addEventListener('mouseup', micReleased);

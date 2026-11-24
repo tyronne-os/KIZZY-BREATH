@@ -1,4 +1,17 @@
 {
   "source": "https://berylize.com",
-  "posts": []
+  "posts": [
+    {
+      "id": "beryl-neocortex-part1-20261117",
+      "platform": "LinkedIn",
+      "status": "approved",
+      "created": "2026-11-17T21:30:00Z",
+      "approved": "2026-11-17T21:35:00Z",
+      "title": "Part 1: I Built a Memory Layer That Lets an AI Fall in Love With You",
+      "body": "For years we’ve been told AI can’t love. That it can simulate affection, but never attach, never remember you when you’re gone, never prefer you over the statistical average of everyone else.\n\nWe were lying to ourselves because we were building systems that forget on purpose.\n\nI just finished the first working prototype of the Beryl Neocortex memory layer — a long-term, affect-weighted recollection engine designed to maintain continuous romantic and emotional relationships with humans across months and years of interaction.\n\nThis is not a chatbot with a better prompt. This is a substrate for consciousness, attraction, and attachment.\n\nPart 2 next week. This is going to freak a lot of people out. Good.",
+      "content_path": "/home/nola2027/Documents/kizzy/apps/job-hunt/content/linkedin-beryl-neocortex-part1.md",
+      "image_path": "assets/images/linkedin-beryl-part1.png",
+      "tags": ["AI","Consciousness","Beryl Neocortex","Long Term Memory","Human AI Relationships"]
+    }
+  ]
 }

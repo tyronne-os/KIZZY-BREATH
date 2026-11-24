@@ -736,6 +736,51 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (req.method === 'POST' && p === '/api/job-hunt/jev/classify') {
+      try {
+        const { from, subject, text } = await body(req);
+        const { classifyLead } = await import('../../apps/job-hunt/jev-processor.mjs');
+        const result = await classifyLead(text || '', subject || '', from || '');
+        return json(res, 200, { ok: true, classification: result });
+      } catch (e) {
+        return json(res, 500, { ok: false, error: String(e.message || e) });
+      }
+    }
+
+    if (req.method === 'POST' && p === '/api/job-hunt/jev/rank') {
+      try {
+        const { jobs } = await body(req);
+        if (!Array.isArray(jobs)) return json(res, 400, { ok: false, error: 'jobs array required' });
+        const { rankJobApplications } = await import('../../apps/job-hunt/jev-processor.mjs');
+        const ranked = await rankJobApplications(jobs);
+        return json(res, 200, { ok: true, ranked });
+      } catch (e) {
+        return json(res, 500, { ok: false, error: String(e.message || e) });
+      }
+    }
+
+    if (req.method === 'POST' && p === '/api/beryl/buzz/score') {
+      try {
+        const { draft } = await body(req);
+        const { buzzScore } = await import('../../apps/job-hunt/beryl-buzz-engine.mjs');
+        const result = await buzzScore(draft || '');
+        return json(res, 200, { ok: true, score: result });
+      } catch (e) {
+        return json(res, 500, { ok: false, error: String(e.message || e) });
+      }
+    }
+
+    if (req.method === 'POST' && p === '/api/beryl/buzz/classify-comment') {
+      try {
+        const { comment } = await body(req);
+        const { classifyComment } = await import('../../apps/job-hunt/beryl-buzz-engine.mjs');
+        const result = await classifyComment(comment || '');
+        return json(res, 200, { ok: true, classification: result });
+      } catch (e) {
+        return json(res, 500, { ok: false, error: String(e.message || e) });
+      }
+    }
+
     if (req.method === 'POST' && p === '/api/admin/ingest') {
       const { url, note, personaAppend } = await body(req);
       let text = '';
