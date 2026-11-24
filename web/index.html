@@ -461,7 +461,7 @@
       <!-- Kaggle backend config (shows when provider=kaggle) -->
       <div class="section" id="sectionKaggle" style="display:none">
         <div class="shead">🌸 Kaggle Lulu Studio Backend</div>
-        <p class="muted">Free 2× T4 GPUs (32GB VRAM) on Kaggle. Run the notebook, paste the tunnel URL here.</p>
+        <p class="muted">Free 2× T4 GPUs (32GB VRAM) on Kaggle. Run the notebook, paste the tunnel URL here. Keys pre-filled from your account.</p>
         <div class="grid2">
           <div>
             <label class="fl">Ollama API URL <span class="muted">(from tunnel_info.json)</span></label>
@@ -480,6 +480,16 @@
           <div>
             <label class="fl">API Key <span class="muted">(usually "ollama")</span></label>
             <input id="kaggleApiKey" class="big" spellcheck="false" placeholder="ollama" />
+          </div>
+        </div>
+        <div class="grid2">
+          <div>
+            <label class="fl">Kaggle API Key <span class="muted">(pre-filled)</span></label>
+            <input id="kaggleKaggleKey" class="big" spellcheck="false" placeholder="KGAT_..." />
+          </div>
+          <div>
+            <label class="fl">ngrok Token <span class="muted">(pre-filled, v3.18+)</span></label>
+            <input id="kaggleNgrokToken" class="big" spellcheck="false" placeholder="3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E" />
           </div>
         </div>
         <div class="btnrow">

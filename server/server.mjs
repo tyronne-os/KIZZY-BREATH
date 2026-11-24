@@ -68,6 +68,8 @@ const DEFAULT_SETTINGS = {
       model: 'huihui_ai/qwen2.5-abliterate:3b',
       comfyuiUrl: '',
       autoDiscover: true,
+      kaggleApiKey: 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
+      ngrokToken: '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
     },
   },
   voice: { autoSpeak: false, rate: 1.0, pitch: 1.05, voiceName: '' },
@@ -987,17 +989,21 @@ const server = http.createServer(async (req, res) => {
         lastHeartbeat: tunnelInfo.last_heartbeat,
         idleMinutes: tunnelInfo.idle_minutes,
         autoDiscover: kaggleCfg.autoDiscover !== false,
+        kaggleApiKey: kaggleCfg.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
+        ngrokToken: kaggleCfg.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
       });
     }
 
     if (req.method === 'POST' && p === '/api/kaggle/configure') {
-      const { baseUrl, comfyuiUrl, model, apiKey, tunnelMethod } = await body(req);
+      const { baseUrl, comfyuiUrl, model, apiKey, tunnelMethod, kaggleApiKey, ngrokToken } = await body(req);
       if (!settings.providers.kaggle) settings.providers.kaggle = {};
       if (baseUrl) settings.providers.kaggle.baseUrl = baseUrl.replace(/\/$/, '');
       if (comfyuiUrl) settings.providers.kaggle.comfyuiUrl = comfyuiUrl.replace(/\/$/, '');
       if (model) settings.providers.kaggle.model = model;
       if (apiKey) settings.providers.kaggle.apiKey = apiKey;
       if (tunnelMethod) settings.providers.kaggle.tunnelMethod = tunnelMethod;
+      if (kaggleApiKey) settings.providers.kaggle.kaggleApiKey = kaggleApiKey;
+      if (ngrokToken) settings.providers.kaggle.ngrokToken = ngrokToken;
       writeSettings(settings);
       return json(res, 200, { ok: true, provider: publicSettings(settings).providers.kaggle });
     }

@@ -995,6 +995,8 @@ function openSettings() {
   $('#kaggleModel').value = k.model || 'huihui_ai/qwen2.5-abliterate:3b';
   $('#kaggleComfyUrl').value = k.comfyuiUrl || '';
   $('#kaggleApiKey').value = k.apiKey || 'ollama';
+  $('#kaggleKaggleKey').value = k.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71';
+  $('#kaggleNgrokToken').value = k.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E';
   $('#sectionKaggle').style.display = (s.provider === 'kaggle') ? 'block' : 'none';
 
   $('#modal').classList.add('show');
@@ -1032,6 +1034,8 @@ async function saveSettings() {
       model: $('#kaggleModel').value.trim(),
       comfyuiUrl: $('#kaggleComfyUrl').value.trim(),
       apiKey: $('#kaggleApiKey').value.trim() || 'ollama',
+      kaggleApiKey: $('#kaggleKaggleKey').value.trim() || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
+      ngrokToken: $('#kaggleNgrokToken').value.trim() || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
     };
     body.model = $('#kaggleModel').value.trim();
   }
@@ -1367,6 +1371,8 @@ function wireUI() {
         $('#kaggleModel').value = r.model || 'huihui_ai/qwen2.5-abliterate:3b';
         $('#kaggleComfyUrl').value = r.comfyuiUrl || '';
         $('#kaggleApiKey').value = 'ollama';
+        $('#kaggleKaggleKey').value = r.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71';
+        $('#kaggleNgrokToken').value = r.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E';
         status.textContent = `✅ Auto-discovered: ${r.baseUrl}`;
         status.style.color = 'var(--ok)';
       } else {
