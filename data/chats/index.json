@@ -11,9 +11,9 @@
     {
       "id": "chat_mwv5zy8w_36weqe",
       "projectId": "default",
-      "title": "What is today in US Central time? Answer in one senten…",
+      "title": "What is today in US Central time? Answer in one senten\u2026",
       "createdAt": "2026-11-24T20:46:11.743Z",
-      "updatedAt": "2026-11-24T20:47:00.602Z",
+      "updatedAt": "2026-11-24T20:55:40.328Z",
       "messages": [
         {
           "role": "user",
@@ -21,7 +21,7 @@
         },
         {
           "role": "assistant",
-          "content": "Today in US Central time is Tuesday, November 24, 2026 at 14:46:28 CST."
+          "content": "Today in US Central time is Tuesday, November 24, 2026 at 2:46:28 PM CST."
         }
       ],
       "tokens": 284
@@ -31,7 +31,7 @@
       "projectId": "default",
       "title": "Scoped chat",
       "createdAt": "2026-11-24T20:47:28.589Z",
-      "updatedAt": "2026-11-24T20:47:28.589Z",
+      "updatedAt": "2026-11-24T20:55:32.094Z",
       "messages": [],
       "tokens": 0
     }

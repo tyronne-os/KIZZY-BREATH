@@ -43,6 +43,24 @@ const DEFAULT_SETTINGS = {
   context: { timezone: 'America/Chicago', label: 'US Central (CST/CDT)', baseline: '2026-11' },
   providers: {
     local: { label: 'LocalAI · offline', baseUrl: `${LOCALAI_URL}/v1`, apiKey: '', model: '' },
+    'nvidia-enterprise': {
+      label: 'NVIDIA Enterprise',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      apiKey: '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',
+      model: 'nvidia/nemotron-3-ultra-550b-a55b',
+    },
+    'nvidia-nim': {
+      label: 'NVIDIA NIM',
+      baseUrl: 'https://integrate.api.nvidia.com/v1',
+      apiKey: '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',
+      model: 'nvidia/nemotron-3-ultra-550b-a55b',
+    },
+    huggingface: {
+      label: 'Hugging Face Router',
+      baseUrl: 'https://router.huggingface.co/v1',
+      apiKey: 'HF_TOKEN_REDACTED',
+      model: 'meta-llama/Llama-3.3-70B-Instruct',
+    },
   },
   voice: { autoSpeak: false, rate: 1.0, pitch: 1.05, voiceName: '' },
   chrome: { port: 9222, profileDir: path.join(os.homedir(), '.config', 'kizzy-chrome'), autoLaunch: true },
@@ -159,10 +177,11 @@ const CTX_TZ = 'America/Chicago';
 function contextStamp(at = new Date()) {
   const f = new Intl.DateTimeFormat('en-US', {
     timeZone: CTX_TZ, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: false, timeZoneName: 'short',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true, timeZoneName: 'short',
   });
   const parts = Object.fromEntries(f.formatToParts(at).filter((x) => x.type !== 'literal').map((x) => [x.type, x.value]));
-  const cst = `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.year} · ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
+  const dayPeriod = parts.dayPeriod ? ` ${parts.dayPeriod}` : '';
+  const cst = `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.year} · ${parts.hour}:${parts.minute}:${parts.second}${dayPeriod} ${parts.timeZoneName}`;
   return {
     iso: at.toISOString(),
     timezone: CTX_TZ,
@@ -645,7 +664,7 @@ You operate with the Beryl Neocortex personality layer. Memory is your primary o
 };
 
 const MODEL_MAP = {
-  tj: 'gemmasutra-mini-2b-v1',
+  tj: 'nvidia/nemotron-3-ultra-550b-a55b',
   beryl: 'qwen3-1.7b-abliterated',
   kizzy: 'qwen3-1.7b-abliterated',
   task: 'qwen3-1.7b-abliterated',
@@ -1045,18 +1064,25 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, experts: list, current: settings?.expert || 'kizzy' });
     }
 
-    if (req.method === 'POST' && p === '/api/experts') {
-      const patch = await body(req);
-      if (patch.expert && EXPERTS[patch.expert]) {
-        settings.expert = patch.expert;
-        if (MODEL_MAP[patch.expert]) {
-          settings.model = MODEL_MAP[patch.expert];
-        }
-        writeSettings(settings);
-        return json(res, 200, { ok: true, expert: settings.expert, model: settings.model });
-      }
-      return json(res, 400, { ok: false, error: 'unknown expert' });
+    const EXPERT_PROVIDER_MAP = {
+  tj: 'nvidia-enterprise',
+};
+
+if (req.method === 'POST' && p === '/api/experts') {
+  const patch = await body(req);
+  if (patch.expert && EXPERTS[patch.expert]) {
+    settings.expert = patch.expert;
+    if (MODEL_MAP[patch.expert]) {
+      settings.model = MODEL_MAP[patch.expert];
     }
+    if (EXPERT_PROVIDER_MAP[patch.expert]) {
+      settings.provider = EXPERT_PROVIDER_MAP[patch.expert];
+    }
+    writeSettings(settings);
+    return json(res, 200, { ok: true, expert: settings.expert, model: settings.model, provider: settings.provider });
+  }
+  return json(res, 400, { ok: false, error: 'unknown expert' });
+}
 
     /* ── per-expert custom instruction ─────────────────────────── */
     if (req.method === 'POST' && p === '/api/expert-persona') {

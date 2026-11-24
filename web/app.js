@@ -231,7 +231,7 @@ function tickClock() {
   if (!el) return;
   const text = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Chicago', month: 'short', day: 'numeric',
-    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+    hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short',
   }).format(new Date());
   el.textContent = text;
 }
@@ -351,7 +351,7 @@ function fmtWhen(iso) {
   if (isNaN(d)) return '';
   return new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/Chicago', month: 'short', day: 'numeric',
-    hour: 'numeric', minute: '2-digit',
+    hour: 'numeric', minute: '2-digit', hour12: true,
   }).format(d);
 }
 
@@ -967,7 +967,9 @@ async function renderSecurity() {
         <span class="pill ${m.ok ? 'ok' : 'no'}">${m.ok ? 'verified' : 'untrusted'}</span>
       </div>`).join('');
     box.innerHTML = rows || '<div class="secrow"><span>no model files present</span></div>';
-    $('#secStamp').textContent = 'checked ' + new Date(s.checkedAt).toLocaleTimeString();
+    $('#secStamp').textContent = 'checked ' + new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true,
+    }).format(new Date(s.checkedAt));
   } catch (e) {
     box.innerHTML = `<div class="secrow bad"><span>check failed: ${esc(e.message)}</span></div>`;
   }
