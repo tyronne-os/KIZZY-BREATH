@@ -722,10 +722,65 @@ function autosize() {
   t.style.height = Math.min(t.scrollHeight, 180) + 'px';
 }
 
+/* Creation bar: Chat / Image / Video. Image+Video render in place on Storyville
+   and load into the center previewer; Chat keeps the normal LLM path. */
+window.CREATE_KIND = 'chat';
+function setCreateKind(kind) {
+  window.CREATE_KIND = kind;
+  document.querySelectorAll('.ckind').forEach((b) => b.classList.toggle('on', b.dataset.create === kind));
+  const hint = document.getElementById('createHint');
+  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Video renders as an animated clip (~1 min)' : 'Image renders on Storyville (~30 s)');
+  const input = document.getElementById('input');
+  if (input) input.placeholder = kind === 'chat'
+    ? 'Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)'
+    : `Describe the ${kind} — Send renders it in the previewer (⏎)`;
+}
+document.querySelectorAll('.ckind').forEach((b) => b.addEventListener('click', () => setCreateKind(b.dataset.create)));
+
+async function createFromComposer(text, kind) {
+  const input = $('#input');
+  input.value = ''; autosize();
+  if (!S.activeChatId) await newChat(S.projectId || 'default');
+  S.view = 'thread';
+  S.messages.push({ role: 'user', content: `${kind === 'video' ? '🎬' : '🖼'} ${text}` });
+  S.messages.push({ role: 'assistant', content: `Rendering ${kind} on Storyville…`, streaming: true, tools: [] });
+  renderMessages();
+  S.streaming = true;
+  $('#sendBtn').disabled = true;
+  const [rw, rh] = ($('#cRatio')?.value || '1024x1024').split('x').map(Number);
+  const steps = ({ draft: 12, high: 30, max: 40 })[$('#cQuality')?.value || 'high'] || 30;
+  const msg = S.messages[S.messages.length - 1];
+  try {
+    let r;
+    if (kind === 'video') {
+      r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames: 8, fps: 6 } });
+    } else {
+      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt: text, width: rw, height: rh, steps, cfg: 7 } });
+    }
+    if (r?.ok && (r.url)) {
+      msg.content = `✅ ${kind === 'video' ? 'Clip' : 'Image'} ready — loaded in the previewer.`;
+      if (typeof window.showMeAutoLoad === 'function') window.showMeAutoLoad(r.url);
+      if (typeof loadShowMeOutputs === 'function') loadShowMeOutputs();
+    } else {
+      msg.content = '⚠ ' + (r?.error || 'render failed');
+    }
+  } catch (e) {
+    msg.content = '⚠ ' + e.message;
+  } finally {
+    msg.streaming = false;
+    S.streaming = false;
+    $('#sendBtn').disabled = false;
+    updateLastMessage();
+    saveSession();
+    persistActiveChat();
+  }
+}
+
 async function send() {
   const input = $('#input');
   const text = input.value.trim();
   if (!text || S.streaming) return;
+  if (window.CREATE_KIND && window.CREATE_KIND !== 'chat') return createFromComposer(text, window.CREATE_KIND);
   // capture into prompt history (dedup consecutive)
   if (!promptHistory.length || promptHistory[promptHistory.length - 1] !== text) {
     promptHistory.push(text);
@@ -3378,14 +3433,17 @@ async function ksGenerate() {
 
   try {
     let r;
+    // Ratio + quality come from the controls (were hardcoded 512/12 steps before).
+    const [rw, rh] = (document.getElementById('ksRatio')?.value || '1024x1024').split('x').map(Number);
+    const steps = ({ draft: 12, high: 30, max: 40 })[document.getElementById('ksQuality')?.value || 'high'] || 30;
     if (KS_TYPE === 'video') {
       r = await api('/api/diffusion/video', { method: 'POST', body: {
-        prompt, width: 512, height: 320,
+        prompt, width: Math.min(rw, 1024), height: Math.min(rh, 768),
         frames: Number(document.getElementById('ksFrames')?.value || 8),
         fps: 6,
       }});
     } else {
-      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, width: 512, height: 512, steps: 12, cfg: 7 } });
+      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, width: rw, height: rh, steps, cfg: 7 } });
     }
     if (r?.ok) {
       const name = r.video || r.image;
@@ -3403,6 +3461,11 @@ async function ksGenerate() {
             <button data-del="${esc(name)}" class="del">✕ DELETE</button>
           </div>`;
         res.prepend(card);
+        // Click a creation → load it into the center preview (Directors View)
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          if (typeof window.showMeAutoLoad === 'function') { closeStudio(); window.showMeAutoLoad(r.url); }
+        });
         card.querySelector('[data-save]')?.addEventListener('click', () => ksSave(name));
         card.querySelector('[data-del]')?.addEventListener('click', () => ksDelete(name));
       }

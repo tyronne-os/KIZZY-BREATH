@@ -1628,7 +1628,7 @@ async function runAgent(req, res, messages, opts) {
       const r = await fetch(`http://127.0.0.1:${PORT}/api/diffusion/${agentMedia === 'video' ? 'video' : 'generate'}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt, width: 512, height: 512, steps: 20, cfg: 7 }),
+        body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 30, cfg: 7 }),
         signal: AbortSignal.timeout(600000),
       });
       const d = await r.json().catch(() => ({}));
@@ -3136,7 +3136,7 @@ if (req.method === 'POST' && p === '/api/experts') {
             const r = await fetch(`http://127.0.0.1:${PORT}/api/diffusion/${mediaKind === 'video' ? 'video' : 'generate'}`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ prompt, width: 512, height: 512, steps: 20, cfg: 7 }),
+              body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 30, cfg: 7 }),
               signal: AbortSignal.timeout(600000),
             });
             const d = await r.json().catch(() => ({}));

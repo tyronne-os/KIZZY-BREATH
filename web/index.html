@@ -143,6 +143,27 @@
       <div class="composer">
         <div class="composerBox">
           <div class="attachments" id="attachments"></div>
+          <!-- Creation bar (Dreamina/Runway-style): pick what Send does -->
+          <div class="createBar" id="createBar">
+            <div class="createKinds">
+              <button class="ckind on" data-create="chat" title="Chat with Kizzy">💬 Chat</button>
+              <button class="ckind" data-create="image" title="Generate an image in the previewer">🖼 Image</button>
+              <button class="ckind" data-create="video" title="Generate a video clip in the previewer">🎬 Video</button>
+            </div>
+            <select id="cRatio" class="ckSelect" title="Aspect ratio">
+              <option value="1024x1024">1:1 · 1024</option>
+              <option value="1024x768">4:3 · 1024×768</option>
+              <option value="768x1024">3:4 · 768×1024</option>
+              <option value="1024x576">16:9 · 1024×576</option>
+              <option value="576x1024">9:16 · 576×1024</option>
+            </select>
+            <select id="cQuality" class="ckSelect" title="Quality — more steps = sharper, slower">
+              <option value="draft">Draft · 12</option>
+              <option value="high" selected>High · 30</option>
+              <option value="max">Max · 40</option>
+            </select>
+            <span class="createHint" id="createHint"></span>
+          </div>
           <textarea id="input" rows="1" placeholder="Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)"></textarea>
           <div class="composerActions">
             <label class="uploadLabel" id="uploadLabel" title="Upload file (⌘U)">
@@ -1055,9 +1076,18 @@
           <option value="svd">Storyville · SVD (video, needs weights)</option>
         </select>
         <select id="ksRatio" class="ks-select">
-          <option value="512x512">1:1 · 512</option>
-          <option value="768x512">3:2 · 768</option>
-          <option value="512x768">2:3 · 512</option>
+          <option value="1024x1024">1:1 · 1024</option>
+          <option value="1024x768">4:3 · 1024×768</option>
+          <option value="768x1024">3:4 · 768×1024</option>
+          <option value="1024x576">16:9 · 1024×576</option>
+          <option value="576x1024">9:16 · 576×1024</option>
+          <option value="768x512">3:2 · 768×512</option>
+          <option value="512x768">2:3 · 512×768</option>
+        </select>
+        <select id="ksQuality" class="ks-select" title="Quality — more steps = sharper, slower">
+          <option value="draft">Draft · 12 steps</option>
+          <option value="high" selected>High · 30 steps</option>
+          <option value="max">Max · 40 steps</option>
         </select>
         <label class="ks-dur" id="ksDurWrap" style="display:none">Duration <input type="range" id="ksDuration" min="4" max="30" value="15"/> <span id="ksDurVal">15s</span></label>
         <label class="ks-frames" id="ksFramesWrap">Frames <input type="range" id="ksFrames" min="4" max="24" value="8"/> <span id="ksFramesVal">8</span></label>
