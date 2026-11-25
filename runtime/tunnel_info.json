@@ -1,10 +1,10 @@
 {
-  "ollama_base_url": "https://correct-comparable-tracy-regulation.trycloudflare.com/v1",
-  "comfyui_url": "https://techrepublic-pee-collecting-basename.trycloudflare.com",
+  "ollama_base_url": "https://due-piano-bears-intranet.trycloudflare.com/v1",
+  "comfyui_url": "https://tip-symantec-document-wax.trycloudflare.com",
   "model": "huihui_ai/qwen2.5-abliterate:3b",
-  "started_at": 1795623219.7928796,
+  "started_at": 1795631575.7570662,
   "tunnel_method": "cloudflared",
-  "last_heartbeat": 1795643117.0556622,
-  "idle_minutes": 331.6,
-  "ts": 1795643117.0560281
+  "last_heartbeat": 1795643655.7507677,
+  "idle_minutes": 201.3,
+  "ts": 1795643655.751186
 }
