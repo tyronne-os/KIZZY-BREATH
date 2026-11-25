@@ -910,3 +910,54 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .showMeInput:focus{border-color:var(--gold-line);outline:none}
 .showMeActions{display:flex;gap:6px;flex-wrap:wrap}
 .showMeStatus{font-size:11px;color:var(--dim);min-height:16px}
+/* <details> based collapsible sections in composer */
+details.showMeBar,
+details.refImagesBar,
+details.kwMenu {
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  margin-top: 6px;
+}
+details.showMeBar > summary,
+details.refImagesBar > summary,
+details.kwMenu > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-family: var(--sans);
+  user-select: none;
+}
+details.showMeBar > summary::-webkit-details-marker,
+details.refImagesBar > summary::-webkit-details-marker,
+details.kwMenu > summary::-webkit-details-marker {
+  display: none;
+}
+details.showMeBar > summary::before,
+details.refImagesBar > summary::before,
+details.kwMenu > summary::before {
+  content: "▸ ";
+  color: var(--gold);
+  transition: transform .15s;
+}
+details.showMeBar[open] > summary::before,
+details.refImagesBar[open] > summary::before,
+details.kwMenu[open] > summary::before {
+  content: "▾ ";
+}
+details.showMeBar > summary:hover,
+details.refImagesBar > summary:hover,
+details.kwMenu > summary:hover {
+  color: var(--text);
+  background: var(--gold-soft);
+}
+details.showMeBar > .showMeBody,
+details.refImagesBar > .refImagesBody,
+details.kwMenu > .kwLabel {
+  padding: 0 12px 12px;
+}

@@ -202,7 +202,7 @@
             </button>
           </div>
         </div>
-        <details class="kwMenu" id="kwMenu">
+        <details class="kwMenu" id="kwMenu" >
           <summary>Keywords — positive &amp; negative (creation modes)</summary>
           <label class="kwLabel">Positive keywords <span>added to the prompt</span>
             <textarea id="kwPos" rows="1" placeholder="e.g. photoreal, natural skin texture, soft window light, 35mm, shallow depth of field"></textarea>
@@ -213,11 +213,10 @@
           <div class="kwHint">Leave negative empty to use the built-in realism negative list.</div>
         </details>
         <!-- Show Me: URL/video clip reference + prompt -->
-        <div class="showMeBar" id="showMeBar">
-          <div class="showMeHead">
+        <details class="showMeBar" id="showMeBar">
+          <summary class="showMeHead">
             <span class="showMeLabel">🔗 Show Me — reference & inspiration</span>
-            <button class="showMeToggle" id="showMeToggle" title="Collapse/expand">▾</button>
-          </div>
+          </summary>
           <div class="showMeBody">
             <label class="showMeUrl">
               <input type="url" id="showMeUrl" placeholder="Paste image/video URL here (or drag a file below)…" spellcheck="false" />
@@ -238,11 +237,10 @@
           </div>
         </div>
         <!-- Ref Images: up to 10 thumbnails for consistency locking (IP-Adapter / ControlNet style) -->
-        <div class="refImagesBar" id="refImagesBar">
-          <div class="refImagesHead">
+        <details class="refImagesBar" id="refImagesBar">
+          <summary class="refImagesHead">
             <span class="refImagesLabel">📌 Ref Images — consistency lock (max 10)</span>
-            <button class="refImagesToggle" id="refImagesToggle" title="Collapse/expand">▾</button>
-          </div>
+          </summary>
           <div class="refImagesBody">
             <label class="refImagesFile" id="refImagesFileLabel">
               <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>

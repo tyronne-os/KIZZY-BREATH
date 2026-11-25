@@ -895,11 +895,6 @@ document.getElementById('refImagesFile')?.addEventListener('change', (e) => { ad
 document.getElementById('refImagesFileLabel')?.addEventListener('dragover', (e) => { e.preventDefault(); e.currentTarget.classList.add('drag'); });
 document.getElementById('refImagesFileLabel')?.addEventListener('dragleave', (e) => { e.currentTarget.classList.remove('drag'); });
 document.getElementById('refImagesFileLabel')?.addEventListener('drop', (e) => { e.preventDefault(); e.currentTarget.classList.remove('drag'); addRefImages(e.dataTransfer.files); });
-document.getElementById('showMeToggle')?.addEventListener('click', () => {
-  const body = document.querySelector('#showMeBar .showMeBody');
-  if (body) body.style.display = body.style.display === 'none' ? '' : 'none';
-  document.getElementById('showMeToggle').textContent = body.style.display === 'none' ? '▸' : '▾';
-});
 document.getElementById('showMeClear')?.addEventListener('click', () => {
   document.getElementById('showMeUrl').value = '';
   document.getElementById('showMePrompt').value = '';
@@ -936,12 +931,6 @@ document.getElementById('showMeUrl')?.addEventListener('input', (e) => {
   } else {
     preview.innerHTML = '';
   }
-});
-
-document.getElementById('refImagesToggle')?.addEventListener('click', () => {
-  const body = document.querySelector('#refImagesBar .refImagesBody');
-  if (body) body.style.display = body.style.display === 'none' ? '' : 'none';
-  document.getElementById('refImagesToggle').textContent = body.style.display === 'none' ? '▸' : '▾';
 });
 
 function updateLenLabel() {
