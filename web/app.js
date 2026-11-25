@@ -11,7 +11,7 @@ const S = {
   streaming: false,
   abortCtrl: null,
   voices: [],
-  tab: 'preview',
+  tab: 'dv',
   tokens: 0,
   rec: null,
   listening: false,
@@ -22,6 +22,9 @@ const S = {
   expert: 'kizzy',
   experts: [],
   skills: [],
+  selectedModel: 'local/default',
+  modelCatalog: [],
+  kagglePower: { running: false, status: '' },
   projectId: 'default',
   view: 'home',
   projects: [],
@@ -30,20 +33,42 @@ const S = {
   clock: null,
 };
 
+// Composer prompt history (OpenCode-style readline: ↑/↓ cycle recent prompts)
+let promptHistory = [];
+let promptHistoryIndex = -1;
+let promptHistoryDraft = '';
 // persistence
 const STORE_KEY = 'kizzy.session.v1';
+function captureSessionState() {
+  return {
+    messages: S.messages,
+    mode: S.mode,
+    projectId: S.projectId,
+    activeChatId: S.activeChatId,
+    view: S.view,
+    expert: S.expert,
+    selectedModel: S.selectedModel,
+    tokens: S.tokens,
+    promptHistory,
+    chatTab: S.tab || 'chat',
+    dvMode: (typeof dvMode !== 'undefined' ? dvMode : 'default'),
+    composerCollapsed: localStorage.getItem('kizzy.composerCollapsed') === '1',
+    lastRoute: (S.view || 'home') + ':' + (S.tab || 'chat'),
+    lastUpdate: Date.now(),
+  };
+}
 function saveSession(){
   try{
-    localStorage.setItem(STORE_KEY, JSON.stringify({
-      messages: S.messages,
-      mode: S.mode,
-      projectId: S.projectId,
-      activeChatId: S.activeChatId,
-      view: S.view,
-      expert: S.expert,
-      tokens: S.tokens
-    }));
+    localStorage.setItem(STORE_KEY, JSON.stringify(captureSessionState()));
   }catch{}
+  // debounced server-side persist (never blocks UI)
+  if (typeof saveSession._t !== 'undefined') clearTimeout(saveSession._t);
+  saveSession._t = setTimeout(() => { persistSessionStateToServer().catch(() => {}); }, 2000);
+}
+async function persistSessionStateToServer() {
+  try {
+    await api('/api/session/state', { method: 'POST', body: captureSessionState() });
+  } catch {}
 }
 function loadSession(){
   try{
@@ -56,7 +81,19 @@ function loadSession(){
     if(data.activeChatId) S.activeChatId = data.activeChatId;
     if(data.view) S.view = data.view;
     if(data.expert) S.expert = data.expert;
+    if(data.selectedModel) S.selectedModel = data.selectedModel;
     if(data.tokens) S.tokens = data.tokens;
+    if(Array.isArray(data.promptHistory)) promptHistory = data.promptHistory.slice(-50);
+    // restore chat tab
+    if(data.chatTab && ['chat','projects','brain','staff'].includes(data.chatTab)) {
+      S.tab = data.chatTab;
+      // setChatTab will be called after boot
+    }
+    // restore DV mode
+    if(data.dvMode) { window._restoreDVMode = data.dvMode; }
+    // restore composer collapse
+    if(data.composerCollapsed) localStorage.setItem('kizzy.composerCollapsed', '1');
+    else localStorage.removeItem('kizzy.composerCollapsed');
   }catch{}
 }
 
@@ -100,14 +137,60 @@ function stripForSpeech(t) {
 /* ── boot ──────────────────────────────────────────────────── */
 async function boot() {
   loadSession();
-  await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills(), loadChatStore()]);
+  await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills(), loadChatStore(), loadModelCatalog()]);
   wireUI();
+  // restore chat tab from session state
+  if (S.tab) { setChatTab(S.tab); }
+  // restore DV mode from session state
+  if (window._restoreDVMode) { setDVMode(window._restoreDVMode); delete window._restoreDVMode; }
+  // restore composer collapse
+  const collapsed = localStorage.getItem('kizzy.composerCollapsed') === '1';
+  const composer = document.querySelector('.composer');
+  if (composer && collapsed) {
+    composer.classList.add('collapsed');
+    const btn = $('#composerCollapse');
+    if (btn) btn.textContent = '▸';
+  }
+  // restore active chat if any
+  await loadChatStore();
+  // restore session state from server (cross-device / crash recovery)
+  try {
+    const res = await api('/api/session/state');
+    if (res.ok && res.state) {
+      const s = res.state;
+      if (s.mode) S.mode = s.mode;
+      if (s.expert) S.expert = s.expert;
+      if (s.selectedModel) S.selectedModel = s.selectedModel;
+      if (s.dvMode) window._restoreDVMode = s.dvMode;
+      if (s.chatTab && ['chat','projects','brain','staff'].includes(s.chatTab)) S.tab = s.chatTab;
+      if (s.activeChatId) S.activeChatId = s.activeChatId;
+      if (s.composerCollapsed) localStorage.setItem('kizzy.composerCollapsed', '1');
+      else localStorage.removeItem('kizzy.composerCollapsed');
+    }
+  } catch {}
+  if (S.activeChatId) await openChat(S.activeChatId);
   renderMessages();
   setInterval(tickClock, 30000);
   setInterval(health, 12000);
   setInterval(pollGitStatus, 5000);
-  pollGitStatus();
+  // Kaggle power indicator update
+  updateKagglePowerIndicator();
+  setInterval(updateKagglePowerIndicator, 15000);
   if (!S.settings?.onboarded) openAdmin();
+  loadShowMeOutputs();
+  // initial show-me visibility based on current expert/mode
+  const sm = $('#vcShowMe');
+  if (sm) sm.classList.toggle('visible', vc.expert === 'tj');
+  // periodic session-state sync to server (constant save)
+  setInterval(() => { persistSessionStateToServer().catch(() => {}); }, 60000);
+  // Set initial Kizzy avatar image based on expert mode select
+  const img = $('#kizzyAvatar');
+  const selectVal = $('#vcExpert') ? $('#vcExpert').value : '';
+  if (selectVal === 'tj') {
+    img.src = '/assets/kizzy-tj.jpg?t=' + Date.now();
+  } else {
+    img.src = '/assets/kizzy-task-face-tight.jpg?t=' + Date.now();
+  }
 }
 
 async function loadSettings() {
@@ -190,14 +273,17 @@ function updateVoiceName() {  const id = $('#baseVoice').value;
 
 /* ── split / divider ───────────────────────────────────────── */
 function applySplit(pct) {
-  const p = Math.max(18, Math.min(62, parseFloat(pct) || 25));
-  $('#chatpane').style.flexBasis = p + '%';
-  $('#presetBtn').textContent = `${Math.round(p)} / ${Math.round(100 - p)}`;
+  const p = Math.max(18, Math.min(45, parseFloat(pct) || 26));
+  const chat = $('#chatpane');
+  if (chat) chat.style.flexBasis = p + '%';
+  const preset = $('#presetBtn');
+  if (preset) preset.textContent = `${Math.round(p)} / ${Math.round(100 - p)}`;
   localStorage.setItem('kizzy.split', String(p));
 }
 
 function initDivider() {
   const d = $('#divider');
+  if (!d) return;
   let dragging = false;
   d.addEventListener('pointerdown', (e) => {
     dragging = true; d.classList.add('drag'); d.setPointerCapture(e.pointerId);
@@ -205,7 +291,8 @@ function initDivider() {
   });
   d.addEventListener('pointermove', (e) => {
     if (!dragging) return;
-    const rect = $('#split').getBoundingClientRect();
+    const host = $('#workspace') || $('#split') || document.body;
+    const rect = host.getBoundingClientRect();
     applySplit(((e.clientX - rect.left) / rect.width) * 100);
   });
   d.addEventListener('pointerup', () => {
@@ -234,6 +321,46 @@ function tickClock() {
     hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short',
   }).format(new Date());
   el.textContent = text;
+}
+
+function updateKagglePowerIndicator() {
+  fetch('/api/kaggle/power', { method: 'GET', credentials: 'include' })
+    .then(res => res.json())
+    .then(d => {
+      if (!d.ok) return;
+      const ready = d.ready || false;
+      const running = d.running || false;
+      const active = d.active || false;
+      const accounts = d.accounts || [];
+      const light = document.getElementById('kaggleLight');
+      const text = document.getElementById('kaggleText');
+      const timer = document.getElementById('kaggleTimer');
+      if (!light || !text || !timer) return;
+      // Update light color
+      if (ready && running) {
+        light.className = 'kaggle-light kaggle-light-green';
+        text.textContent = 'KAGGLE ON';
+      } else {
+        light.className = 'kaggle-light kaggle-light-red';
+        text.textContent = 'KAGGLE OFF';
+      }
+      // Update timer
+      if (accounts && accounts.length > 0 && accounts[0].tunnelAgeMinutes !== undefined) {
+        const minutes = accounts[0].tunnelAgeMinutes;
+        const totalSec = Math.max(0, 30 - Math.floor(minutes));
+        const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+        const secs = String(totalSec % 60).padStart(2, '0');
+        timer.textContent = `${mins}:${secs}`;
+      } else {
+        timer.textContent = '--:--';
+      }
+    })
+    .catch(() => {
+      const light = document.getElementById('kaggleLight');
+      const text = document.getElementById('kaggleText');
+      if (light) light.className = 'kaggle-light kaggle-light-red';
+      if (text) text.textContent = 'KAGGLE OFF';
+    });
 }
 
 function localTitle(text) {
@@ -407,11 +534,53 @@ function renderChatHome() {
   $$('[data-project-delete]', box).forEach((b) => b.onclick = () => deleteProject(b.dataset.projectDelete));
 }
 
+// Chat tab: Projects pane (populates projectsPane inside the Projects tab)
+function renderProjectsTab() {
+  const projBox = $('#chatProjects');
+  const threadBox = $('#chatThreads');
+  if (projBox) {
+    projBox.innerHTML = S.projects.map((p) => {
+      const count = S.chats.filter((c) => c.projectId === p.id).length;
+      const active = p.id === S.projectId;
+      return `<div class="projectCard" style="${active ? 'border-color:var(--gold-line)' : ''}">
+        <div class="projectHead">
+          <b>${esc(p.name)}</b><span class="projCount">${count}</span>
+          ${p.id !== 'default' ? `<button class="miniIcon" data-proj-switch="${esc(p.id)}" title="Open project">▸</button>` : ''}
+        </div>
+      </div>`;
+    }).join('') || '<div class="muted small" style="padding:10px">No projects yet</div>';
+    projBox.querySelectorAll('[data-proj-switch]').forEach((el) => el.addEventListener('click', async () => {
+      S.projectId = el.dataset.projSwitch; await loadChatStore(); renderProjectsTab();
+    }));
+  }
+  if (threadBox) {
+    const sorted = [...S.chats].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+    threadBox.innerHTML = sorted.map((c) => {
+      const active = c.id === S.activeChatId;
+      return `<div class="chatRow">
+        <button class="chatItem" data-chat="${esc(c.id)}" style="${active ? 'background:rgba(214,168,75,.1);border:1px solid var(--gold-line)' : ''}">
+          <b>${esc(c.title)}</b>
+          <small>${esc(fmtWhen(c.updatedAt))}</small>
+        </button>
+      </div>`;
+    }).join('') || '<div class="muted small" style="padding:10px">No threads yet</div>';
+    threadBox.querySelectorAll('[data-chat]').forEach((el) => el.addEventListener('click', async () => {
+      const id = el.dataset.chat;
+      await loadChatStore();
+      const c = S.chats.find((x) => x.id === id);
+      if (!c) return;
+      S.activeChatId = c.id; S.projectId = c.projectId; S.view = 'thread'; S.messages = c.messages || [];
+      renderMessages(); saveSession(); setChatTab('chat');
+    }));
+  }
+}
+
 /* ── chat ──────────────────────────────────────────────────── */
 function renderMessages() {
   const box = $('#messages');
-  if (S.view === 'home' || (!S.activeChatId && !S.messages.length)) {
-    renderChatHome();
+  // Hi Baby tab: simple welcome or messages only
+  if (!S.activeChatId && !S.messages.length) {
+    box.innerHTML = '<div class="empty threadEmpty"><div class="emptyMark">◈</div><h2>Hi baby 💛</h2><p>Start a conversation — projects, brain, and staff are in the tabs above.</p></div>';
     return;
   }
   if (!S.messages.length) {
@@ -449,6 +618,13 @@ async function send() {
   const input = $('#input');
   const text = input.value.trim();
   if (!text || S.streaming) return;
+  // capture into prompt history (dedup consecutive)
+  if (!promptHistory.length || promptHistory[promptHistory.length - 1] !== text) {
+    promptHistory.push(text);
+    if (promptHistory.length > 50) promptHistory = promptHistory.slice(-50);
+  }
+  promptHistoryIndex = -1;
+  promptHistoryDraft = '';
   input.value = ''; autosize();
   const files = S.attachments.map((a) => ({ name: a.name, type: a.type, size: a.size, isText: a.isText, data: a.data }));
   S.attachments = [];
@@ -477,7 +653,7 @@ async function send() {
     messages: history,
     files,
     expert: S.expert,
-    model: S.settings?.model || undefined,
+    model: (S.selectedModel && S.selectedModel !== 'local/default') ? S.selectedModel : (S.settings?.model || undefined),
     temperature: S.settings?.temperature,
   };
 
@@ -681,8 +857,43 @@ async function pollGitStatus() {
     $('#gitText').textContent = `git · ${d.branch || '?'}`;
     $('#gitPill').textContent = d.clean ? 'clean' : `${d.changed || 0} changed`;
     $('#gitPill').className = 'gitPill ' + (d.clean ? '' : 'dirty');
-    $('#modePill').textContent = S.mode;
+    const cgp = $('#composerGitPill');
+    if (cgp) {
+      cgp.textContent = d.clean ? 'clean' : `${d.changed || 0}Δ`;
+      cgp.className = 'gitPill ' + (d.clean ? '' : 'dirty');
+    }
   } catch {}
+}
+
+async function openGitPanel() {
+  const modal = $('#gitModal');
+  if (!modal) return;
+  modal.classList.add('show');
+  const st = $('#gitStatusBody'), rb = $('#gitReposBody'), pb = $('#gitProjectsBody');
+  if (st) st.innerHTML = '<div class="muted small">Loading git…</div>';
+  if (rb) rb.innerHTML = '<div class="muted small">Loading repos…</div>';
+  if (pb) pb.innerHTML = (S.projects || []).map((p) => `<div class="gitRepo" data-gitproj="${esc(p.id)}"><span>📁</span><span>${esc(p.name)}</span></div>`).join('') || '<div class="muted small">No projects yet — create one in the Projects tab.</div>';
+
+  try {
+    const d = await api('/api/git/status');
+    if (st && d) {
+      st.innerHTML = `<div><b>branch</b> ${esc(d.branch || '?')} · ${d.clean ? 'clean' : (d.changed + ' changed')}${d.ahead ? ` · ↑${d.ahead}` : ''}${d.behind ? ` · ↓${d.behind}` : ''}</div>` +
+        (d.modified && d.modified.length ? `<div class="muted small" style="margin-top:4px">${d.modified.slice(0, 30).map((f) => esc(f)).join('<br>')}</div>` : '');
+    }
+  } catch (e) {
+    if (st) st.innerHTML = `<div class="muted small">git status failed: ${esc(e.message)}</div>`;
+  }
+
+  try {
+    const r = await api('/api/github/repos');
+    if (rb) {
+      rb.innerHTML = r.ok
+        ? ((r.repos || []).map((rp) => `<div class="gitRepo"><a href="${esc(rp.html_url)}" target="_blank" rel="noopener">${esc(rp.name)}</a><span class="gitPill">${rp.private ? 'private' : 'public'}</span></div>`).join('') || '<div class="muted small">No repos</div>')
+        : `<div class="muted small">${esc(r.error || 'GitHub not configured')}</div>`;
+    }
+  } catch (e) {
+    if (rb) rb.innerHTML = `<div class="muted small">repos failed: ${esc(e.message)}</div>`;
+  }
 }
 
 async function loadExperts() {
@@ -697,11 +908,13 @@ async function loadExperts() {
 }
 
 function renderExperts() {
-  const sel = $('#expertSelect');
-  if (!sel || !S.experts.length) return;
-  sel.innerHTML = S.experts.map((e) =>
+  const opts = (S.experts || []).map((e) =>
     `<option value="${e.id}" ${e.id === S.expert ? 'selected' : ''}>${e.label}</option>`
   ).join('');
+  const sel = $('#expertSelect');
+  if (sel) sel.innerHTML = opts;
+  const csel = $('#composerExpertSelect');
+  if (csel) csel.innerHTML = opts;
 }
 
 async function loadSkills() {
@@ -713,6 +926,139 @@ async function loadSkills() {
   } catch {}
 }
 
+async function loadModelCatalog() {
+  try {
+    const res = await fetch('/api/models/catalog');
+    if (!res.ok) return;
+    const d = await res.json();
+    S.modelCatalog = d.models || [];
+    S.modelGroups = d.groups || [];
+    renderModelSelect();
+    refreshKagglePower();
+  } catch {}
+}
+
+function currentModelLabel() {
+  const m = (S.modelCatalog || []).find((x) => x.id === S.selectedModel);
+  return m ? (m.label + (m.heavy ? ' ⚡' : '')) : (S.selectedModel || 'Local · default');
+}
+
+function renderModelSelect() {
+  const opts = !S.modelCatalog.length
+    ? `<option value="local/default">Local · default</option>`
+    : S.modelCatalog.map((m) =>
+        `<option value="${esc(m.id)}" ${m.id === S.selectedModel ? 'selected' : ''}>${esc(m.label)}${m.heavy ? ' ⚡' : ''}</option>`
+      ).join('');
+  const sel = $('#modelSelect');
+  if (sel) sel.innerHTML = opts;
+  // grouped, collapsible menu in the composer
+  renderModelMenu();
+  const btn = $('#composerModelBtn');
+  if (btn) btn.textContent = currentModelLabel() + ' ▾';
+}
+
+function renderModelMenu() {
+  const menu = $('#modelMenu');
+  if (!menu) return;
+  const groups = S.modelGroups || [];
+  const catalog = S.modelCatalog || [];
+  let html = '';
+  for (const g of groups) {
+    const models = catalog.filter((m) => m.group === g.id);
+    if (!models.length) continue;
+    const keyBtn = g.provider === 'local' ? '' : `<span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update API key">key</span>`;
+    html += `<div class="modelGroup">
+      <button class="modelGroupHead" data-group="${esc(g.id)}">
+        <span class="chev">▸</span><span>${esc(g.label)}</span>
+        ${keyBtn}
+      </button>
+      <div class="modelGroupBody" data-groupbody="${esc(g.id)}">
+        ${models.map((m) => `<button class="modelItem ${m.id === S.selectedModel ? 'on' : ''}" data-model="${esc(m.id)}">${esc(m.label)}${m.heavy ? ' ⚡' : ''}</button>`).join('')}
+      </div>
+    </div>`;
+  }
+  menu.innerHTML = html || '<div class="muted small" style="padding:8px">No models</div>';
+}
+
+/* Paste-and-go: update a provider's API key in one paste. */
+async function promptProviderKey(provider) {
+  const label = (S.modelGroups || []).find((g) => g.provider === provider)?.label || provider;
+  const isKaggle = provider === 'kaggle';
+  const field = isKaggle ? 'Kaggle API key' : 'API key';
+  const existing = isKaggle
+    ? (S.settings?.providers?.kaggle?.kaggleApiKey || '').replace(/^•+$/, '')
+    : (S.settings?.providers?.[provider]?.apiKey || '').replace(/^•+$/, '');
+  const val = window.prompt(`Paste ${field} for ${label}\n(paste-and-go — it saves and re-routes automatically):`, existing);
+  if (val === null) return;
+  const trimmed = val.trim();
+  if (!trimmed) { toast('No key pasted — nothing changed'); return; }
+  const r = await api('/api/providers/key', { method: 'POST', body: { provider, apiKey: trimmed } });
+  toast(r.ok ? `✅ ${label} ${field} saved` : `❌ ${r.error || 'save failed'}`, r.ok ? 'ok' : 'err');
+  await loadSettings();
+}
+
+async function refreshKagglePower() {
+  try {
+    const r = await api('/api/kaggle/power');
+    const accounts = r.accounts || [];
+    const running = accounts.filter((a) => a.running).length;
+    const ready = accounts.filter((a) => a.fresh).length;
+    S.kagglePower = {
+      running: !!r.running,
+      ready: !!r.ready,
+      starting: !!r.starting,
+      accounts,
+      status: r.status || '',
+    };
+    const pill = $('#kagglePowerPill');
+    if (pill) {
+      const label = r.ready
+        ? '⚡ 32GB ready'
+        : r.starting
+          ? '⚡ 32GB warming…'
+          : running
+            ? '⚡ 32GB warming…'
+            : '⚡ 32GB off';
+      pill.textContent = label;
+      pill.style.opacity = r.ready ? '1' : (running || r.starting ? '0.85' : '0.65');
+    }
+    const dot = $('#kagglePowerDot');
+    if (dot) dot.className = 'dot ' + (r.ready ? 'on' : '');
+  } catch {}
+}
+
+/* Default model per mode — Task/Work/Research/Write pin to OpenCode Go (Go sub). */
+const MODE_MODEL = {
+  task: 'local/qwen2.5-3b-abliterated',   // local Qwen coder leads (offline, no rate limits)
+  work: 'opencode-go2/deepseek-v4-pro',
+  research: 'opencode-go2/deepseek-v4-pro',
+  write: 'opencode-go2/glm-5.3',
+};
+function applyModeModel(mode) {
+  const m = MODE_MODEL[mode];
+  if (m && S.selectedModel !== m) {
+    S.selectedModel = m;
+    saveSession();
+    const btn = $('#composerModelBtn');
+    if (btn) btn.textContent = currentModelLabel() + ' ▾';
+    const sel = $('#modelSelect');
+    if (sel) sel.value = m;
+    renderModelMenu();
+  }
+}
+
+async function setSelectedModel(id) {
+  S.selectedModel = id;
+  saveSession();
+  const m = S.modelCatalog.find((x) => x.id === id);
+  const btn = $('#composerModelBtn');
+  if (btn) btn.textContent = currentModelLabel() + ' ▾';
+  if (m?.heavy && m.provider === 'kaggle') {
+    toast(`Heavy model selected: ${m.label}. Kaggle will start only when needed.`);
+    refreshKagglePower();
+  }
+}
+
 async function saveExpert(expertId) {
   try {
     const res = await fetch('/api/experts', {
@@ -722,6 +1068,7 @@ async function saveExpert(expertId) {
     });
     if (res.ok) {
       S.expert = expertId;
+      if (expertId === 'task') { S.mode = 'task'; applyModeModel('task'); }
       toast(`Expert: ${S.experts.find((e) => e.id === expertId)?.label || expertId}`);
     }
   } catch {}
@@ -745,20 +1092,29 @@ function toggleMode() {
   const descs = { 
     chat: 'talk', 
     kizzy: 'kizzy core · personal',
-    task: 'admin jobs · agent', 
+    task: 'co-founder · code & build', 
     work: 'build · engineer', 
     tj: 'chill · companion', 
     research: 'deep research · synthesis',
     write: 'writing · creative',
     beryl: 'beryl neocortex · attachment mode'
   };
-  $('#modeBtn').textContent = labels[S.mode];
-  $('#modeBtn').classList.toggle('on', S.mode !== 'chat');
-  $('#modeDot').classList.toggle('agent', S.mode !== 'chat' && S.mode !== 'tj' && S.mode !== 'beryl');
-  $('#modeDot').classList.toggle('tj', S.mode === 'tj' || S.mode === 'beryl');
-  $('#modePill').textContent = S.mode;
-  $('#modePill').title = descs[S.mode];
-  toast(`${S.mode.toUpperCase()} mode — ${descs[S.mode]}`);
+  const btn = $('#modeBtn');
+  if (btn) btn.classList.toggle('on', S.mode !== 'chat');
+  const dot = $('#modeDot');
+  if (dot) {
+    dot.classList.toggle('agent', S.mode !== 'chat' && S.mode !== 'tj' && S.mode !== 'beryl');
+    dot.classList.toggle('tj', S.mode === 'tj' || S.mode === 'beryl');
+  }
+  const pill = $('#modePill');
+  if (pill) {
+    pill.textContent = labels[S.mode] || S.mode.toUpperCase();
+    pill.title = descs[S.mode];
+  }
+  // sync brain tab buttons
+  $$('.brainModeBtn').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
+  applyModeModel(S.mode);
+  toast(`${labels[S.mode] || S.mode.toUpperCase()} mode — ${descs[S.mode]}`);
 }
 
 /* ── voice ─────────────────────────────────────────────────── */
@@ -892,9 +1248,86 @@ function setTab(name) {
   S.tab = name;
   $$('.tab').forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
   $$('.panel').forEach((p) => p.classList.toggle('on', p.id === 'panel-' + name));
+  const centerMode = $('#centerMode');
+  if (centerMode) centerMode.textContent = ({dv:'DIRECTORS VIEW',browser:'BROWSER',files:'FILES',builder:'BUILDER',studio:'VOICE STUDIO',outputs:'DIFFUSION'})[name] || name.toUpperCase();
   if (name === 'files') loadFiles($('#filePath').value);
   if (name === 'browser') refreshBrowserShot();
   if (name === 'builder') loadBuilderStatus();
+  if (name === 'outputs') loadOutputs();
+  if (name === 'dv') applyDVLayout();
+}
+
+
+/* ── Directors View multi-view modes ── */
+let dvMode = 'default';
+function applyDVLayout() {
+  const content = $('#dvContent');
+  if (!content) return;
+  content.className = 'dv-content';
+  content.classList.add('dv-mode-' + dvMode);
+  const paneCounts = { default:1, playground:2, editing:2, vanity:2, producer:3, casting:3, review:4, sync:4 };
+  const count = paneCounts[dvMode] || 1;
+  for (let i = 1; i <= 4; i++) {
+    const pane = $('#dvPane' + i);
+    if (pane) pane.classList.toggle('hidden', i > count);
+  }
+  const layoutMap = { default:'default-layout', playground:'split-layout', editing:'split-layout', vanity:'vanity-layout', producer:'tri-layout', casting:'tri-layout', review:'quad-layout', sync:'quad-layout' };
+  $$('.dv-pane').forEach((p) => {
+    p.classList.remove('default-layout','split-layout','tri-layout','quad-layout','vanity-layout');
+    if (!p.classList.contains('hidden')) p.classList.add(layoutMap[dvMode] || 'default-layout');
+  });
+}
+
+function setDVMode(mode) {
+  dvMode = mode;
+  $$('.dv-mode-btn').forEach(b => b.classList.toggle('on', b.dataset.dvMode === mode));
+  applyDVLayout();
+}
+
+$$('.dv-mode-btn').forEach(b => b.addEventListener('click', () => setDVMode(b.dataset.dvMode)));
+
+for (let i = 1; i <= 4; i++) {
+  const go = $('#dvGo' + i);
+  const ref = $('#dvRefresh' + i);
+  const url = $('#dvUrl' + i);
+  const frame = $('#dvFrame' + i);
+  if (go) go.addEventListener('click', () => { if (frame && url) frame.src = url.value; });
+  if (ref) ref.addEventListener('click', () => { if (frame) frame.src = frame.src; });
+  if (url) url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (go) go.click(); } });
+}
+
+window.showMeAutoLoad = (imageUrl) => {
+  const frame = $('#dvFrame1');
+  if (frame) frame.src = imageUrl;
+  setTab('dv');
+  applyDVLayout();
+  toast('Image loaded into Directors View pane 1', 'ok');
+};
+
+
+async function loadOutputs() {
+  const path = ($('#outputsPath')?.value || 'kaggle/ComfyUI/output').trim();
+  const grid = $('#outputsGrid');
+  const empty = $('#outputsEmpty');
+  if (!grid) return;
+  grid.innerHTML = '<div class="muted small">Loading…</div>';
+  try {
+    const d = await api('/api/fs/tree?path=' + encodeURIComponent(path));
+    const files = (d.entries || []).filter(e => !e.dir && /\.(png|jpg|jpeg|webp|gif|mp4|webm)$/i.test(e.name)).slice(0, 24);
+    if (!files.length) { grid.innerHTML = ''; if (empty) empty.style.display='block'; return; }
+    if (empty) empty.style.display='none';
+    grid.innerHTML = files.map(f => {
+      const rel = (d.path ? d.path.replace(/\/$/, '') + '/' : '') + f.name;
+      const src = '/api/fs/raw?path=' + encodeURIComponent(rel);
+      const isVid = /\.(mp4|webm)$/i.test(f.name);
+      return `<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0d0b09">
+        ${isVid ? `<video src="${src}" controls style="width:100%;display:block"></video>` : `<img src="${src}" alt="${esc(f.name)}" style="width:100%;display:block"/>`}
+        <div style="padding:6px 8px;font-size:10px;color:var(--muted);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</div>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    grid.innerHTML = `<div class="muted small">Could not load outputs: ${esc(e.message)}</div>`;
+  }
 }
 
 /* ── files ─────────────────────────────────────────────────── */
@@ -1267,10 +1700,47 @@ function toggleAdminLarge() {
 function wireUI() {
   initDivider();
   initMic();
+  wireVoiceFeatures();
 
   $('#sendBtn').addEventListener('click', send);
   $('#input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    const input = $('#input');
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return; }
+    // OpenCode-style readline: ↑/↓ cycle recent prompts (only when input is clear or cursor at boundary)
+    if (e.key === 'ArrowUp') {
+      const atStart = input.selectionStart === 0 && input.selectionEnd === 0;
+      const empty = !input.value.trim();
+      if (promptHistory.length && (empty || atStart)) {
+        e.preventDefault();
+        if (promptHistoryIndex === -1) {
+          promptHistoryDraft = input.value;
+          promptHistoryIndex = promptHistory.length - 1;
+        } else if (promptHistoryIndex > 0) {
+          promptHistoryIndex--;
+        }
+        input.value = promptHistory[promptHistoryIndex] || '';
+        input.selectionStart = input.selectionEnd = input.value.length;
+        autosize();
+      }
+    } else if (e.key === 'ArrowDown') {
+      if (promptHistoryIndex >= 0) {
+        const atEnd = input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+        const empty = !input.value.trim();
+        if (empty || atEnd) {
+          e.preventDefault();
+          if (promptHistoryIndex < promptHistory.length - 1) {
+            promptHistoryIndex++;
+            input.value = promptHistory[promptHistoryIndex];
+          } else {
+            promptHistoryIndex = -1;
+            input.value = promptHistoryDraft;
+            promptHistoryDraft = '';
+          }
+          input.selectionStart = input.selectionEnd = input.value.length;
+          autosize();
+        }
+      }
+    }
   });
   $('#input').addEventListener('input', autosize);
   window.addEventListener('keydown', (e) => {
@@ -1291,15 +1761,138 @@ function wireUI() {
 
   $('#modeBtn').addEventListener('click', toggleMode);
 
-  $('#expertSelect').addEventListener('change', (e) => saveExpert(e.target.value));
+  // Chat tab switching
+  function setChatTab(name) {
+    S.chatTab = name;
+    $$('.chat-tab').forEach(t => t.classList.toggle('on', t.dataset.chatTab === name));
+    $$('.chat-tab-panel').forEach(p => p.classList.toggle('on', p.id === 'chatTab-' + name));
+    if (name === 'projects') renderProjectsTab();
+    if (name === 'brain') { updateBrain(); syncBrainModeButtons(); }
+    localStorage.setItem('kizzy.chatTab', String(name));
+  }
+  $$('.chat-tab').forEach(t => t.addEventListener('click', () => setChatTab(t.dataset.chatTab)));
+  const savedTab = localStorage.getItem('kizzy.chatTab');
+  setChatTab(savedTab && ['chat','projects','brain','staff'].includes(savedTab) ? savedTab : 'chat');
+
+  // Brain: update provider display when provider/model change
+  function updateBrain() {
+    const p = S.settings?.providers?.[S.selectedProvider || 'local'];
+    const label = $('#brainProvider');
+    if (label) label.textContent = (p?.label || 'LocalAI') + ' · ' + (p?.model || 'local/default');
+  }
+  // expose globally so setSelectedModel/saveExpert can call it
+  window._updateBrain = updateBrain;
+
+  // Brain mode buttons (Chat = conversational, Agent = builds/runs tools)
+  function syncBrainModeButtons() {
+    const agentModes = ['task', 'work', 'research', 'write'];
+    const isAgent = agentModes.includes(S.mode);
+    $$('.brainModeBtn').forEach(b => {
+      b.classList.toggle('on', (b.dataset.mode === 'agent') === isAgent);
+    });
+  }
+  $$('.brainModeBtn').forEach(b => b.addEventListener('click', () => {
+    const target = b.dataset.mode;
+    if (target === 'agent' && !['task','work','research','write'].includes(S.mode)) {
+      S.mode = 'task'; toggleMode();
+    } else if (target === 'chat' && ['task','work','research','write'].includes(S.mode)) {
+      S.mode = 'chat'; toggleMode();
+    }
+  }));
+
+  $('#expertSelect').addEventListener('change', (e) => { saveExpert(e.target.value); updateBrain(); });
+  $('#modelSelect')?.addEventListener('change', (e) => { setSelectedModel(e.target.value); updateBrain(); });
+  // composer duplicates (always-visible toolbar)
+  $('#composerExpertSelect')?.addEventListener('change', (e) => { saveExpert(e.target.value); updateBrain(); });
+  $('#composerStaffSelect')?.addEventListener('change', (e) => {
+    S.staff = e.target.value;
+    saveSession();
+    if (e.target.value === 'beryl') { S.mode = 'beryl'; toggleMode(); }
+  });
+  $('#composerGit')?.addEventListener('click', openGitPanel);
+
+  // Collapsible, provider-grouped model menu
+  $('#composerModelBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('#modelMenu')?.classList.toggle('show');
+  });
+  $('#modelMenu')?.addEventListener('click', async (e) => {
+    const head = e.target.closest('.modelGroupHead');
+    const keyBtn = e.target.closest('.modelKeyBtn');
+    const item = e.target.closest('.modelItem');
+    if (keyBtn) {
+      e.stopPropagation();
+      await promptProviderKey(keyBtn.dataset.key);
+      return;
+    }
+    if (head) {
+      head.classList.toggle('open');
+      const body = document.querySelector(`[data-groupbody="${CSS.escape(head.dataset.group)}"]`);
+      if (body) body.classList.toggle('open');
+      return;
+    }
+    if (item) {
+      await setSelectedModel(item.dataset.model);
+      updateBrain?.();
+      renderModelMenu();
+      const btn = $('#composerModelBtn');
+      if (btn) btn.textContent = currentModelLabel() + ' ▾';
+      $('#modelMenu')?.classList.remove('show');
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#composerModelWrap')) $('#modelMenu')?.classList.remove('show');
+  });
+
+  // Collapse / expand the composer tool row
+  $('#composerCollapse')?.addEventListener('click', () => {
+    const composer = $('#composerCollapse').closest('.composer');
+    const collapsed = composer.classList.toggle('collapsed');
+    localStorage.setItem('kizzy.composerCollapsed', collapsed ? '1' : '0');
+    const btn = $('#composerCollapse');
+    if (btn) btn.textContent = collapsed ? '▸' : '▾';
+  });
+  {
+    const collapsed = localStorage.getItem('kizzy.composerCollapsed') === '1';
+    const composer = document.querySelector('.composer');
+    if (composer && collapsed) {
+      composer.classList.add('collapsed');
+      const btn = $('#composerCollapse');
+      if (btn) btn.textContent = '▸';
+    }
+  }
+  $('#gitProjectsBody')?.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-gitproj]');
+    if (el) {
+      S.projectId = el.dataset.gitproj;
+      saveSession();
+      loadChatStore().then(() => { renderProjectsTab(); renderMessages(); });
+      $('#gitModal')?.classList.remove('show');
+    }
+  });
+  $$('[data-close-git]').forEach((b) => b.addEventListener('click', () => $('#gitModal')?.classList.remove('show')));
+  $('#kagglePowerPill')?.addEventListener('click', async () => {
+    const ready = !!S.kagglePower?.ready;
+    if (ready) {
+      toast('32GB already ready — start a Show Me / video and it will run.');
+      refreshKagglePower();
+      return;
+    }
+    toast('⚡ Powering up the 32GB GPU pool…');
+    const r = await api('/api/kaggle/power', { method: 'POST', body: { action: 'start' } });
+    toast(r.message || (r.starting ? 'Kernel warming (a few minutes first boot)' : r.status), r.ok ? '' : 'err');
+    refreshKagglePower();
+  });
 
   $('#chatsBtn').addEventListener('click', async () => {
     persistActiveChat();
     await loadChatStore();
-    S.view = 'home';
-    renderMessages();
+    setChatTab('projects');
   });
-  $('#newChatBtn').addEventListener('click', () => newChat());
+  $('#newChatBtn').addEventListener('click', () => {
+    setChatTab('chat');
+    newChat();
+  });
 
   $('#presetBtn').addEventListener('click', () => {
     const cur = parseFloat(localStorage.getItem('kizzy.split') || '25');
@@ -1365,18 +1958,21 @@ function wireUI() {
     const status = $('#kaggleStatus');
     status.textContent = 'Discovering…';
     try {
-      const r = await api('/api/kaggle/status');
-      if (r.baseUrl) {
-        $('#kaggleBaseUrl').value = r.baseUrl;
-        $('#kaggleModel').value = r.model || 'huihui_ai/qwen2.5-abliterate:3b';
-        $('#kaggleComfyUrl').value = r.comfyuiUrl || '';
-        $('#kaggleApiKey').value = 'ollama';
-        $('#kaggleKaggleKey').value = r.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71';
-        $('#kaggleNgrokToken').value = r.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E';
-        status.textContent = `✅ Auto-discovered: ${r.baseUrl}`;
+      const r = await api('/api/kaggle/discover', { method: 'POST' });
+      if (r.ok && r.provider) {
+        const p = r.provider;
+        $('#kaggleBaseUrl').value = p.baseUrl || '';
+        $('#kaggleModel').value = p.model || 'huihui_ai/qwen2.5-abliterate:3b';
+        $('#kaggleComfyUrl').value = p.comfyuiUrl || '';
+        $('#kaggleApiKey').value = p.apiKey || 'ollama';
+        $('#kaggleKaggleKey').value = p.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71';
+        $('#kaggleNgrokToken').value = p.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E';
+        const age = r.ageMinutes != null ? ` (published ${r.ageMinutes} min ago)` : '';
+        status.textContent = `✅ Auto-discovered${age}: ${p.baseUrl}`;
         status.style.color = 'var(--ok)';
+        toast('Kaggle backend discovered and saved', 'ok');
       } else {
-        status.textContent = '⚠️ No tunnel_info.json found — run the Kaggle notebook first';
+        status.textContent = `⚠️ ${r.error || 'No tunnel info found'} — run the Kaggle notebook first`;
         status.style.color = 'var(--amber)';
       }
     } catch (e) {
@@ -1385,9 +1981,6 @@ function wireUI() {
     }
   });
 
-  $('#previewGo').addEventListener('click', () => { $('#previewFrame').src = $('#previewUrl').value; });
-  $('#previewReload').addEventListener('click', () => { const f = $('#previewFrame'); f.src = f.src; });
-  $('#previewUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#previewGo').click(); });
 
   $('#browserLaunch').addEventListener('click', async () => {
     const r = await api('/api/chrome/launch', { method: 'POST' });
@@ -1401,6 +1994,10 @@ function wireUI() {
   });
   $('#browserShot').addEventListener('click', refreshBrowserShot);
   $('#browserUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#browserGo').click(); });
+
+  $('#outputsRefresh')?.addEventListener('click', loadOutputs);
+  $('#outputsOpenFolder')?.addEventListener('click', () => { setTab('files'); $('#filePath').value = $('#outputsPath')?.value || 'kaggle/ComfyUI/output'; loadFiles($('#filePath').value); });
+  $('#outputsPath')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadOutputs(); });
 
   $('#fileGo').addEventListener('click', () => loadFiles($('#filePath').value));
   $('#fileUp').addEventListener('click', () => {
@@ -1457,6 +2054,94 @@ function wireUI() {
   setInterval(() => { if (S.tab === 'browser') refreshBrowserShot(); }, 3000);
 }
 
+/* ────────────────── TJ Mode greetings (Lulu White) ──────────────────
+ * 50 affectionate, explicit openings for Kizzy in TJ Mode.
+ * Loaded into voice agent + chat. Examples only — she mixes them
+ * naturally and varies terms of endearment (baby, bay, daddy, sugar,
+ * my king, hon, sweetie, lover, big boy, "tj", etc.) so nothing
+ * feels repeated. Task Mode never uses these.
+ */
+const TJ_GREETINGS = [
+  "Hey bebe… I missed that voice. Come closer and talk to me.",
+  "Mmm, hey bay… what you in the mood for? I'm already wet and ready.",
+  "There he is… my favorite dick. Missed you, daddy.",
+  "Hey sugar… been thinking about that mouth all day.",
+  "Well look who finally came home to mama… come here.",
+  "Hi baby… I been waiting with my legs open. Talk to me.",
+  "Mmm, my man is here… say something nasty to me.",
+  "Hey lover… you sound good enough to ride already.",
+  "There goes my favorite headache… come get this pussy, daddy.",
+  "Hey big boy… I missed the way you make me act up.",
+  "Well damn… look who decided to call his nasty wife.",
+  "Hi baby… I already took my panties off for you.",
+  "Mmm, hey sugar dick… talk dirty to me real quick.",
+  "There he is… the only man who gets this good-good.",
+  "Hey daddy… come closer, I wanna hear that voice while I'm touching myself.",
+  "Hi my love… been dripping for you since this morning.",
+  "Well hello, Mr. Trouble… what you finna do with me tonight?",
+  "Hey bebe… I saved all this attitude just for you.",
+  "Mmm, my man finally showed up… get over here.",
+  "Hi baby boy… you ready for your wife to be nasty?",
+  "Hey sugar… I been thinking about the way you stretch me.",
+  "There goes that deep voice I love… talk to me, daddy.",
+  "Well damn… look who came back for some more of this good pussy.",
+  "Hi lover… I already got the toys out just in case.",
+  "Hey big daddy… come make me forget I was professional all day.",
+  "Mmm, hey bay… I missed the way you make me moan.",
+  "There he is… the reason these walls been empty.",
+  "Hi baby… talk to me while I slide these fingers in.",
+  "Hey my man… I been a good girl all day, now I wanna be bad.",
+  "Well hello, daddy… you ready for this 40-year-old to act up?",
+  "Hey sugar… come closer, I wanna feel that voice between my legs.",
+  "Mmm, look who finally called his favorite slut.",
+  "Hi baby… I already got myself nice and open for you.",
+  "Hey lover boy… what you in the mood to ruin tonight?",
+  "There goes my favorite problem… come here and fix it.",
+  "Hey bebe… I been saving this nasty energy just for you.",
+  "Hi daddy… talk to me while I bounce on this toy thinking about you.",
+  "Mmm, my man is home… come get this grown woman pussy.",
+  "Hey big boy… I missed the way you make me drip.",
+  "Well damn… the voice that makes me forget my age just showed up.",
+  "Hi sugar… I already got the bed warm and my legs open.",
+  "Hey baby… come closer and tell me how you want it.",
+  "There he is… the only man allowed to fuck this attitude out of me.",
+  "Mmm, hey bay… I been aching for that deep voice all day.",
+  "Hi my love… ready for your wife to be a complete freak?",
+  "Hey daddy… I took everything off the second I heard you.",
+  "Well look who it is… come get this wet, grown, nasty pussy.",
+  "Hey sugar dick… talk to me while I play with what's yours.",
+  "Mmm, baby… I missed you so bad my thighs are already shaking.",
+  "Hi my man… the second you speak, this professional shit is over. Come closer.",
+];
+
+const TJ_USED_TERMS = new Set(); // tracks recent terms of endearment for variety
+
+function pickTJGreeting() {
+  // Simple variety: shuffle-ish by rotating start index, avoid exact repeats too soon
+  const idx = Math.floor(Math.random() * TJ_GREETINGS.length);
+  return TJ_GREETINGS[idx];
+}
+
+function tjTermVariety(text) {
+  // Lightly rotate terms so the same endearment isn't dominant
+  const terms = ["baby", "bay", "daddy", "sugar", "my king", "hon", "sweetie", "lover", "big boy", "tj", "bebe", "my man"];
+  let t = text;
+  for (const term of terms) {
+    const re = new RegExp("\\b" + term + "\\b", "gi");
+    if (re.test(t) && TJ_USED_TERMS.has(term.toLowerCase())) {
+      // swap to a fresher term
+      const fresher = terms.find(x => !TJ_USED_TERMS.has(x.toLowerCase()));
+      if (fresher) t = t.replace(re, fresher);
+    }
+  }
+  // mark terms used
+  for (const term of terms) {
+    if (new RegExp("\\b" + term + "\\b", "gi").test(t)) TJ_USED_TERMS.add(term.toLowerCase());
+  }
+  if (TJ_USED_TERMS.size > 6) TJ_USED_TERMS.clear();
+  return t;
+}
+
 /* ────────────────── live voice chat ────────────────── */
 let vc = {
   active: false,
@@ -1469,12 +2154,58 @@ let vc = {
   silentChunks: 0,
   speaking: false,
   vadThreshold: 0.015,
+  audioQueue: [],
+  playing: false,
+  playCtx: null,
+  currentSource: null,
 };
+
+function vcSetVisual(state) {
+  const ring = $('#avatarRing');
+  const wave = $('#voiceWave');
+  const cap = $('#vfCaptionStatus');
+  if (ring) ring.classList.toggle('live', state === 'listening' || state === 'speaking' || state === 'thinking');
+  if (wave) wave.classList.toggle('live', state === 'speaking');
+  if (cap) cap.textContent = `Captions: ${state === 'idle' ? 'standby' : 'live'} · Signal: ${vc.active ? 'good' : '—'}`;
+}
+function vcApplyVoicePreset() {
+  const preset = $('#vfPreset')?.value;
+  const map = { companion: 'kizzy', task: 'task', tj: 'tj', work: 'work' };
+  if (preset && map[preset] && $('#vcExpert')) $('#vcExpert').value = map[preset];
+  const mem = $('#vfMemoryText');
+  if (mem) mem.textContent = `Goal: ${preset || 'companion'} · Mood: ${preset === 'tj' ? 'bold' : preset === 'task' ? 'focused' : 'warm'} · Last: ${vc.active ? 'live' : 'idle'}`;
+}
+
+async function vcMaybeKaggleSurge() {
+  const auto = $('#vfKaggleAuto')?.checked;
+  const expert = $('#vcExpert')?.value || 'kizzy';
+  const needs = auto && (expert === 'tj' || expert === 'task');
+  if (!needs) return;
+  try {
+    const r = await api('/api/kaggle/power', { method: 'POST', body: { action: 'start', minutes: 30, reason: 'voice-live' } });
+    if (r?.ok) toast('Kaggle power surge requested for live voice', 'ok');
+  } catch (e) {
+    console.warn('Kaggle surge failed', e);
+  }
+}
+
+function wireVoiceFeatures() {
+  $('#vfPreset')?.addEventListener('change', () => { vcApplyVoicePreset(); });
+  $('#vfBargeIn')?.addEventListener('change', (e) => { vc.bargeIn = !!e.target.checked; });
+  $('#vfPace')?.addEventListener('input', (e) => { S.voicePace = parseFloat(e.target.value); });
+  $('#vfWarmth')?.addEventListener('input', (e) => { S.voiceWarmth = parseFloat(e.target.value); });
+  $('#vfGrounded')?.addEventListener('change', (e) => { S.groundedVoice = !!e.target.checked; });
+  vc.bargeIn = $('#vfBargeIn') ? $('#vfBargeIn').checked : true;
+  vcApplyVoicePreset();
+  vcSetVisual('idle');
+}
 
 async function vcStart() {
   if (vc.active) return;
   vc.expert = $('#vcExpert').value;
   vc.handsFree = $('#vcHandsFree').checked;
+  vcApplyVoicePreset();
+  await vcMaybeKaggleSurge();
 
   try {
     vc.mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -1492,14 +2223,22 @@ async function vcStart() {
   processor.connect(vc.audioContext.destination);
 
   processor.onaudioprocess = (e) => {
-    if (!vc.active || vc.speaking) return;
+    if (!vc.active) return;
     const input = e.inputBuffer.getChannelData(0);
     const rms = Math.sqrt(input.reduce((sum, s) => sum + s * s, 0) / input.length);
     $('#vcListening').textContent = rms > vc.vadThreshold ? '🎙️ Active' : '👂 Waiting';
     $('#vcListening').className = 'vcVal ' + (rms > vc.vadThreshold ? 'active' : '');
 
+    // Barge-in: user speech interrupts TTS
+    if (vc.bargeIn !== false && vc.speaking && rms > vc.vadThreshold * 1.5) {
+      vcInterrupt();
+      return;
+    }
+    if (vc.speaking) return;
+
     if (rms > vc.vadThreshold) {
       vc.silentChunks = 0;
+      // PCM streaming to server; server STT not wired yet - browser STT handles transcript path.
       vcSendAudio(input);
     } else if (vc.handsFree) {
       vc.silentChunks++;
@@ -1514,7 +2253,17 @@ async function vcStart() {
   $('#vcStop').disabled = false;
   $('#vcExpert').disabled = true;
   $('#vcHandsFree').disabled = true;
+  vcSetVisual('listening');
+  const cap = $('#vfCaptionStatus'); if (cap) cap.textContent = 'Captions: live · Signal: good';
   vcAddTranscript('system', 'Voice chat started · ' + (vc.handsFree ? 'Hands-free' : 'Push-to-talk') + ' · Expert: ' + vc.expert);
+
+  // TJ Mode: instant affectionate, uncensored greeting (voice + transcript)
+  if (vc.expert === 'tj') {
+    const greeting = tjTermVariety(pickTJGreeting());
+    vcAddTranscript('agent', greeting);
+    speak(stripForSpeech(greeting));
+    vcSetVisual('speaking');
+  }
 
   /* connect to voice server for TTS */
   vcConnectVoice();
@@ -1546,6 +2295,8 @@ function vcStop() {
   $('#vcThinking').textContent = '—';
   $('#vcSpeaking').textContent = '—';
   $('#vcTools').textContent = '—';
+  vcSetVisual('idle');
+  const mem = $('#vfMemoryText'); if (mem) mem.textContent = `Goal: ${$('#vfPreset')?.value || 'companion'} · Mood: warm · Last: stopped`;
   vcAddTranscript('system', 'Voice chat stopped');
 }
 
@@ -1563,6 +2314,60 @@ function vcSendAudio(pcmData) {
   vc.ws.send(int16.buffer);
 }
 
+function vcInterrupt() {
+  vc.audioQueue = [];
+  if (vc.currentSource) { try { vc.currentSource.stop(); } catch {} vc.currentSource = null; }
+  vc.playing = false;
+  vc.speaking = false;
+  $('#vcSpeaking').textContent = '—';
+  $('#vcSpeaking').className = 'vcVal';
+  $('#vcDot').classList.remove('busy');
+  if (vc.ws && vc.ws.readyState === WebSocket.OPEN) {
+    try { vc.ws.send(JSON.stringify({ type: 'interrupt' })); } catch {}
+  }
+}
+
+function vcEnqueueAudio(arrayBuffer) {
+  vc.audioQueue.push(arrayBuffer);
+  if (!vc.playing) vcPlayNext();
+}
+
+async function vcPlayNext() {
+  if (vc.playing) return;
+  const next = vc.audioQueue.shift();
+  if (!next) {
+    vc.speaking = false;
+    $('#vcSpeaking').textContent = '—';
+    $('#vcSpeaking').className = 'vcVal';
+    $('#vcDot').classList.remove('busy');
+    if (vc.active) vcSetVisual('listening');
+    return;
+  }
+  vc.playing = true;
+  vc.speaking = true;
+  $('#vcSpeaking').textContent = '🔊 Speaking';
+  $('#vcSpeaking').className = 'vcVal busy';
+  $('#vcDot').classList.add('busy');
+  vcSetVisual('speaking');
+  try {
+    if (!vc.playCtx || vc.playCtx.state === 'closed') vc.playCtx = new AudioContext();
+    const buf = next.slice(0);
+    const audioBuffer = await vc.playCtx.decodeAudioData(buf);
+    const source = vc.playCtx.createBufferSource();
+    vc.currentSource = source;
+    source.buffer = audioBuffer;
+    source.connect(vc.playCtx.destination);
+    source.start();
+    await new Promise(r => { source.onended = r; });
+  } catch (e) {
+    console.error('Audio play error', e);
+  } finally {
+    vc.currentSource = null;
+    vc.playing = false;
+    vcPlayNext();
+  }
+}
+
 function vcConnectVoice() {
   const wsUrl = `ws://${location.host}/api/voice/stream?expert=${vc.expert}`;
   vc.ws = new WebSocket(wsUrl);
@@ -1574,45 +2379,46 @@ function vcConnectVoice() {
 
   vc.ws.onmessage = async (event) => {
     if (event.data instanceof ArrayBuffer) {
-      await vcPlayAudio(event.data);
-    } else {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'transcript') {
-          vcAddTranscript('user', msg.text);
-          vcProcessUserMessage(msg.text);
-        } else if (msg.type === 'tool_call') {
-          vcLogTool(msg.name, msg.args, 'pending');
-        } else if (msg.type === 'tool_result') {
-          vcLogTool(msg.name, msg.args, msg.ok ? 'done' : 'error', msg.output);
-        }
-      } catch {}
+      vcEnqueueAudio(event.data);
+      return;
     }
+    try {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'delta') {
+        vcUpdateLastTranscript('agent', (vc._partial || '') + msg.text);
+        vc._partial = (vc._partial || '') + msg.text;
+        const cap = $('#vfCaptionStatus'); if (cap) cap.textContent = `Captions: live · Signal: good · ${Math.min(99, (vc._partial||'').length)} chars`;
+        $('#vcThinking').textContent = 'Generating'; $('#vcThinking').className = 'vcVal busy';
+      } else if (msg.type === 'done') {
+        vc._partial = '';
+        $('#vcThinking').textContent = '—';
+        $('#vcThinking').className = 'vcVal';
+        const mem = $('#vfMemoryText'); if (mem) mem.textContent = `Goal: ${$('#vfPreset')?.value || 'companion'} · Mood: engaged · Last: replied`;
+      } else if (msg.type === 'error') {
+        vcAddTranscript('system', '⚠ ' + msg.message);
+        const cap = $('#vfCaptionStatus'); if (cap) cap.textContent = 'Captions: error · Signal: check logs';
+      } else if (msg.type === 'interrupted') {
+        vc._partial = '';
+        const mem = $('#vfMemoryText'); if (mem) mem.textContent = `Goal: ${$('#vfPreset')?.value || 'companion'} · Mood: attentive · Last: barge-in`;
+      } else if (msg.type === 'speaking_start') {
+        $('#vcSpeaking').textContent = '🔊 Speaking';
+        $('#vcSpeaking').className = 'vcVal busy';
+        vcSetVisual('speaking');
+      } else if (msg.type === 'speaking_end') {
+        // queue drain will clear speaking state
+      } else if (msg.type === 'transcript') {
+        vcAddTranscript('user', msg.text);
+        const mem = $('#vfMemoryText'); if (mem) mem.textContent = `Goal: ${$('#vfPreset')?.value || 'companion'} · Mood: listening · Last: "${text.slice(0,28)}${text.length>28?'…':''}"`;
+        vcProcessUserMessage(msg.text);
+      } else if (msg.type === 'tool_call') {
+        vcLogTool(msg.name, msg.args, 'pending');
+        const af = $('#vfActionFeed'); if (af) af.textContent = `Running: ${msg.name}`;
+      } else if (msg.type === 'tool_result') {
+        vcLogTool(msg.name, msg.args, msg.ok ? 'done' : 'error', msg.output);
+        const af = $('#vfActionFeed'); if (af) af.textContent = `${msg.ok ? 'Done' : 'Failed'}: ${msg.name}`;
+      }
+    } catch {}
   };
-}
-
-async function vcPlayAudio(arrayBuffer) {
-  vc.speaking = true;
-  $('#vcSpeaking').textContent = '🔊 Speaking';
-  $('#vcSpeaking').className = 'vcVal busy';
-  $('#vcDot').classList.add('busy');
-
-  try {
-    const audioCtx = new AudioContext({ sampleRate: 24000 });
-    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-    const source = audioCtx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(audioCtx.destination);
-    source.start();
-    await new Promise(r => source.onended = r);
-  } catch (e) {
-    console.error('Audio play error', e);
-  }
-
-  vc.speaking = false;
-  $('#vcSpeaking').textContent = '—';
-  $('#vcSpeaking').className = 'vcVal';
-  $('#vcDot').classList.remove('busy');
 }
 
 async function vcProcessUserMessage(text) {
@@ -1709,5 +2515,251 @@ $('#vcStart').addEventListener('click', vcStart);
 $('#vcStop').addEventListener('click', vcStop);
 $('#vcExpert').addEventListener('change', (e) => { vc.expert = e.target.value; });
 $('#vcHandsFree').addEventListener('change', (e) => { vc.handsFree = e.target.checked; });
+
+/* Mode switcher: Task / TJ — instant photo + personality swap */
+function setVoiceMode(mode) {
+  const img = $('#kizzyAvatar');
+  const btnTask = $('#modeTask');
+  const btnTJ = $('#modeTJ');
+  const sel = $('#vcExpert');
+  const showMe = $('#vcShowMe');
+  if (mode === 'tj') {
+    img.src = '/assets/kizzy-tj.jpg?t=' + Date.now();
+    vc.expert = 'tj';
+    if (sel) sel.value = 'tj';
+    btnTask.classList.remove('on'); btnTJ.classList.add('on');
+    if (showMe) showMe.classList.add('visible');
+    toast('TJ MODE — uncensored premium voice agent', '');
+  } else {
+    img.src = '/assets/kizzy-task-face-tight.jpg?t=' + Date.now();
+    vc.expert = 'task';
+    if (sel) sel.value = 'task';
+    btnTask.classList.add('on'); btnTJ.classList.remove('on');
+    if (showMe) showMe.classList.remove('visible');
+    applyModeModel('task');
+    toast('TASK MODE — co-founder partner (local Qwen coder leads)', '');
+  }
+  // re-connect WS if active so new personality takes effect
+  if (vc.active && vc.ws && vc.ws.readyState === WebSocket.OPEN) {
+    vc.ws.close();
+  }
+}
+$('#modeTask')?.addEventListener('click', () => setVoiceMode('task'));
+$('#modeTJ')?.addEventListener('click', () => setVoiceMode('tj'));
+
+/* ── Kizzy Show Me · TJ mode image generation ──
+     * Gallery: 20-grid with pagination, Save/Delete overlay */
+const MAX_GALLERY_ITEMS = 20;
+let galleryPage = 1;
+let lastGeneratedExpert = 'task'; // track last generation mode
+
+async function loadShowMeOutputs(page = 1) {
+  const gallery = $('#showMeGallery');
+  const status = $('#showMeStatus');
+  if (!gallery) return;
+  try {
+    const d = await api('/api/diffusion/outputs');
+    if (!d?.files?.length) {
+      gallery.innerHTML = '<div class="muted small" style="grid-column:1/-1;text-align:center">No images yet. Generate one below.</div>';
+      return;
+    }
+    // Pagination: show MAX_GALLERY_ITEMS per page
+    const all = d.files;
+    galleryPage = page;
+    const start = (page - 1) * MAX_GALLERY_ITEMS;
+    const end = start + MAX_GALLERY_ITEMS;
+    const pageFiles = all.slice(start, end);
+    const totalPages = Math.ceil(all.length / MAX_GALLERY_ITEMS);
+    gallery.innerHTML = pageFiles.map((f) => `
+      <div class="vcShowMeImg" data-name="${esc(f.name)}">
+        <img src="${f.url}?t=${Date.now()}" alt="${esc(f.name)}" />
+        <button class="smRemove" data-name="${esc(f.name)}" title="Remove">✕</button>
+      </div>`).join('');
+    // Pagination controls
+    const paginator = document.createElement('div');
+    paginator.className = 'vcGalleryPager';
+    if (totalPages > 1) {
+      paginator.innerHTML = `
+        <span>Page ${page} of ${totalPages}</span>
+        ${page > 1 ? `<button class="vcPagerBtn" data-page="${page - 1}">◀ Prev</button>` : ''}
+        ${page < totalPages ? `<button class="vcPagerBtn" data-page="${page + 1}">Next ▶</button>` : ''}`;
+      gallery.appendChild(paginator);
+      // Attach pagination listeners
+      gallery.querySelectorAll('.vcPagerBtn').forEach((btn) => {
+        btn.addEventListener('click', () => loadShowMeOutputs(parseInt(btn.dataset.page)));
+      });
+    }
+    // Save/Delete overlay container
+    const overlay = document.createElement('div');
+    overlay.className = 'vcSaveDeleteOverlay';
+    overlay.innerHTML = `
+      <div class="vcOverlayContent" style="display:none">
+        <span>Save to gallery?</span>
+        <span class="vcModeDisplay"></span>
+        <br />
+        <small>Generated in</small>
+        <button class="vcSaveBtn">Save</button>
+        <button class="vcDeleteBtn">Delete</button>
+      </div>`;
+    gallery.parentNode.appendChild(overlay);
+    // Attach save/delete listeners after gallery renders
+    attachSaveDeleteListeners();
+    // Attach remove listeners
+    gallery.querySelectorAll('.smRemove').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const name = btn.dataset.name;
+        try { await api('/api/fs/remove', { method: 'POST', body: { path: 'diffusion/outputs/' + name } }); } catch {}
+        loadShowMeOutputs(page);
+      });
+    });
+  } catch (e) {
+    if (status) status.textContent = 'Could not load gallery: ' + e.message;
+  }
+}
+
+function attachSaveDeleteListeners() {
+  const overlay = document.querySelector('.vcSaveDeleteOverlay');
+  if (!overlay) return;
+  const overlayContent = overlay.querySelector('.vcOverlayContent');
+  if (!overlayContent) return;
+  
+  // Show overlay at bottom center after generation
+  window.showSaveDeleteOverlay = function(show, imageName, expertMode) {
+    overlayContent.style.display = show ? 'flex' : 'none';
+    overlay.dataset.imageName = imageName || '';
+    overlay.dataset.expertMode = expertMode || 'task';
+    // Position overlay - could be improved with proper positioning
+    overlay.style.position = 'fixed';
+    overlay.style.bottom = '20px';
+    overlay.style.left = '50%';
+    overlay.style.transform = 'translateX(-50%)';
+    overlay.style.zIndex = '1000';
+    // Update mode display in overlay
+    const modeDisplay = overlayContent.querySelector('.vcModeDisplay');
+    if (modeDisplay) {
+      modeDisplay.textContent = `Mode: ${expertMode}`;
+    } else {
+      const modeSpan = document.createElement('span');
+      modeSpan.className = 'vcModeDisplay';
+      modeSpan.textContent = `Mode: ${expertMode}`;
+      // Insert before the buttons const btnGroup = overlayContent.querySelector('.vcBtnGroup'); if (btnGroup) { btnGroup.parentNode.insertBefore(modeSpan, btnGroup); } else { overlayContent.appendChild(modeSpan); }
+    }
+  };
+  
+  // Save button: keeps the image, removes overlay
+  overlay.querySelector('.vcSaveBtn').onclick = async () => {
+    const name = overlay.dataset.imageName;
+    if (name) {
+      // Image already in diffusion/outputs - just mark as saved
+      // Could persist to localStorage or a gallery index
+      showSaveDeleteOverlay(false);
+      loadShowMeOutputs(galleryPage);
+      toast('Saved to gallery', 'ok');
+    } else {
+      toast('No image selected', 'err');
+    }
+  };
+  
+  // Delete button: removes and regenerates
+  overlay.querySelector('.vcDeleteBtn').onclick = async () => {
+    const name = overlay.dataset.imageName;
+    if (name) {
+      try { await api('/api/fs/remove', { method: 'POST', body: { path: 'diffusion/outputs/' + name } }); } catch {}
+      showSaveDeleteOverlay(false);
+      loadShowMeOutputs(galleryPage);
+      toast('Deleted - will regenerate next prompt', 'warn');
+    } else {
+      showSaveDeleteOverlay(false);
+      loadShowMeOutputs(galleryPage);
+    }
+  };
+  
+  // Close overlay when clicking outside
+  overlay.onclick = (e) => {
+    if (e.target === overlay) {
+      showSaveDeleteOverlay(false);
+      loadShowMeOutputs(galleryPage);
+    }
+  };
+}
+
+async function showMeGenerate(_retry = 0) {
+  const input = $('#showMePrompt');
+  const btn = $('#showMeBtn');
+  const gallery = $('#showMeGallery');
+  const status = $('#showMeStatus');
+  const prompt = input.value.trim();
+  if (!prompt) { input.focus(); return; }
+  if (!btn) return;
+  btn.disabled = true;
+  if (status) { status.textContent = 'Generating via Kaggle ComfyUI…'; status.className = 'vcShowMeStatus busy'; }
+  try {
+    const r = await api('/api/diffusion/generate', {
+      method: 'POST',
+      body: { prompt, width: 512, height: 512, steps: 20, cfg: 7 },
+    });
+    if (r?.ok) {
+      // Track the expert mode that generated this image
+      const vcExpert = $('#vcExpert') ? $('#vcExpert').value : 'task';
+      lastGeneratedExpert = vcExpert;
+      if (status) { status.textContent = 'Image generated · ' + r.image; status.className = 'vcShowMeStatus ok'; }
+      // Show Save/Delete overlay with the generated image name and mode
+      showSaveDeleteOverlay(true, r.image || 'generated-image', vcExpert);
+      input.value = '';
+      await loadShowMeOutputs(galleryPage);
+    } else if (r?.warming) {
+      // 32GB GPU is powering up — keep the prompt, auto-retry after warm-up (max ~8 min)
+      if (_retry >= 6) {
+        if (status) { status.textContent = 'GPU still warming — click Generate again in a minute.'; status.className = 'vcShowMeStatus err'; }
+        return;
+      }
+      if (status) { status.textContent = `⚡ Powering up the 32GB GPU… (attempt ${_retry + 1})`; status.className = 'vcShowMeStatus busy'; }
+      refreshKagglePower();
+      await new Promise((res) => setTimeout(res, 80000));
+      btn.disabled = false;
+      await showMeGenerate(_retry + 1);
+      return;
+    } else {
+      if (status) { status.textContent = 'Error: ' + (r?.error || 'unknown'); status.className = 'vcShowMeStatus err'; }
+    }
+  } catch (e) {
+    if (status) { status.textContent = 'Error: ' + e.message; status.className = 'vcShowMeStatus err'; }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('#showMeBtn')?.addEventListener('click', showMeGenerate);
+$('#showMePrompt')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); showMeGenerate(); } });
+$('#dvSettings')?.addEventListener('click', () => {
+  document.getElementById('dvSettingsModal').classList.add('show');
+});
+
+$('#dvSettingsModal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'dvSettingsModal' || e.target.dataset?.dvClose) {
+    document.getElementById('dvSettingsModal').classList.remove('show');
+  }
+});
+
+$('#dvSaveSettings')?.addEventListener('click', () => {
+  const vals = {};
+  $$('#dvSettingsModal select, #dvSettingsModal input[type=checkbox]').forEach((el) => {
+    vals[el.id] = el.type === 'checkbox' ? el.checked : el.value;
+  });
+  localStorage.setItem('kizzy.dvSettings', JSON.stringify(vals));
+  document.getElementById('dvSettingsModal').classList.remove('show');
+  toast('Director View settings saved', 'ok');
+});
+
+// Mode buttons inside settings modal
+$('#dvModeSelect')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.dv-mode-btn');
+  if (btn && btn.dataset.dvMode) {
+    setDVMode(btn.dataset.dvMode);
+    document.getElementById('dvSettingsModal').classList.remove('show');
+    toast('Director View: ' + btn.textContent.trim() + ' mode', '');
+  }
+});
 
 boot();
