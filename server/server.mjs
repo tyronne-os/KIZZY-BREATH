@@ -1133,6 +1133,8 @@ const MODEL_CATALOG = [
   /* 1 · local */
   { id: 'local/default', label: 'Default (auto)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/qwen2.5-3b-abliterated', label: 'Qwen2.5 3B Abliterated (uncensored)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
+  { id: 'local/qwen3-1.7b-abliterated', label: 'Qwen3 1.7B Abliterated (local, verified)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
+  { id: 'local/qwen35-4b-uncensored', label: 'Qwen3.5 4B Uncensored (local, verified)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/phi-4-mini-heretic', label: 'Phi-4 Mini Heretic (low refusal)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/dolphin3-qwen2.5-3b', label: 'Dolphin3 Qwen2.5 3B (roleplay)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'voice/kokoro', label: 'Kokoro (local voice)', group: 'local', kind: 'voice', provider: 'local', heavy: false },
@@ -1220,22 +1222,28 @@ try {
 
 function personaKnowledgeFor(expert) {
   if (!PERSONA_KB || !['tj', 'task'].includes(expert)) return '';
-  const pick = (name) => {
+  const pick = (name, cap) => {
     const s = PERSONA_KB.sections?.find((x) => x.name === name);
     if (!s) return '';
-    return s.entries.map((e) => String(e.content || '').slice(0, 12000)).join('\n\n');
+    return s.entries.map((e) => String(e.content || '').slice(0, cap)).join('\n\n');
   };
+  // Compact core persona always; large example banks are heavy — cap them so
+  // the whole injection fits a local 8K-context model instead of overflowing.
   const chunks = [
-    '=== KIZZY JACQUES — PERMANENT PERSONA MEMORY (from TJ, apply always) ===',
-    pick('core_identity'),
-    pick('conversation_style'),
-    pick('openings_50'),
-    pick('transitions_to_tj'),
-    pick('tj_rewards'),
-    pick('storytelling'),
-    pick('additional'),
+    '=== KIZZY JACQUES — PERMANENT PERSONA (from TJ, apply always) ===',
+    pick('core_identity', 3000),
+    pick('conversation_style', 1500),
+    '--- STYLE PATTERNS (compressed) ---',
+    pick('openings_50', 1200),
+    pick('transitions_to_tj', 1200),
+    pick('tj_rewards', 1200),
+    pick('storytelling', 1200),
+    pick('additional', 800),
   ].filter(Boolean);
-  return '\n\n' + chunks.join('\n\n---\n\n') + '\n\n=== END PERMANENT PERSONA MEMORY ===';
+  let text = '\n\n' + chunks.join('\n\n') + '\n\n=== END PERMANENT PERSONA ===';
+  // Hard cap ~9000 chars (~2.2K tokens) to leave room for chat in 8K context.
+  if (text.length > 9000) text = text.slice(0, 9000) + '\n…[persona truncated for context]';
+  return text;
 }
 
 function systemTextFor(expert, override, skills) {
@@ -1979,16 +1987,48 @@ const server = http.createServer(async (req, res) => {
     /* ── Kizzy Power Router · multi-account Kaggle GPU pool ──────── */
     if (req.method === 'GET' && p === '/api/kaggle/power') {
       const [snap, warm] = await Promise.all([kagglePoolSnapshot(), kaggleEnsureWarm()]);
+      const kcfg = settings.providers?.kaggle || {};
+      // ACTIVE POWER PROBE — actually call both tunnels. A green light means
+      // Ollama AND ComfyUI genuinely respond right now, not a stale freshness flag.
+      const probe = await (async () => {
+        const out = { ollama: false, comfyui: false, models: [], checkedAt: Date.now(), ms: 0 };
+        const t0 = Date.now();
+        await Promise.all([
+          (async () => {
+            if (!kcfg.baseUrl) return;
+            try {
+              const r = await fetch(`${String(kcfg.baseUrl).replace(/\/$/, '')}/models`, {
+                headers: { authorization: `Bearer ${kcfg.apiKey || 'ollama'}` },
+                signal: AbortSignal.timeout(5000),
+              });
+              if (r.ok) { const d = await r.json(); out.ollama = true; out.models = (d.data || []).map((m) => m.id); }
+            } catch {}
+          })(),
+          (async () => {
+            if (!kcfg.comfyuiUrl) return;
+            try {
+              const r = await fetch(`${String(kcfg.comfyuiUrl).replace(/\/$/, '')}/system_stats`, { signal: AbortSignal.timeout(5000) });
+              if (r.ok) { await r.json(); out.comfyui = true; }
+            } catch {}
+          })(),
+        ]);
+        out.ms = Date.now() - t0;
+        return out;
+      })();
+      const running = snap.some((s) => s.running);
       return json(res, 200, {
         ok: true,
         starting: kagglePowerState.starting,
         accounts: snap,
         active: warm.account || null,
         ready: warm.ready,
-        running: snap.some((s) => s.running),
-        baseUrl: settings.providers?.kaggle?.baseUrl || '',
-        comfyuiUrl: settings.providers?.kaggle?.comfyuiUrl || '',
-        autoPower: settings.providers?.kaggle?.autoPower !== false,
+        running,
+        // TRUE power: both tunnels responded this request.
+        powered: probe.ollama && probe.comfyui,
+        probe,
+        baseUrl: kcfg.baseUrl || '',
+        comfyuiUrl: kcfg.comfyuiUrl || '',
+        autoPower: kcfg.autoPower !== false,
       });
     }
 
@@ -3023,6 +3063,28 @@ wss.on('connection', async (ws, req) => {
   ws.on('close', () => { interrupted = true; console.log('[voice] WS closed'); });
   ws.on('error', (e) => { interrupted = true; console.error('[voice] WS error:', e.message); });
 });
+
+/* Crash-proofing: a single uncaught error or rejected promise should never
+   take the whole builder down. Log it, keep serving. (2026 stability harden.) */
+process.on('uncaughtException', (e) => {
+  try { builderAudit({ action: 'server.uncaught', error: String(e?.message || e) }); } catch {}
+  console.error('[FATAL-CAUGHT] uncaughtException:', e?.stack || e);
+});
+process.on('unhandledRejection', (e) => {
+  try { builderAudit({ action: 'server.unhandled', error: String(e?.message || e) }); } catch {}
+  console.error('[FATAL-CAUGHT] unhandledRejection:', e?.stack || e);
+});
+
+server.on('error', (e) => {
+  console.error('[HTTP-SERVER] error:', e?.message || e);
+  if (e?.code === 'EADDRINUSE') {
+    console.error('[HTTP-SERVER] port ' + PORT + ' in use — retrying in 3s');
+    setTimeout(() => { try { server.listen(PORT, HOST); } catch {} }, 3000);
+  }
+});
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
   const line = `KIZZY  http://${HOST}:${PORT}  ·  engine ${LOCALAI_URL}  ·  workspace ${settings.workspace}`;

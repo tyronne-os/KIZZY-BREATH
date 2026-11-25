@@ -15,6 +15,7 @@ import json
 import os
 import struct
 import sys
+import time
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -39,6 +40,21 @@ STUDIO = {
 }
 
 _kokoro = None
+_last_tts_at = time.time()
+IDLE_UNLOAD_SEC = int(os.environ.get("KIZZY_VOICE_IDLE_UNLOAD", "120"))  # release 2.3GB after 2 min idle
+
+
+def maybe_unload():
+    """Free the 2.3GB Kokoro model after idle so only Qwen stays resident locally."""
+    global _kokoro
+    if _kokoro is not None and (time.time() - _last_tts_at) > IDLE_UNLOAD_SEC:
+        _kokoro = None
+        try:
+            import gc
+            gc.collect()
+        except Exception:
+            pass
+        print("[voice] Kokoro unloaded (idle)", flush=True)
 _engine_error = None
 _vibevoice = None
 _vibevoice_error = None
@@ -162,6 +178,8 @@ def master(pcm: bytes, sr: int, mode: str) -> bytes:
 
 
 def synth_kokoro(text, voice=None, blend=None, ratio=None, speed=None, mastering=None):
+    global _last_tts_at
+    _last_tts_at = time.time()  # reset idle timer on real TTS use
     import numpy as np
     k = kokoro()
     vec = voice_vector(voice, blend, ratio)
@@ -258,14 +276,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            maybe_unload()
             if self.path == "/health":
-                ok = False
+                # Do NOT load Kokoro here. Health is a liveness check only;
+                # loading the 2.3GB model on every boot poll wastes RAM.
+                # Model presence on disk is enough to report engine readiness.
+                ok = os.path.exists(MODEL) and os.path.exists(VOICES)
                 err = _engine_error
-                try:
-                    kokoro()
-                    ok = True
-                except Exception as e:  # noqa: BLE001
-                    err = str(e)
                 vv_ready = vibevoice_ready()
                 return self._json(200, {
                     "ok": ok, "engine": STUDIO.get("engine", "kokoro"), "model": os.path.basename(MODEL),
@@ -283,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            maybe_unload()
             if self.path == "/studio":
                 body = self._body()
                 for k in ("baseVoice", "blendVoice", "blendRatio", "mastering", "speed", "engine"):
