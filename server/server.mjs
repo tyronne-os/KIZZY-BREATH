@@ -2061,6 +2061,63 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return json(res, 500, { ok: false, error: String(e.message || e) }); }
     }
 
+    /* ── helpers: ComfyUI upload + img2img workflow + stitch ── */
+    async function comfyuploadImage(base, filePath) {
+      const data = await fsp.readFile(filePath);
+      const fd = new FormData();
+      fd.append('image', new Blob([data], { type: 'image/png' }), path.basename(filePath));
+      fd.append('overwrite', 'true');
+      const r = await fetch(`${base}/upload/image`, { method: 'POST', body: fd, signal: AbortSignal.timeout(60000) });
+      if (!r.ok) throw new Error(`upload ${r.status}`);
+      return (await r.json()).name;
+    }
+    async function comfyuiSubmitI2I(base, o) {
+      const workflow = {
+        '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: o.model } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: o.prompt, clip: ['1', 1] } },
+        '7': { class_type: 'CLIPTextEncode', inputs: { text: o.negative || '', clip: ['1', 1] } },
+        '8': { class_type: 'LoadImage', inputs: { image: o.image } },
+        '9': { class_type: 'VAEEncode', inputs: { pixels: ['8', 0], vae: ['1', 2] } },
+        '4': { class_type: 'KSampler', inputs: { seed: o.seed, steps: o.steps, cfg: o.cfg, sampler_name: 'euler', scheduler: 'normal', denoise: o.denoise, model: ['1', 0], positive: ['2', 0], negative: ['7', 0], latent_image: ['9', 0] } },
+        '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
+        '6': { class_type: 'SaveImage', inputs: { images: ['5', 0], filename_prefix: 'kizzy_i2i' } },
+      };
+      const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-long' }), signal: AbortSignal.timeout(30000) });
+      if (!r.ok) throw new Error(`i2i submit ${r.status}`);
+      return (await r.json()).prompt_id;
+    }
+    let FFMPEG_BIN = null;
+    function ffmpegBin() {
+      if (FFMPEG_BIN) return FFMPEG_BIN;
+      try { FFMPEG_BIN = execFileSync('bash', ['-lc', 'command -v ffmpeg']).toString().trim() || null; } catch {}
+      if (!FFMPEG_BIN) {
+        try { FFMPEG_BIN = execFileSync('python3', ['-c', 'import imageio_ffmpeg as f;print(f.get_ffmpeg_exe())'], { env: { ...process.env, PYTHONPATH: path.join(ROOT, 'pylibs') } }).toString().trim(); } catch {}
+      }
+      return FFMPEG_BIN;
+    }
+    async function stitchLongJob(job) {
+      const ff = ffmpegBin();
+      if (!ff) throw new Error('ffmpeg not found');
+      if (!job.segments.length) throw new Error('no parts to stitch');
+      const outDir = path.join(ROOT, 'diffusion', 'outputs');
+      const parts = job.segments.map((sg) => path.join(outDir, sg.name));
+      const name = `kizzy_stitched_${job.id}.mp4`;
+      const args = ['-y'];
+      for (const pth of parts) args.push('-i', pth);
+      args.push('-filter_complex', parts.map((_, i) => `[${i}:v]`).join('') + `concat=n=${parts.length}:v=1:a=0[v]`,
+        '-map', '[v]', '-r', String(job.fps), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', path.join(outDir, name));
+      await execFileAsync(ff, args, { timeout: 1800000, maxBuffer: 16 * 1024 * 1024 });
+      job.stitched = { name, url: `/api/diffusion/view/${name}` };
+      return job.stitched;
+    }
+    if (req.method === 'POST' && /^\/api\/diffusion\/long\/[^/]+\/stitch$/.test(p)) {
+      const job = LONG_JOBS.get(p.split('/')[4]);
+      if (!job) return json(res, 404, { ok: false, error: 'unknown job' });
+      if (job.status !== 'done') return json(res, 409, { ok: false, error: 'job not finished yet' });
+      try { return json(res, 200, { ok: true, stitched: await stitchLongJob(job) }); }
+      catch (e) { return json(res, 500, { ok: false, error: String(e.message || e) }); }
+    }
+
     /* ── Long clips (10 s – 5 min): background job, rendered as 32-frame segments.
        Each segment is assembled to its own animated WebP as it completes, so memory
        stays flat (a single 5-min WebP would not fit in RAM). Previewer plays parts in order. */
@@ -2079,6 +2136,9 @@ const server = http.createServer(async (req, res) => {
       const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
       if (!base) return json(res, 400, { ok: false, error: 'Storyville is off — start it first, then retry.' });
       const SEG = 32;
+      const decodeDataUrl = (v) => (v ? Buffer.from(String(v).replace(/^data:[^;]+;base64,/, ''), 'base64') : null);
+      const firstBuf = decodeDataUrl(b.firstImage);
+      const lastBuf = decodeDataUrl(b.lastImage);
       const frames = Math.round(seconds * fps);
       const job = {
         id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`,
@@ -2086,6 +2146,7 @@ const server = http.createServer(async (req, res) => {
         total: frames, done: 0, segments: [], startedAt: Date.now(), error: null,
         segmentsTotal: Math.ceil(frames / SEG),
         estimateHours: Math.round((frames * 6 / 3600) * 100) / 100, // rough: ~6 s per 512px frame at 20 steps on T4
+        scenes: { first: !!firstBuf, last: !!lastBuf }, stitched: null, seed: Math.floor(Math.random() * 1e9),
       };
       LONG_JOBS.set(job.id, job);
       (async () => {
@@ -2096,7 +2157,23 @@ const server = http.createServer(async (req, res) => {
             const n = Math.min(SEG, frames - seg * SEG);
             const paths = [];
             for (let i = 0; i < n; i++) {
-              const pid = await comfyuiSubmit(base, { prompt, width, height, steps, cfg, sampler: 'euler', model: 'sd_xl_base_1.0.safetensors', negative });
+              let pid;
+              if (firstBuf) {
+                // Scene anchors: blend first→last by frame position, img2img at low denoise, fixed seed.
+                const a = frames > 1 ? job.done / (frames - 1) : 0;
+                const fPath = path.join(outDir, `_scene_${job.id}_first.png`);
+                const lPath = path.join(outDir, `_scene_${job.id}_last.png`);
+                if (i === 0 && seg === 0) {
+                  await fsp.writeFile(fPath, firstBuf);
+                  await fsp.writeFile(lPath, lastBuf || firstBuf);
+                }
+                const bPath = path.join(outDir, `_blend_${job.id}.png`);
+                await execFileAsync('python3', [path.join(ROOT, 'tools', 'blend_frame.py'), JSON.stringify({ first: fPath, last: lPath, a, out: bPath })]);
+                const imgName = await comfyuploadImage(base, bPath);
+                pid = await comfyuiSubmitI2I(base, { image: imgName, prompt, negative, steps, cfg, seed: job.seed, denoise: 0.5, model: 'sd_xl_base_1.0.safetensors' });
+              } else {
+                pid = await comfyuiSubmit(base, { prompt, width, height, steps, cfg, sampler: 'euler', model: 'sd_xl_base_1.0.safetensors', negative });
+              }
               const f = await comfyuiWaitAndFetch(base, pid, 180000);
               if (!f) throw new Error(`frame ${job.done + 1} timed out`);
               const buf = await comfyuiFetchImage(base, f);
@@ -2111,6 +2188,7 @@ const server = http.createServer(async (req, res) => {
             job.segments.push({ name, url: `/api/diffusion/view/${name}` });
           }
           job.status = 'done';
+          try { await stitchLongJob(job); } catch (e) { job.stitchError = String(e.message || e); }
         } catch (e) {
           job.status = 'error';
           job.error = String(e.message || e);
@@ -2210,7 +2288,7 @@ const server = http.createServer(async (req, res) => {
         if (st.size > 50 * 1024 * 1024) return json(res, 413, { error: 'file too large' });
         const buf = await fsp.readFile(abs);
         const ext = path.extname(abs).toLowerCase();
-        const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+        const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4' };
         res.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream', 'content-length': buf.length, 'cache-control': 'public, max-age=3600' });
         return res.end(buf);
       } catch (e) {

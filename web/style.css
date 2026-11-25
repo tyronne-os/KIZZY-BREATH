@@ -849,3 +849,13 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .vidOnly{display:inline-flex;align-items:center;gap:6px}
 .ckLen{display:inline-flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);font-family:var(--sans)}
 .ckLen input[type=range]{width:150px;accent-color:var(--gold)}
+.sceneSlots{display:inline-flex;gap:6px;align-items:center}
+.sceneSlot{width:58px;height:44px;border:1px dashed var(--gold-line);border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;background:var(--panel);font-size:10px;color:var(--dim);position:relative}
+.sceneSlot:hover{border-color:var(--gold)}
+.sceneSlot img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.sceneSlot span{pointer-events:none}
+/* video controls get their own full-width row so nothing gets squeezed */
+.createBar .vidRow{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ckLen{white-space:nowrap}
+.ckLen input[type=range]{width:auto;flex:1;min-width:140px}
+.createBar .sceneSlots{flex-basis:auto}

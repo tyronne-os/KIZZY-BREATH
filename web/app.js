@@ -725,6 +725,33 @@ function autosize() {
 /* Creation bar: Chat / Image / Video. Image+Video render in place on Storyville
    and load into the center previewer; Chat keeps the normal LLM path. */
 window.CREATE_KIND = 'chat';
+window.SCENE = { first: null, last: null };
+function bindSceneSlots() {
+  ['first', 'last'].forEach((which) => {
+    const slot = document.getElementById(which === 'first' ? 'slotFirst' : 'slotLast');
+    if (!slot || slot.dataset.bound) return;
+    slot.dataset.bound = '1';
+    const input = slot.querySelector('input[type=file]');
+    const img = slot.querySelector('img');
+    const label = slot.querySelector('span');
+    input.addEventListener('change', () => {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        window.SCENE[which] = reader.result;
+        img.src = reader.result; img.style.display = 'block'; label.style.display = 'none';
+      };
+      reader.readAsDataURL(f);
+    });
+    slot.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      window.SCENE[which] = null; img.removeAttribute('src'); img.style.display = 'none'; label.style.display = '';
+    });
+  });
+}
+document.addEventListener('DOMContentLoaded', bindSceneSlots);
+bindSceneSlots();
 const REALISM = { standard: { steps: 20, cfg: 6.5 }, high: { steps: 30, cfg: 7 }, max: { steps: 40, cfg: 7.5 } };
 const VIDEO_MAX_FRAMES = 32; // SDXL-sequence engine cap (server enforces 25 once SVD weights are present)
 function setCreateKind(kind) {
@@ -733,6 +760,7 @@ function setCreateKind(kind) {
   const hint = document.getElementById('createHint');
   if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Clip renders on Storyville (~1–3 min)' : 'Image renders on Storyville (~30 s)');
   const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
+  const sc = document.querySelector('.sceneSlots'); if (sc) sc.style.display = kind === 'video' ? 'inline-flex' : 'none';
   updateLenLabel();
   const input = document.getElementById('input');
   if (input) input.placeholder = kind === 'chat'
@@ -748,7 +776,7 @@ function updateLenLabel() {
   if (!lab) return;
   const t = sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`;
   const est = Math.round((frames * 6 / 3600) * 100) / 100; // hours @ ~6 s/frame
-  lab.textContent = `Length ${t} · ${frames} frames · est. ${est} h`;
+  lab.textContent = `${t} · ${frames} fr · ~${est} h`;
 }
 document.getElementById('cDur')?.addEventListener('input', updateLenLabel);
 document.getElementById('cFps')?.addEventListener('change', updateLenLabel);
@@ -772,13 +800,14 @@ async function createFromComposer(text, kind) {
       // Clip length = fps × seconds, capped at the engine's frame limit (32 for SDXL sequence).
       const fps = Number($('#cFps')?.value || 6);
       const seconds = Number($('#cDur')?.value || 10);
-      if (seconds <= VIDEO_MAX_FRAMES / fps) {
+      const hasScenes = !!(window.SCENE.first || window.SCENE.last);
+      if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
         // Single-shot clip (within the engine frame cap)
         const frames = Math.round(seconds * fps);
         r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
       } else {
         // Long clip: background job, rendered as parts; previewer loads each part as it lands
-        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt: text, seconds, fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg } });
+        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt: text, seconds, fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg, firstImage: window.SCENE.first, lastImage: window.SCENE.last } });
         if (!started?.ok) throw new Error(started?.error || 'could not start long render');
         msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h on Storyville. Parts appear in the previewer as they finish.`;
         updateLastMessage();
@@ -794,7 +823,12 @@ async function createFromComposer(text, kind) {
           msg.content = `🎬 ${seconds}s clip — ${j.done}/${j.total} frames · ${shown}/${j.segmentsTotal} parts ready`;
           updateLastMessage();
           if (j.status === 'error') throw new Error(j.error);
-          if (j.status === 'done') { r = { ok: true, url: j.segments[0]?.url }; msg.content = `✅ ${seconds}s clip done — ${j.segmentsTotal} part(s) in the previewer and gallery.`; break; }
+          if (j.status === 'done') {
+            if (j.stitched?.url && typeof window.showMeAutoLoad === 'function') window.showMeAutoLoad(j.stitched.url);
+            r = { ok: true, url: j.stitched?.url || j.segments[0]?.url };
+            msg.content = `✅ ${seconds}s clip done — ${j.segmentsTotal} part(s)${j.stitched ? ' stitched into one MP4' : ''}. Loaded in the previewer.`;
+            break;
+          }
         }
       }
     } else {
