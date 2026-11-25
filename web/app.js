@@ -336,10 +336,13 @@ function updateKagglePowerIndicator() {
       const text = document.querySelector('#storyville .kaggle-text');
       const timer = document.querySelector('#storyville .kaggle-timer');
       if (!light || !text || !timer) return;
-      // Update light color
-      if (ready && running) {
+      // Update light color — treat kernel RUNNING as ON even if the
+      // tunnel-freshness flag is stale (a running kernel with live tunnels is ready).
+      if (running) {
         light.className = 'kaggle-light kaggle-light-green';
-        text.textContent = 'KAGGLE ON';
+        if (text.textContent !== 'STORYVILLE READY' && text.textContent !== 'KAGGLE STARTING') {
+          text.textContent = 'KAGGLE ON';
+        }
       } else {
         light.className = 'kaggle-light kaggle-light-red';
         text.textContent = 'KAGGLE OFF';
