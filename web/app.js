@@ -332,9 +332,9 @@ function updateKagglePowerIndicator() {
       const running = d.running || false;
       const active = d.active || false;
       const accounts = d.accounts || [];
-      const light = document.getElementById('kaggleLight');
-      const text = document.getElementById('kaggleText');
-      const timer = document.getElementById('kaggleTimer');
+      const light = document.getElementById('storyville')?.querySelector('.kaggle-light');
+      const text = document.querySelector('#storyville .kaggle-text');
+      const timer = document.querySelector('#storyville .kaggle-timer');
       if (!light || !text || !timer) return;
       // Update light color
       if (ready && running) {
@@ -356,12 +356,52 @@ function updateKagglePowerIndicator() {
       }
     })
     .catch(() => {
-      const light = document.getElementById('kaggleLight');
+      const light = document.getElementById('storyville')?.querySelector('.kaggle-light');
       const text = document.getElementById('kaggleText');
       if (light) light.className = 'kaggle-light kaggle-light-red';
       if (text) text.textContent = 'KAGGLE OFF';
     });
 }
+
+function startStoryville() {
+  fetch('/api/kaggle/power', { method: 'POST', credentials: 'include', body: JSON.stringify({ action: 'start' }) })
+    .then(res => res.json())
+    .then(d => {
+      if (d.ok) {
+        // Lights will update on next interval
+        text.textContent = 'KAGGLE STARTING';
+        timer.textContent = '--:--';
+        // Toggle button visibility
+        const startBtn = document.getElementById('storyvilleStart');
+        const stopBtn = document.getElementById('storyvilleStop');
+        if (startBtn) startBtn.style.display = 'none';
+        if (stopBtn) stopBtn.style.display = 'inline';
+      }
+    })
+    .catch(() => toast('Failed to start Storyville', 'err'));
+}
+
+function stopStoryville() {
+  fetch('/api/kaggle/power', { method: 'POST', credentials: 'include', body: JSON.stringify({ action: 'stop' }) })
+    .then(res => res.json())
+    .then(d => {
+      if (d.ok) {
+        // Lights will update on next interval
+        text.textContent = 'KAGGLE STOPPED';
+        timer.textContent = '--:--';
+        // Toggle button visibility
+        const startBtn = document.getElementById('storyvilleStart');
+        const stopBtn = document.getElementById('storyvilleStop');
+        if (startBtn) startBtn.style.display = 'inline';
+        if (stopBtn) stopBtn.style.display = 'none';
+      }
+    })
+    .catch(() => toast('Failed to stop Storyville', 'err'));
+}
+
+// Attach storyville button listeners
+document.getElementById('storyvilleStart')?.addEventListener('click', startStoryville);
+document.getElementById('storyvilleStop')?.addEventListener('click', stopStoryville);
 
 function localTitle(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
@@ -2693,8 +2733,17 @@ async function showMeGenerate(_retry = 0) {
   if (!prompt) { input.focus(); return; }
   if (!btn) return;
   btn.disabled = true;
-  if (status) { status.textContent = 'Generating via Kaggle ComfyUI…'; status.className = 'vcShowMeStatus busy'; }
+  if (status) { status.textContent = 'Selecting optimal model via RAG agent…'; status.className = 'vcShowMeStatus busy';
   try {
+    // RAG agent: instantly select best model for this task
+    const ragR = await api('/api/rag/select', {
+      method: 'POST',
+      body: { expert: $('#vcExpert')?.value || 'task', prompt }
+    });
+    const selection = ragR?.selection || {};
+    if (status) { status.textContent = `RAG: ${selection.reason || 'model selection'}`; }
+
+    // Diffusion generation with selected model guidance
     const r = await api('/api/diffusion/generate', {
       method: 'POST',
       body: { prompt, width: 512, height: 512, steps: 20, cfg: 7 },
