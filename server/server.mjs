@@ -1206,6 +1206,38 @@ function modelGroups() { return MODEL_GROUPS; }
 
 /* Build the system message. Honors: per-expert custom instruction, then
  * per-expert skills, then global override, then global skills, then PERSONA. */
+/* Kizzy Voice persona knowledge base — all persona instructions TJ pasted
+   directly into the builder chat. Loaded once on boot, injected into TJ and
+   Task system prompts so it persists across every session. */
+let PERSONA_KB = null;
+try {
+  const kbPath = path.join(ROOT, 'kizzy_voice', 'PERSONA_KNOWLEDGE_BASE.json');
+  if (fs.existsSync(kbPath)) {
+    PERSONA_KB = JSON.parse(fs.readFileSync(kbPath, 'utf8'));
+    console.log(`  [PERSONA KB] loaded ${PERSONA_KB.sections?.length || 0} sections`);
+  }
+} catch (e) { console.log(`  [PERSONA KB] load failed: ${e.message}`); }
+
+function personaKnowledgeFor(expert) {
+  if (!PERSONA_KB || !['tj', 'task'].includes(expert)) return '';
+  const pick = (name) => {
+    const s = PERSONA_KB.sections?.find((x) => x.name === name);
+    if (!s) return '';
+    return s.entries.map((e) => String(e.content || '').slice(0, 12000)).join('\n\n');
+  };
+  const chunks = [
+    '=== KIZZY JACQUES — PERMANENT PERSONA MEMORY (from TJ, apply always) ===',
+    pick('core_identity'),
+    pick('conversation_style'),
+    pick('openings_50'),
+    pick('transitions_to_tj'),
+    pick('tj_rewards'),
+    pick('storytelling'),
+    pick('additional'),
+  ].filter(Boolean);
+  return '\n\n' + chunks.join('\n\n---\n\n') + '\n\n=== END PERMANENT PERSONA MEMORY ===';
+}
+
 function systemTextFor(expert, override, skills) {
   let base;
   if (expert && EXPERTS[expert]) {
@@ -1216,6 +1248,8 @@ function systemTextFor(expert, override, skills) {
   } else {
     base = settings?.kizzyPersona || PERSONA;
   }
+  /* inject the permanent persona knowledge base for TJ + Task modes */
+  base = base + personaKnowledgeFor(expert);
   /* per-expert skills appended first, then global skills */
   const expSkills = settings?.expertSkills?.[expert] || '';
   const globalSkills = skills || settings?.kizzySkills || '';

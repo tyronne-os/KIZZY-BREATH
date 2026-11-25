@@ -1,0 +1,10 @@
+{
+  "ollama_base_url": "https://noneffervescent-hamza-tenurial.ngrok-free.dev/v1",
+  "comfyui_url": "https://gorgeous-paragraphs-sea-state.trycloudflare.com",
+  "model": "huihui_ai/qwen2.5-abliterate:3b",
+  "started_at": 1795584496.4534879,
+  "tunnel_method": "ngrok",
+  "last_heartbeat": 1795584557.2243094,
+  "idle_minutes": 1,
+  "ts": 1795584557.2246742
+}

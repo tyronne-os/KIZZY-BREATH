@@ -29,3 +29,7 @@ data/settings.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Large model weights / vendor toolkits (re-downloadable, not for git)
+models/vibevoice-realtime-0.5b/
+tools/VibeVoice/

@@ -1,0 +1,12 @@
+{
+  "ollama_base_url": "https://notify-handmade-integrating-expertise.trycloudflare.com/v1",
+  "comfyui_url": "https://universe-think-fine-graduated.trycloudflare.com",
+  "model": "huihui_ai/qwen2.5-abliterate:3b",
+  "started_at": 1795587526.8027081,
+  "tunnel_method": "cloudflared",
+  "last_heartbeat": 1795606817.7808754,
+  "idle_minutes": 321.5,
+  "ts": 1795606817.7812557,
+  "account": "primary",
+  "tag": "a"
+}
