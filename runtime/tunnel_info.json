@@ -4,9 +4,7 @@
   "model": "huihui_ai/qwen2.5-abliterate:3b",
   "started_at": 1795650097.4898684,
   "tunnel_method": "cloudflared",
-  "ts": 1795650101.0986722,
-  "tunnels": {
-    "comfyui": "https://writer-wives-workers-calculations.trycloudflare.com",
-    "ollama": "https://gadgets-car-light-year.trycloudflare.com"
-  }
+  "last_heartbeat": 1795650158.3377535,
+  "idle_minutes": 1.0,
+  "ts": 1795650158.3381143
 }
