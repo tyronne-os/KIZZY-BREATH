@@ -1,10 +1,8 @@
 {
-  "ollama_base_url": "https://correct-comparable-tracy-regulation.trycloudflare.com/v1",
-  "comfyui_url": "https://techrepublic-pee-collecting-basename.trycloudflare.com",
+  "ollama_base_url": "https://gadgets-car-light-year.trycloudflare.com/v1",
+  "comfyui_url": "https://writer-wives-workers-calculations.trycloudflare.com",
   "model": "huihui_ai/qwen2.5-abliterate:3b",
-  "started_at": 1795623219.7928796,
+  "started_at": 1795650097.4898684,
   "tunnel_method": "cloudflared",
-  "last_heartbeat": 1795649728.205768,
-  "idle_minutes": 441.8,
-  "ts": 1795649728.2060711
+  "ts": 1795650097.4908586
 }
