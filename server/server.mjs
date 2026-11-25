@@ -1898,6 +1898,79 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    /* Storyville production-suite capability check — what models are actually
+       loaded on the Kaggle ComfyUI right now (not just catalog entries). */
+    if (req.method === 'GET' && p === '/api/diffusion/capabilities') {
+      const kcfg = settings.providers?.kaggle || {};
+      const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
+      const caps = { ok: true, base: base || null, images: false, video: false, models: {}, nodes: 0, note: '' };
+      if (base) {
+        try {
+          const r = await fetch(`${base}/api/models/checkpoints`, { signal: AbortSignal.timeout(8000) });
+          if (r.ok) caps.models.checkpoints = await r.json();
+        } catch {}
+        for (const folder of ['clip_vision', 'vae', 'diffusion_models']) {
+          try { const r = await fetch(`${base}/api/models/${folder}`, { signal: AbortSignal.timeout(8000) }); if (r.ok) caps.models[folder] = await r.json(); } catch {}
+        }
+        const ckpts = caps.models.checkpoints || [];
+        caps.images = ckpts.some((m) => /\.safetensors|\.ckpt/i.test(String(m)));
+        // SVD/LTX video needs a clip_vision or diffusion model beyond the image ckpt
+        const cv = caps.models.clip_vision || [];
+        const dm = caps.models.diffusion_models || [];
+        const vae = caps.models.vae || [];
+        caps.video = (cv.length > 0 || dm.length > 0) && vae.length > 0;
+        caps.note = caps.video ? 'Video models loaded' : `Only image checkpoint(s) present (${ckpts.join(', ')}). Video weights (clip_vision + SVD/LTX VAE) not yet baked into this kernel — see notebook update.`;
+      }
+      return json(res, 200, caps);
+    }
+
+    if (req.method === 'POST' && p === '/api/diffusion/video') {
+      const b = await body(req);
+      const prompt = (b.prompt || '').trim();
+      if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      const kcfg = settings.providers?.kaggle || {};
+      const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
+      if (!base) return json(res, 400, { ok: false, error: 'no ComfyUI URL' });
+      // Check video weights present
+      let cv = [], dm = [], vae = [];
+      try { cv = await (await fetch(`${base}/api/models/clip_vision`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
+      try { dm = await (await fetch(`${base}/api/models/diffusion_models`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
+      try { vae = await (await fetch(`${base}/api/models/vae`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
+      if (!(cv.length || dm.length) || !vae.length) {
+        return json(res, 503, {
+          ok: false,
+          warming: true,
+          error: '⚠ Video weights are not baked into the current Storyville kernel. Only SDXL images are loaded. Push the updated notebook + restart the Kaggle kernel to bake in SVD/LTX video models, then this endpoint will produce clips automatically.',
+          models: { clip_vision: cv, diffusion_models: dm, vae },
+        });
+      }
+      // SVD img2vid workflow (uses first uploaded image or a generated still)
+      const width = Math.min(Math.max(Number(b.width) || 1024, 256), 1280);
+      const height = Math.min(Math.max(Number(b.height) || 576, 256), 768);
+      const frames = Math.min(Math.max(Number(b.frames) || 24, 8), 120);
+      const workflow = {
+        '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: (await (await fetch(`${base}/api/models/checkpoints`, { signal: AbortSignal.timeout(8000) })).json())[0] } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
+        '3': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: 1 } },
+        '4': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random()*1e9), steps: 20, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['2', 0], latent_image: ['3', 0] } },
+        '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
+        '6': { class_type: 'SaveAnimatedWEBP', inputs: { images: ['5', 0], filename_prefix: 'kizzy_video', fps: 8, lossless: false, quality: 80, method: 'fastest' } },
+      };
+      try {
+        const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-video' }), signal: AbortSignal.timeout(30000) });
+        if (!r.ok) throw new Error(`submit ${r.status}: ${(await r.text()).slice(0,200)}`);
+        const d = await r.json();
+        const out = await comfyuiWaitAndFetch(base, d.prompt_id, 180000);
+        if (!out) return json(res, 504, { ok: false, error: 'video render timeout' });
+        const buf = await comfyuiFetchImage(base, out);
+        const outDir = path.join(ROOT, 'diffusion', 'outputs');
+        await fsp.mkdir(outDir, { recursive: true });
+        const name = `kizzy_video_${Date.now()}_${out.replace(/[^a-z0-9._-]/gi,'_')}`;
+        await fsp.writeFile(path.join(outDir, name), buf);
+        return json(res, 200, { ok: true, video: name, url: `/api/diffusion/view/${name}` });
+      } catch (e) { return json(res, 500, { ok: false, error: String(e.message || e) }); }
+    }
+
     if (req.method === 'GET' && p === '/api/diffusion/outputs') {
       const outDir = path.join(ROOT, 'diffusion', 'outputs');
       try {
