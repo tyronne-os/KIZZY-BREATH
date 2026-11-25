@@ -387,6 +387,46 @@ function headersFor(cfg) {
   return h;
 }
 
+/* Universal image understanding — caption an image with any vision-capable
+   provider, so text-only models (Qwen, local, etc.) can "see" uploads.
+   Tries a list of vision models/providers in order; returns a description
+   string, or null if none succeed. */
+async function describeImage(base64Data, mimeType) {
+  const candidates = [
+    { provider: 'nvidia-nim', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
+    { provider: 'nvidia-enterprise', model: 'google/gemma-3-12b-it' },
+    { provider: 'huggingface', model: settings.providers?.huggingface?.model || '' },
+  ];
+  const dataUri = `data:${mimeType || 'image/jpeg'};base64,${base64Data}`;
+  const ask = 'Describe this image precisely and objectively in 2-4 sentences. List the main subject, setting, actions, colors, objects, text if any, and mood. If it is a document or screenshot, transcribe the key content. Do not refuse — describe only what is visible.';
+  for (const c of candidates) {
+    const pcfg = settings.providers?.[c.provider];
+    if (!pcfg || !pcfg.baseUrl || !pcfg.apiKey || !c.model) continue;
+    try {
+      const res = await fetch(`${String(pcfg.baseUrl).replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: headersFor(pcfg),
+        body: JSON.stringify({
+          model: c.model,
+          messages: [{ role: 'user', content: [
+            { type: 'text', text: ask },
+            { type: 'image_url', image_url: { url: dataUri } },
+          ] }],
+          max_tokens: 400,
+          temperature: 0.2,
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (!res.ok) continue;
+      const d = await res.json();
+      const msg = d.choices?.[0]?.message || {};
+      const content = String(msg.content || '').trim();
+      if (content) return content;
+    } catch { /* try next candidate */ }
+  }
+  return null;
+}
+
 /** Resolve a user path inside the workspace, blocking traversal. */
 function safePath(p) {
   const ws = path.resolve(settings.workspace || os.homedir());
@@ -1392,8 +1432,25 @@ async function runAgent(req, res, messages, opts) {
   });
   const send = (o) => res.write(JSON.stringify(o) + '\n');
 
+  // Universal image understanding (same as /api/chat): caption images with a
+  // vision model so text-only models can "see" uploads in agent mode too.
+  let fileExtra = '';
+  if (opts.files && opts.files.length) {
+    const parts = [];
+    for (const f of opts.files) {
+      const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || '');
+      if (isImage && !f.isText && f.data) {
+        let description = null;
+        try { description = await describeImage(f.data, f.type || 'image/jpeg'); } catch {}
+        parts.push(`\n[IMAGE: ${f.name}]\n${description ? `The user uploaded an image. Here is what it shows:\n${description}` : '[Image attached but could not be auto-described.]'}\nWhen the user refers to "this image" or "the photo", they mean this one. Respond about it directly.\n[/IMAGE]`);
+      } else {
+        parts.push(`\n[FILE: ${f.name}] (${f.type}, ${f.size} bytes)\n${f.isText ? f.data : '[binary file — not rendered]'}\n[/FILE]`);
+      }
+    }
+    fileExtra = '\n\n--- ATTACHED FILES & IMAGES ---\n' + parts.join('\n') + '\n--- END ATTACHED FILES ---\n';
+  }
   const convo = [
-    { role: 'system', content: systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem) + '\n\n' + SYSTEM_BASE },
+    { role: 'system', content: systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem) + fileExtra + '\n\n' + SYSTEM_BASE },
     ...messages,
   ];
   const maxSteps = opts.maxSteps ?? 6;
@@ -2587,7 +2644,20 @@ if (req.method === 'POST' && p === '/api/experts') {
       try {
         let systemExtra = '';
         if (b.files && b.files.length) {
-          systemExtra = '\n\n--- ATTACHED FILES ---\n' + b.files.map((f) => `\n[FILE: ${f.name}] (${f.type}, ${f.size} bytes, isText=${f.isText})\n${f.isText ? f.data : '[binary file — not rendered]'}\n[/FILE]`).join('\n') + '\n--- END ATTACHED FILES ---\n';
+          const parts = [];
+          for (const f of b.files) {
+            const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || '');
+            if (isImage && !f.isText && f.data) {
+              // Universal image understanding: caption with a vision model, then
+              // inject the description so text-only models can "see" the image.
+              let description = null;
+              try { description = await describeImage(f.data, f.type || 'image/jpeg'); } catch {}
+              parts.push(`\n[IMAGE: ${f.name}]\n${description ? `The user uploaded an image. Here is what it shows:\n${description}` : '[Image attached but could not be auto-described.]'}\nWhen the user refers to "this image" or "the photo", they mean this one. Respond about it directly.\n[/IMAGE]`);
+            } else {
+              parts.push(`\n[FILE: ${f.name}] (${f.type}, ${f.size} bytes, isText=${f.isText})\n${f.isText ? f.data : '[binary file — not rendered]'}\n[/FILE]`);
+            }
+          }
+          systemExtra = '\n\n--- ATTACHED FILES & IMAGES ---\n' + parts.join('\n') + '\n--- END ATTACHED FILES ---\n';
         }
         const system = systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem) + systemExtra;
 
@@ -2630,7 +2700,15 @@ if (req.method === 'POST' && p === '/api/experts') {
             }
             chatOpts.model = chatOpts.cfg.model;
           } else if (selected.provider === 'local' && selected.id !== 'local/default') {
+            // Local model selected → route to the LocalAI provider, not the current cloud provider.
+            const localCfg = settings.providers?.local || {};
             chatOpts.model = selected.id.replace(/^local\//, '');
+            chatOpts.cfg = {
+              baseUrl: (localCfg.baseUrl || `${LOCALAI_URL}/v1`).replace(/\/$/, ''),
+              apiKey: localCfg.apiKey || '',
+              model: chatOpts.model,
+              provider: 'local',
+            };
           } else if (selected.provider && selected.provider !== 'local' && settings.providers?.[selected.provider]) {
             const pcfg = settings.providers[selected.provider];
             chatOpts.cfg = {
@@ -2654,6 +2732,19 @@ if (req.method === 'POST' && p === '/api/experts') {
     if (req.method === 'POST' && p === '/api/agent') {
       const b = await body(req);
       if (b.expert && b.expert !== 'tj' && b.expert !== 'beryl') kaggleActivityWarm();
+      // Normalize model routing same as /api/chat so a selected local model
+      // goes to LocalAI instead of the current cloud provider (avoids 404s).
+      const sel = catalogById(b.model);
+      if (sel && sel.provider === 'local' && sel.id !== 'local/default') {
+        const localCfg = settings.providers?.local || {};
+        b.cfg = {
+          baseUrl: (localCfg.baseUrl || `${LOCALAI_URL}/v1`).replace(/\/$/, ''),
+          apiKey: localCfg.apiKey || '',
+          model: sel.id.replace(/^local\//, ''),
+          provider: 'local',
+        };
+        b.model = b.cfg.model;
+      }
       return await runAgent(req, res, b.messages || [], b);
     }
 

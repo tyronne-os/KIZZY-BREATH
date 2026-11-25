@@ -810,14 +810,23 @@ function renderAttachments() {
     box.innerHTML = '';
     return;
   }
-  box.innerHTML = S.attachments.map((a, i) => `
-    <div class="attachment">
+  box.innerHTML = S.attachments.map((a, i) => {
+    if (a.isImage && a.previewUrl) {
+      return `<div class="attachment att-image">
+        <img src="${a.previewUrl}" alt="${esc(a.name)}" class="attThumb" title="${esc(a.name)}" />
+        <button class="attRemove" onclick="removeAttachment(${i})" title="Remove image">✕</button>
+      </div>`;
+    }
+    return `<div class="attachment">
       <span class="attName">📎 ${esc(a.name)}</span>
       <button class="attRemove" onclick="removeAttachment(${i})">✕</button>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 function removeAttachment(i) {
+  const a = S.attachments[i];
+  if (a && a.previewUrl) { try { URL.revokeObjectURL(a.previewUrl); } catch {} }
   S.attachments.splice(i, 1);
   renderAttachments();
 }
@@ -825,22 +834,37 @@ function removeAttachment(i) {
 async function handleFileSelect(e) {
   const files = Array.from(e.target.files || []);
   if (!files.length) return;
+  // Each selected image appears as its own preview in the composer (one at a time),
+  // and all attached images are sent together so Kizzy can see them all.
   for (const f of files) {
-    if (f.size > 5 * 1024 * 1024) {
-      toast(`File too large: ${f.name} (max 5 MB)`, 'err');
+    if (f.size > 12 * 1024 * 1024) {
+      toast(`File too large: ${f.name} (max 12 MB)`, 'err');
       continue;
     }
     const ab = await f.arrayBuffer();
     const bytes = new Uint8Array(ab);
+    const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || '');
     let data = '';
     const isText = /text\/*|json|javascript|html|css|py|md|sh|yaml|yml/.test(f.type) || /\.(txt|json|js|html|css|py|md|sh|yaml|yml|cpp|h|rs|go|java|ts)$/i.test(f.name);
     if (isText) {
       const dec = new TextDecoder();
       data = dec.decode(bytes);
     } else {
-      data = btoa(String.fromCharCode(...bytes));
+      // Safe base64 for large binaries (avoid String.fromCharCode stack overflow)
+      let bin = '';
+      const chunk = 8192;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      data = btoa(bin);
     }
-    S.attachments.push({ name: f.name, type: f.type, data, isText, size: f.size });
+    // Build a local preview URL for images
+    let previewUrl = '';
+    if (isImage) {
+      const blob = new Blob([bytes], { type: f.type || 'image/jpeg' });
+      previewUrl = URL.createObjectURL(blob);
+    }
+    S.attachments.push({ name: f.name, type: f.type, data, isText, isImage, previewUrl, size: f.size });
   }
   e.target.value = '';
   renderAttachments();
