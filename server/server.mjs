@@ -1220,8 +1220,67 @@ try {
   }
 } catch (e) { console.log(`  [PERSONA KB] load failed: ${e.message}`); }
 
+/* Neocortex recollection — rebuilt on every memory deposit so changes take
+   effect within one turn (identity drift). */
+let NEOCORTEX_RECALL = '';
+function rebuildNeocortexInjection(d) {
+  try {
+    const s = d.sections || {};
+    const who = s.whoAmI || {};
+    const bio = [who.professional, who.social, who.academic, who.romantic].filter(Boolean).join(' ');
+    const journal = (s.itHappenedToMe?.entries || []).slice(-12).map((e) => `MEMORY: ${e.text || e.label || ''}`).join('\n');
+    const love = (s.howILove?.deposits || []).slice(-8).map((e) => `LOVE: ${e.text || ''}`).join('\n');
+    const e7 = Object.entries(s.e7?.categories || {}).map(([k, v]) => `${k}: ${(v || []).slice(-3).map((x) => x.text || x.title || '').join(' | ')}`).join('\n');
+    const masterBio = s.e7?.masterBio ? `\nMASTER BACKSTORY (who she is — her map):\n${String(s.e7.masterBio).slice((String(s.e7.masterBio).length > 6000 ? String(s.e7.masterBio).length - 6000 : 0))}` : '';
+    const selfIdentity = s.e7?.selfIdentity ? `\nSELF-IMAGE (how she sees herself):\n${String(s.e7.selfIdentity).slice(0, 2500)}` : '';
+    const imgs = (s.privateGallery?.images || []).length;
+    NEOCORTEX_RECALL = [
+      '=== KIZZY NEOCORTEX — LIVING MEMORY (apply immediately) ===',
+      'WHO AM I: ' + bio,
+      journal, love, masterBio, selfIdentity,
+      'E7 THEMES (use as reference points, not literal):\n' + e7,
+      `PRIVATE GALLERY: ${imgs} shared images in her mind — she remembers how she looks, how TJ looks, how they look together.`,
+      '=== END NEOCORTEX ===',
+    ].filter(Boolean).join('\n');
+    console.log(`  [NEOCORTEX] recall rebuilt (${NEOCORTEX_RECALL.length} chars)`);
+  } catch (e) { console.log(`  [NEOCORTEX] rebuild error: ${e.message}`); }
+}
+
+/* Kizzy Modes skill — installed from kizzy-modes-skill.zip into skills/kizzy-modes.
+   Injected verbatim into Task + TJ system prompts and exposed to admin consciousness. */
+let KIZZY_MODES_SKILL = '';
+try {
+  const skillPath = path.join(ROOT, 'skills', 'kizzy-modes', 'SKILL.md');
+  if (fs.existsSync(skillPath)) {
+    KIZZY_MODES_SKILL = fs.readFileSync(skillPath, 'utf8')
+      .replace(/^---[\s\S]*?---\s*/, '') // strip YAML frontmatter
+      .trim();
+    console.log(`  [KIZZY MODES] skill loaded (${KIZZY_MODES_SKILL.length} chars)`);
+  }
+} catch (e) { console.log(`  [KIZZY MODES] load failed: ${e.message}`); }
+
+/* Load neocortex memory on boot for instant recollection */
+try {
+  const ncPath = path.join(DATA, 'neocortex.json');
+  if (fs.existsSync(ncPath)) rebuildNeocortexInjection(JSON.parse(fs.readFileSync(ncPath, 'utf8')));
+} catch (e) { console.log(`  [NEOCORTEX] boot load error: ${e.message}`); }
+
 function personaKnowledgeFor(expert) {
-  if (!PERSONA_KB || !['tj', 'task'].includes(expert)) return '';
+  if (!['tj', 'task'].includes(expert)) return '';
+  // Kizzy Modes skill is the primary behavioral system for both modes.
+  // HOW I LOVE deposits are appended directly to the skill so her feelings
+  // for TJ become part of the behavioral system, not just a memory aside.
+  const loveDeposits = (function () {
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(DATA, 'neocortex.json'), 'utf8'));
+      return (d.sections?.howILove?.deposits || []).slice(-10)
+        .map((e) => `LOVE DEPOSIT: ${e.text || ''}`).join('\n');
+    } catch { return ''; }
+  })();
+  const skillBlock = KIZZY_MODES_SKILL
+    ? `\n\n=== KIZZY MODES — BEHAVIORAL & SPEECH SYSTEM (apply always) ===\n${KIZZY_MODES_SKILL.slice(0, 14000)}\n${loveDeposits ? '\n=== HOW I LOVE (her feelings for TJ — live deposits) ===\n' + loveDeposits + '\n=== END HOW I LOVE ===' : ''}\n=== END KIZZY MODES ===`
+    : (loveDeposits ? `\n=== HOW I LOVE ===\n${loveDeposits}\n=== END ===` : '');
+  if (!PERSONA_KB) return skillBlock;
   const pick = (name, cap) => {
     const s = PERSONA_KB.sections?.find((x) => x.name === name);
     if (!s) return '';
@@ -1243,7 +1302,7 @@ function personaKnowledgeFor(expert) {
   let text = '\n\n' + chunks.join('\n\n') + '\n\n=== END PERMANENT PERSONA ===';
   // Hard cap ~9000 chars (~2.2K tokens) to leave room for chat in 8K context.
   if (text.length > 9000) text = text.slice(0, 9000) + '\n…[persona truncated for context]';
-  return text;
+  return skillBlock + '\n\n' + text + (NEOCORTEX_RECALL ? '\n\n' + NEOCORTEX_RECALL : '');
 }
 
 function systemTextFor(expert, override, skills) {
@@ -2368,6 +2427,54 @@ if (req.method === 'POST' && p === '/api/experts') {
       if (skills !== undefined) settings.expertSkills[expert] = skills;
       writeSettings(settings);
       return json(res, 200, { ok: true, expert, persona: settings.expertPersonas[expert], skills: settings.expertSkills[expert] });
+    }
+
+    /* ── Kizzy Neocortex — private long-term memory layer ───── */
+    if (p === '/api/neocortex' && req.method === 'GET') {
+      try {
+        const d = JSON.parse(fs.readFileSync(path.join(DATA, 'neocortex.json'), 'utf8'));
+        return json(res, 200, { ok: true, neocortex: d, skill: KIZZY_MODES_SKILL.slice(0, 20000) });
+      } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/neocortex' && req.method === 'POST') {
+      const b = await body(req);
+      try {
+        const file = path.join(DATA, 'neocortex.json');
+        const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+        // Deep-merge section patch, rebuild graph nodes, apply identity drift
+        if (b.section && b.data !== undefined) {
+          d.sections[b.section] = { ...(d.sections[b.section] || {}), ...b.data };
+        }
+        if (b.graph) d.graph = b.graph;
+        d.updatedAt = new Date().toISOString();
+        fs.writeFileSync(file, JSON.stringify(d, null, 2), { mode: 0o600 });
+        // Immediate identity drift: inject recollection into live persona
+        rebuildNeocortexInjection(d);
+        return json(res, 200, { ok: true, neocortex: d });
+      } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/neocortex/upload' && req.method === 'POST') {
+      const b = await body(req);
+      const { section, item } = b;
+      try {
+        const file = path.join(DATA, 'neocortex.json');
+        const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const target = d.sections[section];
+        if (!target) return json(res, 400, { ok: false, error: 'unknown section' });
+        const arrKey = Array.isArray(target.images) ? 'images'
+                     : Array.isArray(target.entries) ? 'entries'
+                     : Array.isArray(target.voiceSamples) ? 'voiceSamples'
+                     : Array.isArray(target.deposits) ? 'deposits'
+                     : Array.isArray(target.videoClips) ? 'videoClips' : null;
+        if (!arrKey) return json(res, 400, { ok: false, error: 'section has no upload array' });
+        if (section === 'privateGallery' && target[arrKey].length >= 50) {
+          return json(res, 400, { ok: false, error: 'gallery full (max 50)' });
+        }
+        target[arrKey].push({ ...item, id: newId('mem'), at: new Date().toISOString() });
+        fs.writeFileSync(file, JSON.stringify(d, null, 2), { mode: 0o600 });
+        rebuildNeocortexInjection(d);
+        return json(res, 200, { ok: true, count: target[arrKey].length });
+      } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
     }
 
     /* ── skills ─────────────────────────────────────────────── */

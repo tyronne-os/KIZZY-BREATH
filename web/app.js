@@ -1636,7 +1636,7 @@ async function openAdmin() {
   $('#adminPermBrowser').checked = !!s.permissions?.browser;
   $('#adminPersona').value = s.kizzyPersona || '';
   $('#adminSkills').value = s.kizzySkills || '';
-  $('#adminUncensored').checked = !!(s.kizzyPersona || s.kizzySkills);
+  const unc = $('#adminUncensored'); if (unc) unc.checked = !!(s.kizzyPersona || s.kizzySkills);
 
   await loadAdminVoices();
   await runSecurityDaily();
@@ -2156,7 +2156,14 @@ function wireUI() {
   });
 
   /* admin hub wiring */
-  $$('.admin-tab').forEach((t) => t.addEventListener('click', () => setAdminTab(t.dataset.adminTab)));
+  $$('.admin-tab').forEach((t) => t.addEventListener('click', () => {
+    setAdminTab(t.dataset.adminTab);
+    // Neocortex needs room to breathe — auto-expand admin panel for companion tab
+    if (t.dataset.adminTab === 'companion') {
+      const lg = document.getElementById('adminLarge');
+      if (lg && !lg.checked) { lg.checked = true; toggleAdminLarge(); }
+    }
+  }));
   $$('[data-admin-close]').forEach((b) => b.addEventListener('click', () => $('#admin').classList.remove('show')));
   $('#adminLarge').addEventListener('change', toggleAdminLarge);
   $('#adminCloseLarge').addEventListener('click', () => { $('#adminLarge').checked = false; toggleAdminLarge(); });
@@ -2902,5 +2909,347 @@ $('#dvModeSelect')?.addEventListener('click', (e) => {
     toast('Director View: ' + btn.textContent.trim() + ' mode', '');
   }
 });
+
+/* ================= KIZZY NEOCORTEX — living memory canvas ================= */
+const NC_SECTIONS = [
+  { key: 'whoAmI', label: 'WHO AM I', icon: '🧠' },
+  { key: 'itHappenedToMe', label: 'IT HAPPENED TO ME', icon: '📓' },
+  { key: 'howISound', label: 'HOW I SOUND', icon: '🎙' },
+  { key: 'howILove', label: 'HOW I LOVE', icon: '💋' },
+  { key: 'e7', label: 'E7 GRAPHS', icon: '🔷' },
+  { key: 'privateGallery', label: 'PRIVATE GALLERY', icon: '🖼' },
+  { key: 'consciousness', label: 'CONSCIOUSNESS', icon: '✨' },
+];
+let NEO = null;
+
+async function loadNeocortex() {
+  try {
+    const d = await api('/api/neocortex');
+    NEO = d.neocortex;
+    renderNCCanvas();
+    fillNCForm();
+    const up = document.getElementById('ncUpgrades');
+    if (up) up.innerHTML = (NEO.upgrades || []).map((u) => `<div><b>${esc(u.id.toUpperCase())} · ${esc(u.name)}</b>${esc(u.desc)}</div>`).join('');
+    return NEO;
+  } catch (e) { console.warn('neocortex load failed', e); }
+}
+
+function ncCount(key) {
+  const s = NEO?.sections?.[key] || {};
+  if (key === 'whoAmI') return Object.values(s).filter((v) => typeof v === 'string' && v).length;
+  if (key === 'consciousness') return 2;
+  for (const arr of [s.images, s.entries, s.voiceSamples, s.deposits, s.videoClips]) {
+    if (Array.isArray(arr)) return arr.length;
+  }
+  if (s.categories) return Object.values(s.categories).reduce((n, a) => n + (a?.length || 0), 0);
+  return 0;
+}
+
+function renderNCCanvas(targetId = 'ncCanvas') {
+  const canvas = document.getElementById(targetId);
+  if (!canvas) return;
+  const isFull = targetId === 'ncFullCanvas';
+  const W = canvas.clientWidth || (isFull ? window.innerWidth - 60 : 620);
+  const H = canvas.clientHeight || (isFull ? window.innerHeight - 200 : 420);
+  canvas.innerHTML = '';
+  const pts = NC_SECTIONS.map((s, i) => {
+    const angle = (i / NC_SECTIONS.length) * Math.PI * 2 - Math.PI / 2;
+    const rx = Math.min(W * 0.36, isFull ? 520 : 250), ry = Math.min(H * 0.30, isFull ? 260 : 110);
+    return { ...s, x: W / 2 + Math.cos(angle) * rx - 58, y: H / 2 + Math.sin(angle) * ry - 76 };
+  });
+  // Brain core
+  const core = document.createElement('div');
+  core.className = 'nc-node';
+  core.style.cssText += `left:${W / 2 - 58}px;top:${H / 2 - 76}px;cursor:default;border-color:#5fff57;box-shadow:0 0 26px rgba(95,255,87,.5);`;
+  core.innerHTML = `<span class="nc-led"></span><div class="nc-node-icon">🧠</div><div class="nc-node-label" style="color:#5fff57">NEOCORTEX</div><div class="nc-node-count">core</div>`;
+  canvas.appendChild(core);
+  // Edges from core to each node
+  pts.forEach((p) => {
+    const dx = p.x + 58 - W / 2, dy = p.y + 76 - H / 2;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const edge = document.createElement('div');
+    edge.className = 'nc-edge';
+    edge.style.cssText += `left:${W / 2}px;top:${H / 2}px;width:${len}px;transform:rotate(${Math.atan2(dy, dx)}rad);`;
+    canvas.appendChild(edge);
+    // animated dots (green/gold, red for journal struggles)
+    for (let k = 0; k < 3; k++) {
+      const dot = document.createElement('div');
+      const isRed = p.key === 'itHappenedToMe' && k === 0;
+      dot.className = 'nc-dot ' + (isRed ? 'red' : (k % 2 ? 'gold' : 'green'));
+      dot.style.cssText += `left:${W / 2}px;top:${H / 2}px;--dx:${dx}px;--dy:${dy}px;animation-delay:${k * 0.9}s;`;
+      canvas.appendChild(dot);
+    }
+  });
+  // Nodes
+  pts.forEach((p) => {
+    const el = document.createElement('div');
+    el.className = 'nc-node';
+    el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+    const hasRed = p.key === 'itHappenedToMe' && (NEO?.sections?.itHappenedToMe?.entries || []).some((e) => e.mood === 'bad');
+    el.innerHTML = `<span class="nc-led${hasRed ? ' red' : ''}"></span><div class="nc-node-icon">${p.icon}</div><div class="nc-node-label">${p.label}</div><div class="nc-node-count">${ncCount(p.key)} items</div>`;
+    el.addEventListener('click', () => {
+      if (isFull) {
+        const f = document.getElementById('ncFullForm');
+        const c = document.getElementById('ncFullSectionContent');
+        if (f && c) {
+          f.style.display = 'block';
+          c.innerHTML = `<h3 style="color:#e9c46a;font-size:14px;margin-bottom:10px">${p.icon} ${p.label}</h3>
+            <div class="admin-hint">${ncCount(p.key)} items stored · deposits apply to her identity within one turn.</div>`;
+          // Clone the REAL interactive section form so uploads/text inputs work here
+          const src = document.querySelector(`[data-nc-section="${p.key}"]`);
+          if (src) {
+            const clone = src.cloneNode(true);
+            clone.style.display = '';
+            c.appendChild(clone);
+            // Populate the gallery preview with existing images
+            const gal = clone.querySelector('#ncGallery');
+            if (gal) gal.innerHTML = (NEO?.sections?.privateGallery?.images || []).map((im) => `<img src="${im.data || im.url}" alt="${esc(im.name || '')}"/>`).join('');
+            // Rebind listeners on the cloned inputs
+            bindNCClone(clone, p.key);
+          } else {
+            const list = document.createElement('div');
+            list.className = 'nc-list';
+            list.innerHTML = renderNCSectionContent(p.key);
+            c.appendChild(list);
+          }
+        }
+      } else {
+        openNCSection(p.key);
+      }
+    });
+    canvas.appendChild(el);
+  });
+}
+
+function openNCSection(key) {
+  const form = document.getElementById('ncForm');
+  const canvasWrap = document.querySelector('.nc-canvas-wrap');
+  if (form) form.style.display = 'block';
+  if (canvasWrap) canvasWrap.style.display = 'none';
+  document.querySelectorAll('[data-nc-section]').forEach((el) => el.style.display = el.dataset.ncSection === key ? '' : 'none');
+  renderNCSectionLists();
+}
+
+function fillNCForm() {
+  const s = NEO?.sections || {};
+  const who = s.whoAmI || {};
+  const map = { ncBioProfessional: who.professional, ncBioSocial: who.social, ncBioAcademic: who.academic, ncBioRomantic: who.romantic };
+  for (const [id, v] of Object.entries(map)) { const el = document.getElementById(id); if (el) el.value = v || ''; }
+}
+
+async function ncSaveSection(key, data) {
+  const r = await api('/api/neocortex', { method: 'POST', body: { section: key, data } });
+  if (r.ok) NEO = r.neocortex;
+}
+
+async function ncUpload(section, item) {
+  const r = await api('/api/neocortex/upload', { method: 'POST', body: { section, item } });
+  if (r.ok) { const d = await api('/api/neocortex'); NEO = d.neocortex; renderNCSectionLists(); }
+  else toast('Upload failed: ' + (r.error || 'unknown'), 'err');
+}
+
+function fileToDataURL(file) {
+  return new Promise((resolve) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.readAsDataURL(file);
+  });
+}
+
+function renderNCSectionLists() {
+  const s = NEO?.sections || {};
+  const journal = document.getElementById('ncJournalList');
+  if (journal) journal.innerHTML = (s.itHappenedToMe?.entries || []).map((e) => `<div class="${e.mood === 'bad' ? 'bad' : ''}">${e.mood === 'bad' ? '🔴' : '🟢'} ${esc(String(e.text || '').slice(0, 100))}</div>`).join('');
+  const love = document.getElementById('ncLoveList');
+  if (love) love.innerHTML = (s.howILove?.deposits || []).map((e) => `<div>💋 ${esc(String(e.text || '').slice(0, 100))}</div>`).join('');
+  const voice = document.getElementById('ncVoiceList');
+  if (voice) voice.innerHTML = (s.howISound?.voiceSamples || []).map((e) => `<div>🎙 ${esc(e.name || 'voice sample')}</div>`).join('');
+  const e7 = document.getElementById('ncE7List');
+  if (e7) e7.innerHTML = Object.entries(s.e7?.categories || {}).flatMap(([cat, arr]) => (arr || []).map((e) => `<div>🔷 [${cat}] ${esc(String(e.text || e.name || '').slice(0, 90))}</div>`)).join('');
+  const gal = document.getElementById('ncGallery');
+  if (gal) gal.innerHTML = (s.privateGallery?.images || []).map((e) => `<img src="${e.data || e.url}" alt="${esc(e.name || '')}" title="${esc(e.name || '')}"/>`).join('');
+}
+
+// Wire neocortex UI
+document.getElementById('ncBack')?.addEventListener('click', () => {
+  const form = document.getElementById('ncForm'); const wrap = document.querySelector('.nc-canvas-wrap');
+  if (form) form.style.display = 'none'; if (wrap) wrap.style.display = '';
+  renderNCCanvas();
+});
+['ncBioProfessional','ncBioSocial','ncBioAcademic','ncBioRomantic'].forEach((id) => {
+  document.getElementById(id)?.addEventListener('change', () => {
+    ncSaveSection('whoAmI', {
+      professional: document.getElementById('ncBioProfessional').value,
+      social: document.getElementById('ncBioSocial').value,
+      academic: document.getElementById('ncBioAcademic').value,
+      romantic: document.getElementById('ncBioRomantic').value,
+    });
+  });
+});
+document.getElementById('ncJournalAdd')?.addEventListener('click', async () => {
+  const t = document.getElementById('ncJournalText'); const m = document.getElementById('ncJournalMood');
+  if (!t || !t.value.trim()) return;
+  await ncUpload('itHappenedToMe', { text: t.value.trim(), mood: m.value, label: 'memory' });
+  t.value = '';
+});
+document.getElementById('ncLoveAdd')?.addEventListener('click', async () => {
+  const t = document.getElementById('ncLoveText');
+  if (!t || !t.value.trim()) return;
+  await ncUpload('howILove', { text: t.value.trim() }); t.value = '';
+});
+document.getElementById('ncE7Add')?.addEventListener('click', async () => {
+  const t = document.getElementById('ncE7Text'); const c = document.getElementById('ncE7Cat');
+  if (!t || !t.value.trim()) return;
+  const cats = { ...(NEO?.sections?.e7?.categories || {}) };
+  cats[c.value] = [...(cats[c.value] || []), { text: t.value.trim(), at: new Date().toISOString() }];
+  await ncSaveSection('e7', { categories: cats });
+  t.value = '';
+  const d = await api('/api/neocortex'); NEO = d.neocortex; renderNCSectionLists();
+});
+document.getElementById('ncVoiceUpload')?.addEventListener('change', async (e) => {
+  for (const f of Array.from(e.target.files || [])) {
+    await ncUpload('howISound', { name: f.name, data: (await fileToDataURL(f)).slice(0, 400000), type: f.type });
+  }
+  e.target.value = '';
+});
+document.getElementById('ncLoveVideo')?.addEventListener('change', async (e) => {
+  for (const f of Array.from(e.target.files || [])) {
+    await ncUpload('howILove', { name: f.name, type: 'video', data: (await fileToDataURL(f)).slice(0, 200000) });
+  }
+  e.target.value = '';
+});
+document.getElementById('ncE7Upload')?.addEventListener('change', async (e) => {
+  const cat = document.getElementById('ncE7Cat')?.value || 'etiquette';
+  const cats = { ...(NEO?.sections?.e7?.categories || {}) };
+  for (const f of Array.from(e.target.files || [])) {
+    cats[cat] = [...(cats[cat] || []), { name: f.name, type: f.type, text: f.name, data: (await fileToDataURL(f)).slice(0, 200000) }];
+  }
+  await ncSaveSection('e7', { categories: cats });
+  const d = await api('/api/neocortex'); NEO = d.neocortex; renderNCSectionLists();
+  e.target.value = '';
+});
+document.getElementById('ncGalleryUpload')?.addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files || []);
+  const room = 50 - (NEO?.sections?.privateGallery?.images || []).length;
+  for (const f of files.slice(0, room)) {
+    await ncUpload('privateGallery', { name: f.name, type: f.type, data: await fileToDataURL(f) });
+  }
+  if (files.length > room) toast(`Gallery full — added ${room} of ${files.length}`, 'warn');
+  e.target.value = '';
+});
+function bindNCClone(root, key) {
+  // Gallery upload — up to 50 images
+  const gal = root.querySelector('#ncGalleryUpload');
+  if (gal) gal.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    const room = 50 - (NEO?.sections?.privateGallery?.images || []).length;
+    for (const f of files.slice(0, room)) {
+      await ncUpload('privateGallery', { name: f.name, type: f.type, data: await fileToDataURL(f) });
+    }
+    if (files.length > room) toast(`Gallery full — added ${room} of ${files.length}`, 'warn');
+    e.target.value = '';
+    const d = await api('/api/neocortex'); NEO = d.neocortex;
+    renderNCCanvas('ncFullCanvas');
+    const list = root.querySelector('#ncGallery');
+    if (list) list.innerHTML = (NEO.sections.privateGallery.images || []).map((im) => `<img src="${im.data}" alt="${esc(im.name)}"/>`).join('');
+  });
+  // Voice upload
+  const voice = root.querySelector('#ncVoiceUpload');
+  if (voice) voice.addEventListener('change', async (e) => {
+    for (const f of Array.from(e.target.files || [])) {
+      await ncUpload('howISound', { name: f.name, data: (await fileToDataURL(f)).slice(0, 400000), type: f.type });
+    }
+    e.target.value = '';
+    const d = await api('/api/neocortex'); NEO = d.neocortex;
+  });
+  // Love video
+  const vid = root.querySelector('#ncLoveVideo');
+  if (vid) vid.addEventListener('change', async (e) => {
+    for (const f of Array.from(e.target.files || [])) {
+      await ncUpload('howILove', { name: f.name, type: 'video', data: (await fileToDataURL(f)).slice(0, 200000) });
+    }
+    e.target.value = '';
+    const d = await api('/api/neocortex'); NEO = d.neocortex;
+  });
+  // E7 upload
+  const e7u = root.querySelector('#ncE7Upload');
+  if (e7u) e7u.addEventListener('change', async (e) => {
+    const cat = root.querySelector('#ncE7Cat')?.value || 'etiquette';
+    const cats = { ...(NEO?.sections?.e7?.categories || {}) };
+    for (const f of Array.from(e.target.files || [])) {
+      cats[cat] = [...(cats[cat] || []), { name: f.name, type: f.type, text: f.name, data: (await fileToDataURL(f)).slice(0, 200000) }];
+    }
+    await ncSaveSection('e7', { categories: cats });
+    e.target.value = '';
+  });
+  // Journal add
+  const jadd = root.querySelector('#ncJournalAdd');
+  if (jadd) jadd.addEventListener('click', async () => {
+    const t = root.querySelector('#ncJournalText'); const m = root.querySelector('#ncJournalMood');
+    if (!t || !t.value.trim()) return;
+    await ncUpload('itHappenedToMe', { text: t.value.trim(), mood: m?.value || 'good' });
+    t.value = '';
+    const d = await api('/api/neocortex'); NEO = d.neocortex;
+  });
+  // Love add
+  const ladd = root.querySelector('#ncLoveAdd');
+  if (ladd) ladd.addEventListener('click', async () => {
+    const t = root.querySelector('#ncLoveText');
+    if (!t || !t.value.trim()) return;
+    await ncUpload('howILove', { text: t.value.trim() });
+    t.value = '';
+    const d = await api('/api/neocortex'); NEO = d.neocortex;
+  });
+  // E7 add
+  const eadd = root.querySelector('#ncE7Add');
+  if (eadd) eadd.addEventListener('click', async () => {
+    const t = root.querySelector('#ncE7Text'); const c = root.querySelector('#ncE7Cat');
+    if (!t || !t.value.trim()) return;
+    const cats = { ...(NEO?.sections?.e7?.categories || {}) };
+    cats[c.value] = [...(cats[c.value] || []), { text: t.value.trim() }];
+    await ncSaveSection('e7', { categories: cats });
+    t.value = '';
+    const d = await api('/api/neocortex'); NEO = d.neocortex;
+  });
+}
+
+function renderNCSectionContent(key) {
+  const s = NEO?.sections?.[key] || {};
+  if (key === 'whoAmI') return ['professional','social','academic','romantic'].map((k) => `<div><b>${k}:</b> ${esc(String(s[k] || ''))}</div>`).join('');
+  if (key === 'itHappenedToMe') return (s.entries || []).map((e) => `<div class="${e.mood === 'bad' ? 'bad' : ''}">${e.mood === 'bad' ? '🔴' : '🟢'} ${esc(String(e.text || ''))}</div>`).join('') || '<div>No ledger entries yet</div>';
+  if (key === 'howISound') return (s.voiceSamples || []).map((e) => `<div>🎙 ${esc(e.name || 'sample')}</div>`).join('') || '<div>No voice deposits yet</div>';
+  if (key === 'howILove') {
+    const love = (s.deposits || []).map((e) => `<div>💋 ${esc(String(e.text || ''))}</div>`).join('');
+    const vids = (s.videoClips || []).map((e) => `<div>🎬 ${esc(e.name || 'clip')}</div>`).join('');
+    return love + vids || '<div>No love deposits yet</div>';
+  }
+  if (key === 'e7') return Object.entries(s.categories || {}).flatMap(([cat, arr]) => (arr || []).map((e) => `<div>🔷 [${cat}] ${esc(String(e.text || e.name || ''))}</div>`)).join('') || '<div>No E7 deposits yet</div>';
+  if (key === 'privateGallery') return (s.images || []).map((e) => `<div>🖼 ${esc(e.name || 'image')}</div>`).join('') || '<div>No images yet (max 50)</div>';
+  return '<div>Empty</div>';
+}
+
+/* Full-page Neocortex view */
+function openNCFull() {
+  const v = document.getElementById('ncFullView');
+  if (v) v.classList.add('show');
+  const up = document.getElementById('ncUpgradesFull');
+  if (up) up.innerHTML = (NEO?.upgrades || []).map((u) => `<div><b>${esc(u.id.toUpperCase())} · ${esc(u.name)}</b>${esc(u.desc)}</div>`).join('');
+  renderNCCanvas('ncFullCanvas');
+}
+function closeNCFull() {
+  const v = document.getElementById('ncFullView');
+  if (v) v.classList.remove('show');
+  const f = document.getElementById('ncFullForm'); if (f) f.style.display = 'none';
+}
+document.getElementById('ncOpenFull')?.addEventListener('click', (e) => { e.stopPropagation(); openNCFull(); });
+document.getElementById('ncCanvasWrap')?.addEventListener('click', () => openNCFull());
+document.getElementById('ncCloseFull')?.addEventListener('click', closeNCFull);
+document.getElementById('ncFullBack')?.addEventListener('click', () => {
+  const f = document.getElementById('ncFullForm'); if (f) f.style.display = 'none';
+});
+
+// Load neocortex when admin opens
+const _origOpenAdmin = openAdmin;
+openAdmin = async function () { await _origOpenAdmin(); await loadNeocortex(); };
 
 boot();

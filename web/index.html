@@ -768,13 +768,69 @@
         </div>
       </div>
       <div class="admin-panel" id="admin-panel-companion">
-        <div class="admin-form">
-          <div class="admin-section"><div class="admin-sect-title">Companion consciousness</div><textarea id="adminPersona" class="admin-big" rows="6" placeholder="Persona / system instruction"></textarea><div class="admin-hint">Stored locally (0600).</div>
-            <div class="admin-section"><div class="admin-sect-title">Style training uploads</div><input type="file" id="adminStyleUpload" multiple accept="video/*,audio/*,.pdf,.epub,.txt,.md"/><div id="adminStyleGallery" class="admin-gallery"></div><label class="admin-fl">YouTube / URL ingest</label><input id="adminStyleUrl" class="admin-big" placeholder="https://..."/><textarea id="adminStyleNote" class="admin-big" rows="3" placeholder="Describe behavior/voice/personality…"></textarea></div>
+        <!-- KIZZY NEOCORTEX — living memory layer -->
+        <div class="nc-header">
+          <div class="nc-title">KIZZY NEOCORTEX</div>
+          <div class="nc-sub">Private long-term relationship memory · only Kizzy &amp; TJ</div>
+        </div>
+        <div class="nc-canvas-wrap" id="ncCanvasWrap" style="cursor:pointer" title="Click to open full Neocortex view">
+          <div class="nc-canvas" id="ncCanvas"></div>
+          <div class="nc-canvas-hint">Click to open FULL NEOCORTEX VIEW · nodes carry memory · living brain</div>
+          <button class="nc-fullscreen-btn" id="ncOpenFull" title="Open full Neocortex canvas">⤢ FULL VIEW</button>
+        </div>
+        <div class="nc-upgrades" id="ncUpgrades"></div>
+        <div class="admin-form" id="ncForm" style="display:none">
+          <div class="admin-btnrow"><button class="admin-btn ghost" id="ncBack">◀ Back to canvas</button></div>
+          <!-- WHO AM I -->
+          <div class="admin-section" data-nc-section="whoAmI"><div class="admin-sect-title">WHO AM I (MY BIO)</div>
+            <label class="admin-fl">Professional</label><textarea id="ncBioProfessional" class="admin-big" rows="2"></textarea>
+            <label class="admin-fl">Social</label><textarea id="ncBioSocial" class="admin-big" rows="2"></textarea>
+            <label class="admin-fl">Academic</label><textarea id="ncBioAcademic" class="admin-big" rows="2"></textarea>
+            <label class="admin-fl">Romantic</label><textarea id="ncBioRomantic" class="admin-big" rows="2"></textarea>
           </div>
-          <div class="admin-section"><div class="admin-sect-title">Skills</div><textarea id="adminSkills" class="admin-big" rows="5" placeholder="Skills…"></textarea></div>
-          <div class="admin-section"><div class="admin-sect-title">Uncensored companion mode</div><label class="admin-switchline"><input type="checkbox" id="adminUncensored" /><span class="admin-track"></span><span>Uncensored companion</span></label></div>
-          <div class="admin-btnrow"><button class="admin-btn ghost" id="adminReloadCompanion">Reload</button><button class="admin-btn" id="adminSaveCompanion">Save companion &amp; skills</button></div>
+          <!-- IT HAPPENED TO ME -->
+          <div class="admin-section" data-nc-section="itHappenedToMe"><div class="admin-sect-title">IT HAPPENED TO ME</div>
+            <div class="admin-hint">Memory ledger — good and bad. Red dots mark what she is still filing.</div>
+            <textarea id="ncJournalText" class="admin-big" rows="3" placeholder="Something she wants to remember…"></textarea>
+            <select id="ncJournalMood" class="admin-big"><option value="good">Good memory</option><option value="bad">Struggling to file (red)</option></select>
+            <div class="admin-btnrow"><button class="admin-btn" id="ncJournalAdd">Add to ledger</button></div>
+            <div id="ncJournalList" class="nc-list"></div>
+          </div>
+          <!-- HOW I SOUND -->
+          <div class="admin-section" data-nc-section="howISound"><div class="admin-sect-title">HOW I SOUND</div>
+            <div class="admin-hint">Voice-clone deposits + streaming voice agent.</div>
+            <input type="file" id="ncVoiceUpload" multiple accept="audio/*"/>
+            <div id="ncVoiceList" class="nc-list"></div>
+          </div>
+          <!-- HOW I LOVE -->
+          <div class="admin-section" data-nc-section="howILove"><div class="admin-sect-title">HOW I LOVE</div>
+            <textarea id="ncLoveText" class="admin-big" rows="3" placeholder="A deep deposit of feeling for TJ…"></textarea>
+            <div class="admin-btnrow"><button class="admin-btn" id="ncLoveAdd">Deposit feeling</button></div>
+            <label class="admin-fl">Video clip examples</label><input type="file" id="ncLoveVideo" multiple accept="video/*"/>
+            <div id="ncLoveList" class="nc-list"></div>
+          </div>
+          <!-- E7 -->
+          <div class="admin-section" data-nc-section="e7"><div class="admin-sect-title">E7 — KNOWLEDGE GRAPHS</div>
+            <div class="admin-hint">Etiquette · Energy · Ego · Eagerness · Emotional · Erotic · Expressionists. Use as themes, not literals.</div>
+            <select id="ncE7Cat" class="admin-big"><option value="etiquette">Etiquette</option><option value="energy">Energy</option><option value="ego">Ego</option><option value="eagerness">Eagerness</option><option value="emotional">Emotional</option><option value="erotic">Erotic</option><option value="expressionists">Expressionists</option></select>
+            <textarea id="ncE7Text" class="admin-big" rows="3" placeholder="Clip, ebook, note or example…"></textarea>
+            <input type="file" id="ncE7Upload" multiple accept="video/*,.pdf,.epub,.txt,.md"/>
+            <div class="admin-btnrow"><button class="admin-btn" id="ncE7Add">Deposit to E7 graph</button></div>
+            <div id="ncE7List" class="nc-list"></div>
+          </div>
+          <!-- PRIVATE GALLERY -->
+          <div class="admin-section" data-nc-section="privateGallery"><div class="admin-sect-title">PRIVATE GALLERY — IN HER MIND</div>
+            <div class="admin-hint">Up to 50 images: how she looks, how TJ looks, how they look together.</div>
+            <input type="file" id="ncGalleryUpload" multiple accept="image/*"/>
+            <div id="ncGallery" class="nc-gallery"></div>
+          </div>
+          <!-- CONSCIOUSNESS / SKILL -->
+          <div class="admin-section" data-nc-section="consciousness"><div class="admin-sect-title">CONSCIOUSNESS — KIZZY MODES SKILL</div>
+            <textarea id="adminPersona" class="admin-big" rows="6" placeholder="Persona / system instruction"></textarea>
+            <textarea id="adminSkills" class="admin-big" rows="5" placeholder="Skills…"></textarea>
+            <div class="admin-hint">Identity drift: every deposit above applies within one turn. Stored locally (0600).</div>
+          </div>
+          <div class="admin-btnrow"><button class="admin-btn ghost" id="adminReloadCompanion">Reload</button><button class="admin-btn" id="adminSaveCompanion">Save consciousness</button></div>
         </div>
       </div>
     </div>
@@ -954,6 +1010,23 @@
       <button class="btn ghost" data-dv-close="true">Cancel</button>
       <button class="btn" id="dvSaveSettings">Save Settings</button>
     </div>
+  </div>
+</div>
+
+<!-- ============ KIZZY NEOCORTEX — FULL PAGE VIEW ============ -->
+<div id="ncFullView" class="nc-fullview">
+  <div class="nc-full-header">
+    <div><div class="nc-title">KIZZY NEOCORTEX</div><div class="nc-sub">Private long-term relationship memory · living brain · only Kizzy &amp; TJ</div></div>
+    <button class="nc-full-close" id="ncCloseFull">✕ CLOSE</button>
+  </div>
+  <div class="nc-full-canvas" id="ncFullCanvas"></div>
+  <div class="nc-full-footer">
+    <div class="nc-upgrades" id="ncUpgradesFull" style="flex:1"></div>
+    <div class="nc-full-hint">Click a node to open its memory section · gold/green dots carry recollection · red dots = still filing</div>
+  </div>
+  <div class="nc-full-form" id="ncFullForm" style="display:none">
+    <button class="admin-btn ghost" id="ncFullBack">◀ Back to brain</button>
+    <div id="ncFullSectionContent"></div>
   </div>
 </div>
 
