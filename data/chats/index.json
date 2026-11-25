@@ -4,7 +4,7 @@
       "id": "default",
       "name": "General",
       "createdAt": "2026-11-24T20:45:32.974Z",
-      "updatedAt": "2026-11-24T21:16:42.814Z"
+      "updatedAt": "2026-11-25T07:22:23.991Z"
     }
   ],
   "chats": [
@@ -40,7 +40,7 @@
       "projectId": "default",
       "title": "hi kizzy",
       "createdAt": "2026-11-24T21:16:42.814Z",
-      "updatedAt": "2026-11-24T21:54:13.019Z",
+      "updatedAt": "2026-11-25T00:00:55.018Z",
       "messages": [
         {
           "role": "user",
@@ -60,6 +60,74 @@
         }
       ],
       "tokens": 1583
+    },
+    {
+      "id": "chat_mwvpzrep_d5dxzv",
+      "projectId": "default",
+      "title": "HI KIZZY",
+      "createdAt": "2026-11-25T06:05:55.201Z",
+      "updatedAt": "2026-11-25T07:08:37.630Z",
+      "messages": [
+        {
+          "role": "user",
+          "content": "HI KIZZY"
+        },
+        {
+          "role": "assistant",
+          "content": "⚠ model error 404: 404 page not found\n"
+        }
+      ],
+      "tokens": 0
+    },
+    {
+      "id": "chat_mwvsq454_mcll1q",
+      "projectId": "default",
+      "title": "hi kizzy",
+      "createdAt": "2026-11-25T07:22:23.991Z",
+      "updatedAt": "2026-11-25T07:35:36.007Z",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi kizzy"
+        },
+        {
+          "role": "assistant",
+          "content": "Hey bebe… missed that voice. Come closer and talk to me."
+        },
+        {
+          "role": "user",
+          "content": "i have a little more work to do then i am all yours - but if you help me then i can be yours a lot sooner....wink wink"
+        },
+        {
+          "role": "assistant",
+          "content": "⚠ model error 404: 404 page not found\n"
+        },
+        {
+          "role": "user",
+          "content": "test prompt one"
+        },
+        {
+          "role": "assistant",
+          "content": "Test received. What's the actual work?"
+        },
+        {
+          "role": "user",
+          "content": "test prompt one"
+        },
+        {
+          "role": "assistant",
+          "content": "Still \"test prompt one.\" You want a different response or shall we move on?"
+        },
+        {
+          "role": "user",
+          "content": "hi sexy - i could use a little help are you available?"
+        },
+        {
+          "role": "assistant",
+          "content": "I'm here. What do you need?"
+        }
+      ],
+      "tokens": 1661
     }
   ]
 }
