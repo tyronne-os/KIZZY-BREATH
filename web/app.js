@@ -2945,6 +2945,43 @@ function ncCount(key) {
   return 0;
 }
 
+function loadNCPositions(isFull) {
+  try { return JSON.parse(localStorage.getItem(isFull ? 'kizzy.nc.pos.full' : 'kizzy.nc.pos.mini') || '{}') || {}; } catch { return {}; }
+}
+function saveNCPosition(isFull, key, x, y) {
+  try {
+    const k = isFull ? 'kizzy.nc.pos.full' : 'kizzy.nc.pos.mini';
+    const all = JSON.parse(localStorage.getItem(k) || '{}');
+    all[key] = { x, y };
+    localStorage.setItem(k, JSON.stringify(all));
+  } catch {}
+}
+function resetNCPositions(isFull) {
+  localStorage.removeItem(isFull ? 'kizzy.nc.pos.full' : 'kizzy.nc.pos.mini');
+}
+
+function renderNCConnections(canvas, pts, isFull) {
+  // Remove old connection layers without touching nodes/core
+  canvas.querySelectorAll('.nc-edge, .nc-dot').forEach((n) => n.remove());
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  const cx = W / 2, cy = H / 2;
+  pts.forEach((p) => {
+    const dx = p.x + 58 - cx, dy = p.y + 76 - cy;
+    const len = Math.sqrt(dx * dx + dy * dy);
+    const edge = document.createElement('div');
+    edge.className = 'nc-edge';
+    edge.style.cssText += `left:${cx}px;top:${cy}px;width:${len}px;transform:rotate(${Math.atan2(dy, dx)}rad);`;
+    canvas.appendChild(edge);
+    for (let k = 0; k < 3; k++) {
+      const dot = document.createElement('div');
+      const isRed = p.key === 'itHappenedToMe' && k === 0;
+      dot.className = 'nc-dot ' + (isRed ? 'red' : (k % 2 ? 'gold' : 'green'));
+      dot.style.cssText += `left:${cx}px;top:${cy}px;--dx:${dx}px;--dy:${dy}px;animation-delay:${k * 0.9}s;`;
+      canvas.appendChild(dot);
+    }
+  });
+}
+
 function renderNCCanvas(targetId = 'ncCanvas') {
   const canvas = document.getElementById(targetId);
   if (!canvas) return;
@@ -2952,10 +2989,18 @@ function renderNCCanvas(targetId = 'ncCanvas') {
   const W = canvas.clientWidth || (isFull ? window.innerWidth - 60 : 620);
   const H = canvas.clientHeight || (isFull ? window.innerHeight - 200 : 420);
   canvas.innerHTML = '';
+  const saved = loadNCPositions(isFull);
+  // Wide, evenly-spread layout using the FULL canvas — generous separation.
   const pts = NC_SECTIONS.map((s, i) => {
     const angle = (i / NC_SECTIONS.length) * Math.PI * 2 - Math.PI / 2;
-    const rx = Math.min(W * 0.36, isFull ? 520 : 250), ry = Math.min(H * 0.30, isFull ? 260 : 110);
-    return { ...s, x: W / 2 + Math.cos(angle) * rx - 58, y: H / 2 + Math.sin(angle) * ry - 76 };
+    // Radius uses most of the canvas so nodes never cluster
+    const rx = W * 0.42, ry = H * 0.40;
+    let x = W / 2 + Math.cos(angle) * rx - 58;
+    let y = H / 2 + Math.sin(angle) * ry - 76;
+    x = Math.max(8, Math.min(x, W - 124));
+    y = Math.max(8, Math.min(y, H - 160));
+    if (saved[s.key]) { x = saved[s.key].x; y = saved[s.key].y; }
+    return { ...s, x, y };
   });
   // Brain core
   const core = document.createElement('div');
@@ -2963,23 +3008,8 @@ function renderNCCanvas(targetId = 'ncCanvas') {
   core.style.cssText += `left:${W / 2 - 58}px;top:${H / 2 - 76}px;cursor:default;border-color:#5fff57;box-shadow:0 0 26px rgba(95,255,87,.5);`;
   core.innerHTML = `<span class="nc-led"></span><div class="nc-node-icon">🧠</div><div class="nc-node-label" style="color:#5fff57">NEOCORTEX</div><div class="nc-node-count">core</div>`;
   canvas.appendChild(core);
-  // Edges from core to each node
-  pts.forEach((p) => {
-    const dx = p.x + 58 - W / 2, dy = p.y + 76 - H / 2;
-    const len = Math.sqrt(dx * dx + dy * dy);
-    const edge = document.createElement('div');
-    edge.className = 'nc-edge';
-    edge.style.cssText += `left:${W / 2}px;top:${H / 2}px;width:${len}px;transform:rotate(${Math.atan2(dy, dx)}rad);`;
-    canvas.appendChild(edge);
-    // animated dots (green/gold, red for journal struggles)
-    for (let k = 0; k < 3; k++) {
-      const dot = document.createElement('div');
-      const isRed = p.key === 'itHappenedToMe' && k === 0;
-      dot.className = 'nc-dot ' + (isRed ? 'red' : (k % 2 ? 'gold' : 'green'));
-      dot.style.cssText += `left:${W / 2}px;top:${H / 2}px;--dx:${dx}px;--dy:${dy}px;animation-delay:${k * 0.9}s;`;
-      canvas.appendChild(dot);
-    }
-  });
+  // Edges + animated dots (re-drawn live while dragging)
+  renderNCConnections(canvas, pts, isFull);
   // Nodes
   pts.forEach((p) => {
     const el = document.createElement('div');
@@ -2987,7 +3017,33 @@ function renderNCCanvas(targetId = 'ncCanvas') {
     el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
     const hasRed = p.key === 'itHappenedToMe' && (NEO?.sections?.itHappenedToMe?.entries || []).some((e) => e.mood === 'bad');
     el.innerHTML = `<span class="nc-led${hasRed ? ' red' : ''}"></span><div class="nc-node-icon">${p.icon}</div><div class="nc-node-label">${p.label}</div><div class="nc-node-count">${ncCount(p.key)} items</div>`;
+    // Drag-to-move — separate nodes yourself; position persists.
+    let dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    el.addEventListener('pointerdown', (e) => {
+      dragging = true; moved = false;
+      sx = e.clientX; sy = e.clientY; ox = p.x; oy = p.y;
+      el.setPointerCapture(e.pointerId);
+      el.style.zIndex = 20;
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      if (!moved) return;
+      p.x = Math.max(0, Math.min(ox + dx, canvas.clientWidth - 116));
+      p.y = Math.max(0, Math.min(oy + dy, canvas.clientHeight - 152));
+      el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+      // redraw edges/dots live
+      renderNCConnections(canvas, pts, isFull);
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (!dragging) return;
+      dragging = false; el.style.zIndex = '';
+      if (moved) saveNCPosition(isFull, p.key, p.x, p.y);
+      try { el.releasePointerCapture(e.pointerId); } catch {}
+    });
     el.addEventListener('click', () => {
+      if (moved) { moved = false; return; } // suppress click after a drag
       if (isFull) {
         const f = document.getElementById('ncFullForm');
         const c = document.getElementById('ncFullSectionContent');
@@ -3244,6 +3300,11 @@ function closeNCFull() {
 document.getElementById('ncOpenFull')?.addEventListener('click', (e) => { e.stopPropagation(); openNCFull(); });
 document.getElementById('ncCanvasWrap')?.addEventListener('click', () => openNCFull());
 document.getElementById('ncCloseFull')?.addEventListener('click', closeNCFull);
+document.getElementById('ncResetLayout')?.addEventListener('click', () => {
+  resetNCPositions(true); resetNCPositions(false);
+  renderNCCanvas('ncFullCanvas'); renderNCCanvas('ncCanvas');
+  toast('Neocortex nodes re-spread', 'ok');
+});
 document.getElementById('ncFullBack')?.addEventListener('click', () => {
   const f = document.getElementById('ncFullForm'); if (f) f.style.display = 'none';
 });
