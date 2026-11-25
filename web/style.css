@@ -846,3 +846,4 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .ckSelect:focus{border-color:var(--gold-line);outline:none}
 .ckSelect option{background:var(--panel2);color:var(--text)}
 .createHint{font-size:11px;color:var(--dim);margin-left:2px}
+.vidOnly{display:inline-flex;align-items:center;gap:6px}

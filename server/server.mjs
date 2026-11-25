@@ -1576,6 +1576,9 @@ async function streamChat(messages, { model, temperature, maxTokens, tools = fal
   return full;
 }
 
+/* ── realism defaults (negative prompt for photoreal output) ── */
+const REALISM_NEGATIVE = 'cartoon, anime, illustration, painting, 3d render, plastic skin, waxy skin, airbrushed, over-smoothed, blurry, low resolution, jpeg artifacts, noise, deformed hands, extra fingers, bad anatomy, distorted face, asymmetrical eyes, text, watermark, logo, signature';
+
 /* ── media intent (chat → diffusion) ── */
 const MEDIA_INTENT_RE = /\b(show me|make|generate|create|draw|render|give me|send me|i want|i need)\b[^.?!\n]{0,80}\b(photo|picture|pic|image|img|portrait|video|clip|animation|animate|scene)\b|\b(photo|picture|image|video|clip|animation)s?\s+of\b/i;
 const EXPLICIT_SEXUAL_RE = /\b(nude|nudes|naked|nipples?|breasts?|boobs?|tits?|pussy|cock|dick|penis|vagina|genitals?|explicit|porn\w*|nsfw|lingerie|panties|bra|topless|sex|sexual\w*|erotic\w*|intercourse|blowjob|cum|orgasm|undress\w*)\b/i;
@@ -1990,8 +1993,13 @@ const server = http.createServer(async (req, res) => {
 
       const width = Math.min(Math.max(Number(b.width) || 768, 256), 1024);
       const height = Math.min(Math.max(Number(b.height) || 512, 256), 768);
-      const frames = Math.min(Math.max(Number(b.frames) || 12, 4), 32);
+      // Engine-aware frame cap: true SVD caps at 25 frames; SDXL sequence at 32.
+      const maxFrames = hasVideoWeights ? 25 : 32;
+      const frames = Math.min(Math.max(Number(b.frames) || 12, 4), maxFrames);
       const fps = Math.min(Math.max(Number(b.fps) || 6, 1), 24);
+      const vSteps = Math.min(Math.max(Number(b.steps) || 20, 10), 50);
+      const vCfg = Math.min(Math.max(Number(b.cfg) || 7, 1), 12);
+      const negText = String(b.negative || REALISM_NEGATIVE);
 
       try {
         const outDir = path.join(ROOT, 'diffusion', 'outputs');
@@ -2005,7 +2013,8 @@ const server = http.createServer(async (req, res) => {
             '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpts[0] } },
             '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
             '3': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: frames } },
-            '4': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random()*1e9), steps: 12, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['2', 0], latent_image: ['3', 0] } },
+            '7': { class_type: 'CLIPTextEncode', inputs: { text: negText, clip: ['1', 1] } },
+            '4': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random()*1e9), steps: vSteps, cfg: vCfg, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['7', 0], latent_image: ['3', 0] } },
             '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
             '6': { class_type: 'SaveAnimatedWEBP', inputs: { images: ['5', 0], filename_prefix: 'kizzy_video', fps, lossless: false, quality: 80, method: 'fastest' } },
           };
@@ -2028,7 +2037,8 @@ const server = http.createServer(async (req, res) => {
             '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpts[0] || 'sd_xl_base_1.0.safetensors' } },
             '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
             '3': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: 1 } },
-            '4': { class_type: 'KSampler', inputs: { seed: baseSeed + i, steps: 10, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['2', 0], latent_image: ['3', 0] } },
+            '7': { class_type: 'CLIPTextEncode', inputs: { text: negText, clip: ['1', 1] } },
+            '4': { class_type: 'KSampler', inputs: { seed: baseSeed + i, steps: vSteps, cfg: vCfg, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['7', 0], latent_image: ['3', 0] } },
             '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
             '6': { class_type: 'SaveImage', inputs: { images: ['5', 0], filename_prefix: `kf_${stamp}` } },
           };
@@ -2171,7 +2181,7 @@ const server = http.createServer(async (req, res) => {
           class_type: "CLIPTextEncode",
         },
         "6": {
-          inputs: { text: "", clip: ["4", 1] },
+          inputs: { text: opts.negative || REALISM_NEGATIVE, clip: ["4", 1] },
           class_type: "CLIPTextEncode",
         },
         "7": {

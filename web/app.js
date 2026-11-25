@@ -725,11 +725,14 @@ function autosize() {
 /* Creation bar: Chat / Image / Video. Image+Video render in place on Storyville
    and load into the center previewer; Chat keeps the normal LLM path. */
 window.CREATE_KIND = 'chat';
+const REALISM = { standard: { steps: 20, cfg: 6.5 }, high: { steps: 30, cfg: 7 }, max: { steps: 40, cfg: 7.5 } };
+const VIDEO_MAX_FRAMES = 32; // SDXL-sequence engine cap (server enforces 25 once SVD weights are present)
 function setCreateKind(kind) {
   window.CREATE_KIND = kind;
   document.querySelectorAll('.ckind').forEach((b) => b.classList.toggle('on', b.dataset.create === kind));
   const hint = document.getElementById('createHint');
-  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Video renders as an animated clip (~1 min)' : 'Image renders on Storyville (~30 s)');
+  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Clip renders on Storyville (~1–3 min)' : 'Image renders on Storyville (~30 s)');
+  const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
   const input = document.getElementById('input');
   if (input) input.placeholder = kind === 'chat'
     ? 'Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)'
@@ -748,14 +751,18 @@ async function createFromComposer(text, kind) {
   S.streaming = true;
   $('#sendBtn').disabled = true;
   const [rw, rh] = ($('#cRatio')?.value || '1024x1024').split('x').map(Number);
-  const steps = ({ draft: 12, high: 30, max: 40 })[$('#cQuality')?.value || 'high'] || 30;
+  const real = REALISM[$('#cQuality')?.value || 'high'] || REALISM.high;
   const msg = S.messages[S.messages.length - 1];
   try {
     let r;
     if (kind === 'video') {
-      r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames: 8, fps: 6 } });
+      // Clip length = fps × seconds, capped at the engine's frame limit (32 for SDXL sequence).
+      const fps = Number($('#cFps')?.value || 6);
+      const durSel = $('#cDur')?.value || 'max';
+      const frames = durSel === 'max' ? VIDEO_MAX_FRAMES : Math.min(Math.round(Number(durSel) * fps), VIDEO_MAX_FRAMES);
+      r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
     } else {
-      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt: text, width: rw, height: rh, steps, cfg: 7 } });
+      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt: text, width: rw, height: rh, steps: real.steps, cfg: real.cfg } });
     }
     if (r?.ok && (r.url)) {
       msg.content = `✅ ${kind === 'video' ? 'Clip' : 'Image'} ready — loaded in the previewer.`;

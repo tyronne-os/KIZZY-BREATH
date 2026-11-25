@@ -157,11 +157,24 @@
               <option value="1024x576">16:9 · 1024×576</option>
               <option value="576x1024">9:16 · 576×1024</option>
             </select>
-            <select id="cQuality" class="ckSelect" title="Quality — more steps = sharper, slower">
-              <option value="draft">Draft · 12</option>
-              <option value="high" selected>High · 30</option>
-              <option value="max">Max · 40</option>
+            <select id="cQuality" class="ckSelect" title="Realism — more steps = more photoreal detail, slower">
+              <option value="standard">Standard realism · 20</option>
+              <option value="high" selected>High realism · 30</option>
+              <option value="max">Max realism · 40</option>
             </select>
+            <span class="vidOnly" id="cVidWrap" style="display:none">
+              <select id="cDur" class="ckSelect" title="Clip length — capped by the model's frame limit">
+                <option value="2">2 s</option>
+                <option value="3">3 s</option>
+                <option value="4">4 s</option>
+                <option value="max" selected>Max ⟶</option>
+              </select>
+              <select id="cFps" class="ckSelect" title="Frames per second — higher = smoother, shorter max length">
+                <option value="6" selected>6 fps</option>
+                <option value="8">8 fps</option>
+                <option value="12">12 fps</option>
+              </select>
+            </span>
             <span class="createHint" id="createHint"></span>
           </div>
           <textarea id="input" rows="1" placeholder="Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)"></textarea>
