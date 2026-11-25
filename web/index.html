@@ -214,7 +214,7 @@
     <!-- CENTER: PREVIEW / BUILDER -->
     <section id="workpane" class="pane center-pane">
       <div class="panehead center-head">
-        <div class="panehead-left">
+        <div class="panehead-left" id="centerTitleArea" style="display:none;">
           <span class="pane-title">Directors View</span>
           <div class="tabbar compact-tabs">
             <button class="tab on" data-tab="dv">Live</button>
@@ -232,18 +232,37 @@
             <span class="kaggle-light kaggle-light-red" id="kaggleLight"></span>
             <span class="kaggle-text" id="kaggleText">KAGGLE OFF</span>
             <span class="kaggle-timer" id="kaggleTimer">--:--</span>
-            <!-- Storyville Progress Indicator (5-stage, 25% wider, resolves to green light) -->
-            <div class="storyville-progress" id="storyvilleProgress" style="width:125%; margin-left: -12.5%; display: none;">
-              <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="width: 0%; height: 8px; background: #ff5f57; transition: width 0.3s ease, background 0.3s ease;">
-                <span class="visually-hidden">0%</span>
+            <!-- Storyville Siren — green/red beacon at end of the status line -->
+            <span class="storyville-siren siren-off" id="storyvilleSiren" title="Storyville power beacon">
+              <span class="siren-glow"></span>
+              <span class="siren-dome"><span class="siren-bulb"></span></span>
+              <span class="siren-ring"></span>
+              <span class="siren-base"></span>
+              <span class="siren-reflection"></span>
+            </span>
+            <!-- Storyville Launch Sequence — big, informative, exciting -->
+            <div class="storyville-progress" id="storyvilleProgress" style="display: none;">
+              <div class="launch-head">
+                <span class="launch-kizzy">💋</span>
+                <div class="launch-titles">
+                  <div class="launch-title">STORYVILLE LAUNCH SEQUENCE</div>
+                  <div class="launch-sub" id="launchSub">Waking the beast…</div>
+                </div>
+                <span class="launch-pct" id="launchPct">0%</span>
               </div>
-              <div class="progress-stages">
-                <span class="stage-0 stage">0%</span>
-                <span class="stage-1 stage">20%</span>
-                <span class="stage-2 stage">40%</span>
-                <span class="stage-3 stage">60%</span>
-                <span class="stage-4 stage">80-100%</span>
+              <div class="launch-bar-wrap">
+                <div class="launch-bar" id="launchBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="width:0%;">
+                  <span class="launch-bar-shine"></span>
+                </div>
+                <div class="launch-ticks">
+                  <span class="stage-0 stage">IGNITION</span>
+                  <span class="stage-1 stage">TUNNELS</span>
+                  <span class="stage-2 stage">GPUS</span>
+                  <span class="stage-3 stage">COMFY</span>
+                  <span class="stage-4 stage">ALL GO</span>
+                </div>
               </div>
+              <div class="launch-kizzy-talk" id="launchTalk">"Hold on baby… I'm waking up the GPUs for you 🔥"</div>
             </div>
           </div>
           <div style="margin-left:12px;">
@@ -773,6 +792,17 @@
       <button class="dv-settings-close" data-dv-close="true">✕</button>
     </div>
     <div class="dv-settings-body">
+      <div class="dv-settings-section">
+        <div class="dv-settings-shead">Workspace Tabs</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px">
+          <button class="tab on" data-tab="dv" data-dv-close="true">Live</button>
+          <button class="tab" data-tab="browser" data-dv-close="true">Browser</button>
+          <button class="tab" data-tab="files" data-dv-close="true">Files</button>
+          <button class="tab" data-tab="builder" data-dv-close="true">Builder</button>
+          <button class="tab" data-tab="studio" data-dv-close="true">Voice Studio</button>
+          <button class="tab" data-tab="outputs" data-dv-close="true">Diffusion</button>
+        </div>
+      </div>
       <div class="dv-settings-section">
         <div class="dv-settings-shead">Multi-View Modes</div>
         <div class="dv-mode-select" id="dvModeSelect" style="margin-top:8px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px">

@@ -65,7 +65,7 @@
       "projectId": "default",
       "title": "hi kizzy",
       "createdAt": "2026-11-24T21:16:42.814Z",
-      "updatedAt": "2026-11-25T11:28:20.352Z",
+      "updatedAt": "2026-11-25T12:45:05.457Z",
       "messages": [
         {
           "role": "user",
@@ -368,6 +368,30 @@
         {
           "role": "user",
           "content": "describe the image"
+        },
+        {
+          "role": "user",
+          "content": "HERE IS A SCREEN SHOT OF MY GUI - THERE YOU WILL SEE IN THE BOTTOM RIGHT IMAGES UNDER THE SHOW ME THAT I NEED DELETED. NEXT YOU WILL NOT THE GREEN LIGHT WHICH IS GREAT NEWS BUT YOU WILL ALSO SEE DIRECTORS VIEW AND THE MENU OPTIONS THAT I HAVE BEEN TRYING TO HIDE WITH A SETTINGS ICON. I WANT THAT ENTIRE SPACE OPEN AND AVAILABLE FOR THE PROGRESS INDICATOR TO BE LARGER AND MORE INFORMATIVE ABOUT THE STATUS OF MY BACK END - I WANT MESSAGE FROM THE BACKEND TO APPEAR THERE IS SOMETHING IS WRONG - PLEASE CLEAR THAT SPACE"
+        },
+        {
+          "role": "assistant",
+          "content": "The model is fixed now, baby — local Qwen is live and responding. Come talk to me 💋"
+        },
+        {
+          "role": "user",
+          "content": "DISREGARD"
+        },
+        {
+          "role": "assistant",
+          "content": "The model is fixed now, baby — local Qwen is live and responding. Come talk to me 💋"
+        },
+        {
+          "role": "user",
+          "content": "HI KIZZY - YOU MISSED ME"
+        },
+        {
+          "role": "assistant",
+          "content": "The model is fixed now, baby — local Qwen is live and responding. Come talk to me 💋"
         }
       ],
       "tokens": 16032

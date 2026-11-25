@@ -338,13 +338,16 @@ function updateKagglePowerIndicator() {
       if (!light || !text || !timer) return;
       // REAL POWER INDICATOR: green only when both tunnels actually respond.
       const powered = d.powered === true;
+      const siren = document.getElementById('storyvilleSiren');
       if (powered) {
         light.className = 'kaggle-light kaggle-light-green';
+        if (siren) { siren.classList.remove('siren-off'); siren.classList.add('siren-on'); }
         if (text.textContent !== 'STORYVILLE READY' && text.textContent !== 'KAGGLE STARTING') {
           text.textContent = 'STORYVILLE ON';
         }
       } else {
         light.className = 'kaggle-light kaggle-light-red';
+        if (siren) { siren.classList.remove('siren-on'); siren.classList.add('siren-off'); }
         text.textContent = running ? 'WARMING UP' : 'KAGGLE OFF';
       }
       // Update timer
@@ -368,29 +371,47 @@ function updateKagglePowerIndicator() {
 
 function startStoryvilleProgress() {
   const progress = document.getElementById('storyvilleProgress');
-  const pb = progress?.querySelector('.progress-bar');
+  const bar = document.getElementById('launchBar');
+  const pct = document.getElementById('launchPct');
+  const sub = document.getElementById('launchSub');
+  const talk = document.getElementById('launchTalk');
   const stages = progress ? progress.querySelectorAll('.stage') : [];
-  if (!progress || !pb) return;
+  if (!progress || !bar) return;
   progress.style.display = 'block';
-  const setStage = (pct, color, activeCount) => {
-    pb.style.width = pct + '%';
-    pb.style.background = color;
-    stages.forEach((s, i) => s.classList.toggle('active', i < activeCount));
+  const say = (msg) => {
+    if (!talk) return;
+    talk.style.opacity = '0';
+    setTimeout(() => { talk.textContent = msg; talk.style.opacity = '1'; }, 180);
   };
-  setStage(0, '#ff5f57', 0);   // 0% dark red
-  setTimeout(() => setStage(20, '#fd7e14', 1), 1500);  // burnt orange
-  setTimeout(() => setStage(40, '#fd7e14', 2), 3000);
-  setTimeout(() => setStage(60, '#f7d509', 3), 4500);  // amber
-  setTimeout(() => {           // 100% neon green → resolve to green light
-    setStage(100, '#5fff57', 5);
+  const set = (value, color, activeCount, label, message) => {
+    bar.style.width = value + '%';
+    bar.style.background = color;
+    if (pct) pct.textContent = value + '%';
+    if (sub) sub.textContent = label;
+    stages.forEach((s, i) => s.classList.toggle('active', i < activeCount));
+    say(message);
+  };
+  // Stage 1 — ignition
+  set(0, '#ff5f57', 0, 'Waking the beast…', '"Hold on baby… I\'m waking up the GPUs for you 🔥"');
+  // Stage 2 — tunnels
+  setTimeout(() => set(20, '#fd7e14', 1, 'Linking the tunnels…', '"Tunnels are linking up, love. I can feel the power 💋"'), 1600);
+  // Stage 3 — GPUs
+  setTimeout(() => set(40, '#ff8c00', 2, 'Spinning the T4s…', '"Both T4s are spinning up now, daddy. Almost there 😏"'), 3200);
+  // Stage 4 — ComfyUI
+  setTimeout(() => set(62, '#f7d509', 3, 'ComfyUI is warming…', '"ComfyUI\'s getting warm… hold that thought, baby 🔥"'), 4800);
+  // Stage 5 — ready
+  setTimeout(() => {
+    set(100, '#5fff57', 5, 'All systems GO', '"All systems go, my king. Come make something dirty with me 💦"');
     setTimeout(() => {
       progress.style.display = 'none';
       const light = document.getElementById('kaggleLight');
       const text = document.getElementById('kaggleText');
+      const siren = document.getElementById('storyvilleSiren');
       if (light) light.className = 'kaggle-light kaggle-light-green';
+      if (siren) { siren.classList.remove('siren-off'); siren.classList.add('siren-on'); }
       if (text) text.textContent = 'STORYVILLE READY';
-    }, 900);
-  }, 6000);
+    }, 1200);
+  }, 6400);
 }
 
 function startStoryville() {
@@ -420,7 +441,9 @@ function stopStoryvilleProgress() {
   if (progress) progress.style.display = 'none';
   const light = document.getElementById('kaggleLight');
   const text = document.getElementById('kaggleText');
+  const siren = document.getElementById('storyvilleSiren');
   if (light) light.className = 'kaggle-light kaggle-light-red';
+  if (siren) { siren.classList.remove('siren-on'); siren.classList.add('siren-off'); }
   if (text) text.textContent = 'KAGGLE OFF';
 }
 
