@@ -139,8 +139,8 @@ async function boot() {
   loadSession();
   await Promise.all([loadSettings(), loadVoices(), health(), loadExperts(), loadSkills(), loadChatStore(), loadModelCatalog()]);
   wireUI();
-  // restore chat tab from session state
-  if (S.tab) { setChatTab(S.tab); }
+  // restore chat tab from session state (setChatTab is scoped in wireUI; click the matching tab instead)
+  if (S.tab) { const t = document.querySelector('.chat-tab[data-chat-tab="' + S.tab + '"]'); if (t) t.click(); }
   // restore DV mode from session state
   if (window._restoreDVMode) { setDVMode(window._restoreDVMode); delete window._restoreDVMode; }
   // restore composer collapse
@@ -363,39 +363,74 @@ function updateKagglePowerIndicator() {
     });
 }
 
+function startStoryvilleProgress() {
+  const progress = document.getElementById('storyvilleProgress');
+  const pb = progress?.querySelector('.progress-bar');
+  const stages = progress ? progress.querySelectorAll('.stage') : [];
+  if (!progress || !pb) return;
+  progress.style.display = 'block';
+  const setStage = (pct, color, activeCount) => {
+    pb.style.width = pct + '%';
+    pb.style.background = color;
+    stages.forEach((s, i) => s.classList.toggle('active', i < activeCount));
+  };
+  setStage(0, '#ff5f57', 0);   // 0% dark red
+  setTimeout(() => setStage(20, '#fd7e14', 1), 1500);  // burnt orange
+  setTimeout(() => setStage(40, '#fd7e14', 2), 3000);
+  setTimeout(() => setStage(60, '#f7d509', 3), 4500);  // amber
+  setTimeout(() => {           // 100% neon green → resolve to green light
+    setStage(100, '#5fff57', 5);
+    setTimeout(() => {
+      progress.style.display = 'none';
+      const light = document.getElementById('kaggleLight');
+      const text = document.getElementById('kaggleText');
+      if (light) light.className = 'kaggle-light kaggle-light-green';
+      if (text) text.textContent = 'STORYVILLE READY';
+    }, 900);
+  }, 6000);
+}
+
 function startStoryville() {
+  const text = document.getElementById('kaggleText');
+  const timer = document.getElementById('kaggleTimer');
   fetch('/api/kaggle/power', { method: 'POST', credentials: 'include', body: JSON.stringify({ action: 'start' }) })
     .then(res => res.json())
     .then(d => {
       if (d.ok) {
         // Lights will update on next interval
-        text.textContent = 'KAGGLE STARTING';
-        timer.textContent = '--:--';
+        if (text) text.textContent = 'KAGGLE STARTING';
+        if (timer) timer.textContent = '--:--';
         // Toggle button visibility
         const startBtn = document.getElementById('storyvilleStart');
         const stopBtn = document.getElementById('storyvilleStop');
         if (startBtn) startBtn.style.display = 'none';
         if (stopBtn) stopBtn.style.display = 'inline';
-        // Show progress indicator
-        const progress = document.getElementById('storyvilleProgress');
-        if (progress) {
-          progress.style.display = 'block';
-          const pb = progress.querySelector('.progress-bar');
-          if (pb) { pb.style.width = '20%'; pb.style.background = '#fd7e14'; }
-        }
+        // Start the full 5-stage progress animation
+        startStoryvilleProgress();
       }
     })
     .catch(() => toast('Failed to start Storyville', 'err'));
 }
 
+function stopStoryvilleProgress() {
+  const progress = document.getElementById('storyvilleProgress');
+  if (progress) progress.style.display = 'none';
+  const light = document.getElementById('kaggleLight');
+  const text = document.getElementById('kaggleText');
+  if (light) light.className = 'kaggle-light kaggle-light-red';
+  if (text) text.textContent = 'KAGGLE OFF';
+}
+
 function stopStoryville() {
+  const text = document.getElementById('kaggleText');
+  const timer = document.getElementById('kaggleTimer');
   fetch('/api/kaggle/power', { method: 'POST', credentials: 'include', body: JSON.stringify({ action: 'stop' }) })
     .then(res => res.json())
     .then(d => {
       if (d.ok) {
         // Lights will update on next interval
-        text.textContent = 'KAGGLE STOPPED';
-        timer.textContent = '--:--';
+        if (text) text.textContent = 'KAGGLE STOPPED';
+        if (timer) timer.textContent = '--:--';
         // Toggle button visibility
         const startBtn = document.getElementById('storyvilleStart');
         const stopBtn = document.getElementById('storyvilleStop');
@@ -407,8 +442,8 @@ function stopStoryville() {
 }
 
 // Attach storyville button listeners
-document.getElementById('storyvilleStart')?.addEventListener('click', startStoryville);
-document.getElementById('storyvilleStop')?.addEventListener('click', stopStoryville);
+document.getElementById('storyvilleStart')?.addEventListener('click', () => { startStoryville(); });
+document.getElementById('storyvilleStop')?.addEventListener('click', () => { stopStoryville(); stopStoryvilleProgress(); });
 
 function localTitle(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
@@ -2740,7 +2775,7 @@ async function showMeGenerate(_retry = 0) {
   if (!prompt) { input.focus(); return; }
   if (!btn) return;
   btn.disabled = true;
-  if (status) { status.textContent = 'Selecting optimal model via RAG agent…'; status.className = 'vcShowMeStatus busy';
+  if (status) { status.textContent = 'Selecting optimal model via RAG agent…'; status.className = 'vcShowMeStatus busy'; }
   try {
     // RAG agent: instantly select best model for this task
     const ragR = await api('/api/rag/select', {
