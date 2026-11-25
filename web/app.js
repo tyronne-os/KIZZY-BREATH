@@ -753,7 +753,66 @@ function bindSceneSlots() {
 document.addEventListener('DOMContentLoaded', bindSceneSlots);
 bindSceneSlots();
 const REALISM = { standard: { steps: 20, cfg: 6.5 }, high: { steps: 30, cfg: 7 }, max: { steps: 40, cfg: 7.5 } };
-const VIDEO_MAX_FRAMES = 32; // SDXL-sequence engine cap (server enforces 25 once SVD weights are present)
+/* Per-model limits. Switching the model in the composer rewrites every control to these maximums. */
+const DIFF_MODELS = {
+  'sdxl-image':    { label: 'SDXL · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Up to 1024² · 50 steps' },
+  'sdxl-sequence': { label: 'SDXL · frame sequence (video)', kind: 'video', maxW: 1024, maxH: 768, maxSteps: 40, maxFps: 12, maxFrames: 32, maxSeconds: 300, needs: 'base', note: 'Up to 5 min in parts · 12 fps · 40 steps' },
+  'svd':           { label: 'SVD · true motion (needs weights)', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 8, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Native 25-frame motion · 8 fps' },
+};
+window.DIFF_CAPS = { images: true, video: false };
+async function loadDiffCaps() {
+  try {
+    const c = await (await fetch('/api/diffusion/capabilities')).json();
+    window.DIFF_CAPS = { images: !!c.images, video: !!c.video };
+  } catch {}
+  populateModelSelect(window.CREATE_KIND === 'chat' ? 'image' : (window.CREATE_KIND || 'image'));
+}
+function modelAvailable(id) {
+  const m = DIFF_MODELS[id];
+  if (!m) return false;
+  if (m.needs === 'weights') return !!window.DIFF_CAPS.video;
+  return m.kind === 'image' ? !!window.DIFF_CAPS.images : !!window.DIFF_CAPS.images;
+}
+function populateModelSelect(kind) {
+  const sel = document.getElementById('cModel');
+  if (!sel) return;
+  const keep = sel.value;
+  const ids = Object.keys(DIFF_MODELS).filter((id) => DIFF_MODELS[id].kind === kind);
+  sel.innerHTML = ids.map((id) => `<option value="${id}" ${modelAvailable(id) ? '' : 'disabled'}>${DIFF_MODELS[id].label}${modelAvailable(id) ? '' : ' — unavailable'}</option>`).join('');
+  sel.value = ids.includes(keep) && modelAvailable(keep) ? keep : (ids.find((id) => modelAvailable(id)) || ids[0]);
+  applyModelCaps(sel.value);
+}
+/* Rewrites the composer's limits to the chosen model's maximums. */
+function applyModelCaps(id) {
+  const m = DIFF_MODELS[id];
+  if (!m) return;
+  window.DIFF_MODEL = id;
+  REALISM.max = { steps: m.maxSteps, cfg: 7.5 };
+  const qSel = document.getElementById('cQuality');
+  if (qSel) {
+    const maxOpt = qSel.querySelector('option[value=max]');
+    if (maxOpt) maxOpt.textContent = `Max realism · ${m.maxSteps}`;
+  }
+  const rSel = document.getElementById('cRatio');
+  if (rSel) {
+    [...rSel.options].forEach((o) => { const [w, h] = o.value.split('x').map(Number); o.hidden = w > m.maxW || h > m.maxH; });
+    if (rSel.selectedOptions[0]?.hidden) rSel.value = '1024x1024';
+  }
+  const fSel = document.getElementById('cFps');
+  if (fSel && m.maxFps) {
+    [...fSel.options].forEach((o) => { o.hidden = Number(o.value) > m.maxFps; });
+    if (Number(fSel.value) > m.maxFps) fSel.value = '6';
+  }
+  if (m.maxFrames) VIDEO_MAX_FRAMES = m.maxFrames;
+  const dur = document.getElementById('cDur');
+  if (dur && m.maxSeconds) { dur.max = m.maxSeconds; if (Number(dur.value) > m.maxSeconds) dur.value = 10; }
+  const caps = document.getElementById('modelCaps');
+  if (caps) caps.textContent = m.note;
+  updateLenLabel();
+  syncLenChips();
+}
+document.getElementById('cModel')?.addEventListener('change', (e) => applyModelCaps(e.target.value));
+let VIDEO_MAX_FRAMES = 32; // SDXL-sequence cap; applyModelCaps() overrides per model
 function setCreateKind(kind) {
   window.CREATE_KIND = kind;
   document.querySelectorAll('.ckind').forEach((b) => b.classList.toggle('on', b.dataset.create === kind));
@@ -761,6 +820,7 @@ function setCreateKind(kind) {
   if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Renders on Storyville · clips over 5 s run as background parts, stitched to one MP4' : 'Image renders on Storyville (~30 s)');
   const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
   const sc = document.querySelector('.sceneSlots'); if (sc) sc.style.display = kind === 'video' ? 'inline-flex' : 'none';
+  if (kind !== 'chat') populateModelSelect(kind);
   updateLenLabel();
   const kw = document.getElementById('kwMenu'); if (kw) kw.style.display = kind === 'chat' ? 'none' : '';
   const input = document.getElementById('input');
@@ -804,6 +864,7 @@ async function createFromComposer(text, kind) {
   $('#sendBtn').disabled = true;
   const [rw, rh] = ($('#cRatio')?.value || '1024x1024').split('x').map(Number);
   const real = REALISM[$('#cQuality')?.value || 'high'] || REALISM.high;
+  const modelId = window.DIFF_MODEL || 'sdxl-image';
   const kwPos = (document.getElementById('kwPos')?.value || '').trim();
   const kwNeg = (document.getElementById('kwNeg')?.value || '').trim();
   const prompt = kwPos ? `${text}, ${kwPos}` : text;
@@ -3622,3 +3683,5 @@ document.getElementById('ksClearTrash')?.addEventListener('click', async () => {
 });
 
 boot();
+
+loadDiffCaps();

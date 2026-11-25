@@ -150,6 +150,7 @@
               <button class="ckind" data-create="image" title="Generate an image in the previewer">🖼 Image</button>
               <button class="ckind" data-create="video" title="Generate a video clip in the previewer">🎬 Video</button>
             </div>
+            <select id="cModel" class="ckSelect" title="Model — switching it updates every limit below to that model's maximums"></select>
             <select id="cRatio" class="ckSelect" title="Aspect ratio">
               <option value="1024x1024">1:1 · 1024</option>
               <option value="1024x768">4:3 · 1024×768</option>
@@ -162,6 +163,7 @@
               <option value="high" selected>High realism · 30</option>
               <option value="max">Max realism · 40</option>
             </select>
+            <span class="modelCaps" id="modelCaps"></span>
             <span class="vidOnly vidRow" id="cVidWrap" style="display:none">
               <span class="sceneSlots" title="Scene anchors: the clip starts on the First image and ends on the Last image. Click a slot to set it; right-click to clear.">
                 <label class="sceneSlot" id="slotFirst"><input type="file" accept="image/*" hidden data-scene="first"/><img alt="" style="display:none"/><span>＋ First</span></label>

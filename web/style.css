@@ -875,3 +875,4 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .kwLabel textarea{display:block;width:100%;margin-top:4px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:12px var(--sans);resize:vertical;box-sizing:border-box}
 .kwLabel textarea:focus{border-color:var(--gold-line);outline:none}
 .kwHint{margin-top:6px;color:var(--dim);font-size:11px}
+.modelCaps{font-size:11px;color:var(--dim);align-self:center;white-space:nowrap}
