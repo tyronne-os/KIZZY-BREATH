@@ -847,3 +847,5 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .ckSelect option{background:var(--panel2);color:var(--text)}
 .createHint{font-size:11px;color:var(--dim);margin-left:2px}
 .vidOnly{display:inline-flex;align-items:center;gap:6px}
+.ckLen{display:inline-flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);font-family:var(--sans)}
+.ckLen input[type=range]{width:150px;accent-color:var(--gold)}

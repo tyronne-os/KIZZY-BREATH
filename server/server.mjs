@@ -1577,6 +1577,7 @@ async function streamChat(messages, { model, temperature, maxTokens, tools = fal
 }
 
 /* ── realism defaults (negative prompt for photoreal output) ── */
+const LONG_JOBS = new Map();
 const REALISM_NEGATIVE = 'cartoon, anime, illustration, painting, 3d render, plastic skin, waxy skin, airbrushed, over-smoothed, blurry, low resolution, jpeg artifacts, noise, deformed hands, extra fingers, bad anatomy, distorted face, asymmetrical eyes, text, watermark, logo, signature';
 
 /* ── media intent (chat → diffusion) ── */
@@ -2058,6 +2059,69 @@ const server = http.createServer(async (req, res) => {
         for (const fp of framePaths) { try { await fsp.unlink(fp); } catch {} }
         return json(res, 200, { ok: true, video: name, url: `/api/diffusion/view/${name}`, engine: 'sdxl-sequence', frames, fps, note: 'SDXL frame-sequence clip — SVD/LTX weights pending for true motion' });
       } catch (e) { return json(res, 500, { ok: false, error: String(e.message || e) }); }
+    }
+
+    /* ── Long clips (10 s – 5 min): background job, rendered as 32-frame segments.
+       Each segment is assembled to its own animated WebP as it completes, so memory
+       stays flat (a single 5-min WebP would not fit in RAM). Previewer plays parts in order. */
+    if (req.method === 'POST' && p === '/api/diffusion/long') {
+      const b = await body(req);
+      const prompt = (b.prompt || '').trim();
+      if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      const seconds = Math.min(Math.max(Number(b.seconds) || 10, 10), 300);
+      const fps = Math.min(Math.max(Number(b.fps) || 6, 1), 12);
+      const width = Math.min(Math.max(Number(b.width) || 512, 256), 1024);
+      const height = Math.min(Math.max(Number(b.height) || 512, 256), 768);
+      const steps = Math.min(Math.max(Number(b.steps) || 20, 10), 50);
+      const cfg = Math.min(Math.max(Number(b.cfg) || 7, 1), 12);
+      const negative = String(b.negative || REALISM_NEGATIVE);
+      const kcfg = settings.providers?.kaggle || {};
+      const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
+      if (!base) return json(res, 400, { ok: false, error: 'Storyville is off — start it first, then retry.' });
+      const SEG = 32;
+      const frames = Math.round(seconds * fps);
+      const job = {
+        id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`,
+        status: 'rendering', prompt, seconds, fps, frames, width, height, steps, cfg,
+        total: frames, done: 0, segments: [], startedAt: Date.now(), error: null,
+        segmentsTotal: Math.ceil(frames / SEG),
+        estimateHours: Math.round((frames * 6 / 3600) * 100) / 100, // rough: ~6 s per 512px frame at 20 steps on T4
+      };
+      LONG_JOBS.set(job.id, job);
+      (async () => {
+        const outDir = path.join(ROOT, 'diffusion', 'outputs');
+        await fsp.mkdir(outDir, { recursive: true });
+        try {
+          for (let seg = 0; seg * SEG < frames; seg++) {
+            const n = Math.min(SEG, frames - seg * SEG);
+            const paths = [];
+            for (let i = 0; i < n; i++) {
+              const pid = await comfyuiSubmit(base, { prompt, width, height, steps, cfg, sampler: 'euler', model: 'sd_xl_base_1.0.safetensors', negative });
+              const f = await comfyuiWaitAndFetch(base, pid, 180000);
+              if (!f) throw new Error(`frame ${job.done + 1} timed out`);
+              const buf = await comfyuiFetchImage(base, f);
+              const fp = path.join(outDir, `_lf_${job.id}_${String(job.done).padStart(5, '0')}.png`);
+              await fsp.writeFile(fp, buf);
+              paths.push(fp);
+              job.done += 1;
+            }
+            const name = `kizzy_long_${job.id}_part${String(seg + 1).padStart(2, '0')}.webp`;
+            await execFileAsync('python3', [path.join(ROOT, 'tools', 'assemble_webp.py'), JSON.stringify({ frames: paths, out: path.join(outDir, name), fps, motion: false })]);
+            for (const fp of paths) { try { await fsp.unlink(fp); } catch {} }
+            job.segments.push({ name, url: `/api/diffusion/view/${name}` });
+          }
+          job.status = 'done';
+        } catch (e) {
+          job.status = 'error';
+          job.error = String(e.message || e);
+        }
+      })();
+      return json(res, 202, { ok: true, job: job.id, frames, seconds, segments: job.segmentsTotal, estimateHours: job.estimateHours });
+    }
+    if (req.method === 'GET' && p.startsWith('/api/diffusion/long/')) {
+      const job = LONG_JOBS.get(p.slice('/api/diffusion/long/'.length));
+      if (!job) return json(res, 404, { ok: false, error: 'unknown job' });
+      return json(res, 200, { ok: true, ...job });
     }
 
     /* Gallery persistence + USB mirror — permanent copy of saved creatives. */

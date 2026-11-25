@@ -733,12 +733,25 @@ function setCreateKind(kind) {
   const hint = document.getElementById('createHint');
   if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Clip renders on Storyville (~1–3 min)' : 'Image renders on Storyville (~30 s)');
   const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
+  updateLenLabel();
   const input = document.getElementById('input');
   if (input) input.placeholder = kind === 'chat'
     ? 'Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)'
     : `Describe the ${kind} — Send renders it in the previewer (⏎)`;
 }
 document.querySelectorAll('.ckind').forEach((b) => b.addEventListener('click', () => setCreateKind(b.dataset.create)));
+function updateLenLabel() {
+  const sec = Number(document.getElementById('cDur')?.value || 10);
+  const fps = Number(document.getElementById('cFps')?.value || 6);
+  const frames = Math.round(sec * fps);
+  const lab = document.getElementById('cDurLabel');
+  if (!lab) return;
+  const t = sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`;
+  const est = Math.round((frames * 6 / 3600) * 100) / 100; // hours @ ~6 s/frame
+  lab.textContent = `Length ${t} · ${frames} frames · est. ${est} h`;
+}
+document.getElementById('cDur')?.addEventListener('input', updateLenLabel);
+document.getElementById('cFps')?.addEventListener('change', updateLenLabel);
 
 async function createFromComposer(text, kind) {
   const input = $('#input');
@@ -758,9 +771,32 @@ async function createFromComposer(text, kind) {
     if (kind === 'video') {
       // Clip length = fps × seconds, capped at the engine's frame limit (32 for SDXL sequence).
       const fps = Number($('#cFps')?.value || 6);
-      const durSel = $('#cDur')?.value || 'max';
-      const frames = durSel === 'max' ? VIDEO_MAX_FRAMES : Math.min(Math.round(Number(durSel) * fps), VIDEO_MAX_FRAMES);
-      r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
+      const seconds = Number($('#cDur')?.value || 10);
+      if (seconds <= VIDEO_MAX_FRAMES / fps) {
+        // Single-shot clip (within the engine frame cap)
+        const frames = Math.round(seconds * fps);
+        r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
+      } else {
+        // Long clip: background job, rendered as parts; previewer loads each part as it lands
+        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt: text, seconds, fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg } });
+        if (!started?.ok) throw new Error(started?.error || 'could not start long render');
+        msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h on Storyville. Parts appear in the previewer as they finish.`;
+        updateLastMessage();
+        let shown = 0;
+        for (;;) {
+          await new Promise((res) => setTimeout(res, 15000));
+          const j = await api(`/api/diffusion/long/${started.job}`);
+          if (!j?.ok) throw new Error('lost track of the long render');
+          while (shown < j.segments.length) {
+            const seg = j.segments[shown++];
+            if (typeof window.showMeAutoLoad === 'function') window.showMeAutoLoad(seg.url);
+          }
+          msg.content = `🎬 ${seconds}s clip — ${j.done}/${j.total} frames · ${shown}/${j.segmentsTotal} parts ready`;
+          updateLastMessage();
+          if (j.status === 'error') throw new Error(j.error);
+          if (j.status === 'done') { r = { ok: true, url: j.segments[0]?.url }; msg.content = `✅ ${seconds}s clip done — ${j.segmentsTotal} part(s) in the previewer and gallery.`; break; }
+        }
+      }
     } else {
       r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt: text, width: rw, height: rh, steps: real.steps, cfg: real.cfg } });
     }
