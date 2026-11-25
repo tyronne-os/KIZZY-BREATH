@@ -1341,13 +1341,16 @@ async function streamChatWithFallback(messages, { model, temperature, maxTokens,
   const provider = cfg.provider || settings.provider || 'local';
   const baseModel = model || settings.model || '';
 
-  // Build a cross-provider fallback chain: same provider first, then
-  // NVIDIA Enterprise, then HuggingFace, then local.
-  const providers = [provider];
-  // Task Mode lead: local Qwen coder → OpenCode free/paid → NVIDIA → HuggingFace
-  // (max privacy: local first, cloud only as fallback for heavier work)
-  if (provider !== 'opencode-go2') providers.push('opencode-go2');
+  // Build a cross-provider fallback chain. When Storyville (Kaggle T4) is
+  // powered it leads — that's the whole point of the green light. Fast-fail
+  // native /api/generate (short timeout) then fall through to cloud + local.
+  const kaggleLive = !!(settings.providers?.kaggle?.baseUrl && kagglePowerState.ready !== false);
+  const providers = [];
+  if (kaggleLive && provider !== 'kaggle') providers.push('kaggle');
+  providers.push(provider);
+  if (provider !== 'kaggle' && !kaggleLive) providers.push('kaggle');
   if (provider !== 'nvidia-enterprise') providers.push('nvidia-enterprise');
+  if (provider !== 'opencode-go2') providers.push('opencode-go2');
   if (provider !== 'nvidia-nim') providers.push('nvidia-nim');
   if (provider !== 'huggingface') providers.push('huggingface');
   if (provider !== 'local') providers.push('local');
@@ -1381,6 +1384,11 @@ async function streamChatWithFallback(messages, { model, temperature, maxTokens,
     if (!effectiveCfg.baseUrl || !effectiveCfg.model) continue;
     try {
       console.log(`[model-fallback] trying ${entry.provider} / ${entry.model}`);
+      // Storyville uses the native /api/generate path — /v1/chat/completions
+      // times out on long persona prompts through the cloudflare tunnel.
+      if (entry.provider === 'kaggle') {
+        return await streamStoryville(messages, { model: entry.model, temperature, maxTokens, cfg: effectiveCfg }, onEvent);
+      }
       return await streamChat(messages, { model: entry.model, temperature, maxTokens, tools, cfg: effectiveCfg }, onEvent);
     } catch (e) {
       lastErr = e;
@@ -1394,6 +1402,63 @@ async function streamChatWithFallback(messages, { model, temperature, maxTokens,
     }
   }
   throw lastErr || new Error('All model fallbacks exhausted');
+}
+
+/* Storyville-native streaming — uses Ollama's native /api/generate instead of
+   the /v1/chat/completions layer that times out on long persona prompts.
+   Flattens system+chat messages into a single prompt, streams NDJSON deltas.
+   Fast connect timeout + retry, so a stale tunnel fails quickly and falls back. */
+async function streamStoryville(messages, { model, temperature, maxTokens, cfg: cfgOverride } = {}, onEvent, signal) {
+  const cfg = cfgOverride || providerCfg();
+  const base = String(cfg.baseUrl || '').replace(/\/v1\/?$/, '').replace(/\/$/, '');
+  if (!base) throw new Error('Storyville base URL missing');
+  const sys = (messages || []).filter((m) => m.role === 'system').map((m) => String(m.content || '')).join('\n\n');
+  const turns = (messages || []).filter((m) => m.role !== 'system').map((m) => `${m.role === 'assistant' ? 'Kizzy' : 'TJ'}: ${String(m.content || '')}`);
+  const prompt = (sys ? sys + '\n\n' : '') + turns.join('\n') + '\nKizzy:';
+
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(`${base}/api/generate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: model || settings.providers?.kaggle?.model || 'huihui_ai/qwen2.5-abliterate:3b',
+          prompt,
+          stream: true,
+          options: { temperature: temperature ?? settings.temperature ?? 0.7, num_predict: maxTokens ?? 200 },
+        }),
+        signal: signal || AbortSignal.timeout(90000),
+      });
+      if (!res.ok || !res.body) throw new Error(`Storyville generate ${res.status}`);
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const o = JSON.parse(line);
+            if (o.response) onEvent({ type: 'delta', text: o.response });
+            if (o.done) onEvent({ type: 'usage', usage: { total_tokens: o.eval_count || 0 } });
+          } catch {}
+        }
+      }
+      return;
+    } catch (e) {
+      lastErr = e;
+      const msg = String(e.message || e);
+      if (msg.includes('abort')) throw e; // user pressed ESC — don't retry
+      console.log(`[storyville] attempt ${attempt + 1} failed: ${msg.slice(0, 120)}`);
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+  throw lastErr || new Error('Storyville generation failed');
 }
 
 /* Backward-compat wrapper */
