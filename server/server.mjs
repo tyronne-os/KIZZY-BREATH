@@ -1487,7 +1487,7 @@ async function streamStoryville(messages, { model, temperature, maxTokens, cfg: 
           stream: true,
           options: { temperature: temperature ?? settings.temperature ?? 0.7, num_predict: maxTokens ?? 200 },
         }),
-        signal: signal || AbortSignal.timeout(90000),
+        signal: signal || AbortSignal.timeout(600000), // 10 min — Storyville cold-start / slow generation
       });
       if (!res.ok || !res.body) throw new Error(`Storyville generate ${res.status}`);
       const reader = res.body.getReader();
@@ -1576,6 +1576,20 @@ async function streamChat(messages, { model, temperature, maxTokens, tools = fal
   return full;
 }
 
+/* ── media intent (chat → diffusion) ── */
+const MEDIA_INTENT_RE = /\b(show me|make|generate|create|draw|render|give me|send me|i want|i need)\b[^.?!\n]{0,80}\b(photo|picture|pic|image|img|portrait|video|clip|animation|animate|scene)\b|\b(photo|picture|image|video|clip|animation)s?\s+of\b/i;
+const EXPLICIT_SEXUAL_RE = /\b(nude|nudes|naked|nipples?|breasts?|boobs?|tits?|pussy|cock|dick|penis|vagina|genitals?|explicit|porn\w*|nsfw|lingerie|panties|bra|topless|sex|sexual\w*|erotic\w*|intercourse|blowjob|cum|orgasm|undress\w*)\b/i;
+function mediaIntent(text) {
+  if (!text || !MEDIA_INTENT_RE.test(text)) return null;
+  return /\b(video|clip|animation|animate)\b/i.test(text) ? 'video' : 'image';
+}
+function mediaPromptFrom(text) {
+  return text
+    .replace(/^\s*(please\s+)?(show me|make|generate|create|draw|render|give me|send me|i want|i need)\s+(me\s+)?((an?|some|the)\s+)?/i, '')
+    .replace(/^\s*(photo|picture|pic|image|img|portrait|video|clip|animation)s?\s*(of\s+)?/i, '')
+    .trim() || text.trim();
+}
+
 const TOOL_FENCE = /```tool\s*\n([\s\S]*?)```/g;
 
 function parseToolBlock(text) {
@@ -1597,6 +1611,40 @@ async function runAgent(req, res, messages, opts) {
     connection: 'keep-alive',
   });
   const send = (o) => res.write(JSON.stringify(o) + '\n');
+
+  // Media router (same as /api/chat): image/video requests skip the LLM entirely.
+  const lastUserAgent = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+  const agentMedia = mediaIntent(lastUserAgent);
+  if (agentMedia) {
+    if (EXPLICIT_SEXUAL_RE.test(lastUserAgent)) {
+      send({ type: 'delta', text: "I won't generate sexual or nude images of a real person, baby. That's a hard line, even in TJ Mode. Ask me for something warm, romantic, or fully clothed and I'll build it right now." });
+      send({ type: 'done', steps: 0 });
+      send({ type: 'end' });
+      return res.end();
+    }
+    const prompt = mediaPromptFrom(lastUserAgent);
+    send({ type: 'delta', text: `🎨 Rendering ${agentMedia} on Storyville: "${prompt.slice(0, 120)}"…\n` });
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/api/diffusion/${agentMedia === 'video' ? 'video' : 'generate'}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt, width: 512, height: 512, steps: 20, cfg: 7 }),
+        signal: AbortSignal.timeout(600000),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok && d.url) {
+        send({ type: 'media', kind: agentMedia, url: d.url, prompt });
+        send({ type: 'delta', text: `✅ ${agentMedia === 'video' ? 'Clip' : 'Image'} ready — it's in the Directors View and the Studio gallery.` });
+      } else {
+        send({ type: 'delta', text: `⚠ ${d.error || `Render failed (HTTP ${r.status})`}` });
+      }
+    } catch (e) {
+      send({ type: 'delta', text: `⚠ Render failed: ${String(e.message || e)}` });
+    }
+    send({ type: 'done', steps: 0 });
+    send({ type: 'end' });
+    return res.end();
+  }
 
   // Universal image understanding (same as /api/chat): caption images with a
   // vision model so text-only models can "see" uploads in agent mode too.
@@ -1931,44 +1979,138 @@ const server = http.createServer(async (req, res) => {
       const kcfg = settings.providers?.kaggle || {};
       const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
       if (!base) return json(res, 400, { ok: false, error: 'no ComfyUI URL' });
-      // Check video weights present
-      let cv = [], dm = [], vae = [];
+
+      // Determine mode: true video weights (SVD/LTX) or SDXL frame-sequence fallback.
+      let cv = [], dm = [], vae = [], ckpts = [];
       try { cv = await (await fetch(`${base}/api/models/clip_vision`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
       try { dm = await (await fetch(`${base}/api/models/diffusion_models`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
       try { vae = await (await fetch(`${base}/api/models/vae`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
-      if (!(cv.length || dm.length) || !vae.length) {
-        return json(res, 503, {
-          ok: false,
-          warming: true,
-          error: '⚠ Video weights are not baked into the current Storyville kernel. Only SDXL images are loaded. Push the updated notebook + restart the Kaggle kernel to bake in SVD/LTX video models, then this endpoint will produce clips automatically.',
-          models: { clip_vision: cv, diffusion_models: dm, vae },
-        });
-      }
-      // SVD img2vid workflow (uses first uploaded image or a generated still)
-      const width = Math.min(Math.max(Number(b.width) || 1024, 256), 1280);
-      const height = Math.min(Math.max(Number(b.height) || 576, 256), 768);
-      const frames = Math.min(Math.max(Number(b.frames) || 24, 8), 120);
-      const workflow = {
-        '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: (await (await fetch(`${base}/api/models/checkpoints`, { signal: AbortSignal.timeout(8000) })).json())[0] } },
-        '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
-        '3': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: 1 } },
-        '4': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random()*1e9), steps: 20, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['2', 0], latent_image: ['3', 0] } },
-        '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
-        '6': { class_type: 'SaveAnimatedWEBP', inputs: { images: ['5', 0], filename_prefix: 'kizzy_video', fps: 8, lossless: false, quality: 80, method: 'fastest' } },
-      };
+      try { ckpts = await (await fetch(`${base}/api/models/checkpoints`, { signal: AbortSignal.timeout(8000) })).json(); } catch {}
+      const hasVideoWeights = (cv.length || dm.length) && vae.length;
+
+      const width = Math.min(Math.max(Number(b.width) || 768, 256), 1024);
+      const height = Math.min(Math.max(Number(b.height) || 512, 256), 768);
+      const frames = Math.min(Math.max(Number(b.frames) || 12, 4), 32);
+      const fps = Math.min(Math.max(Number(b.fps) || 6, 1), 24);
+
       try {
-        const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-video' }), signal: AbortSignal.timeout(30000) });
-        if (!r.ok) throw new Error(`submit ${r.status}: ${(await r.text()).slice(0,200)}`);
-        const d = await r.json();
-        const out = await comfyuiWaitAndFetch(base, d.prompt_id, 180000);
-        if (!out) return json(res, 504, { ok: false, error: 'video render timeout' });
-        const buf = await comfyuiFetchImage(base, out);
         const outDir = path.join(ROOT, 'diffusion', 'outputs');
         await fsp.mkdir(outDir, { recursive: true });
-        const name = `kizzy_video_${Date.now()}_${out.replace(/[^a-z0-9._-]/gi,'_')}`;
-        await fsp.writeFile(path.join(outDir, name), buf);
-        return json(res, 200, { ok: true, video: name, url: `/api/diffusion/view/${name}` });
+        const stamp = Date.now();
+        const framePaths = [];
+
+        if (hasVideoWeights) {
+          // Real video model path: SVD img2vid via one workflow, SaveAnimatedWEBP.
+          const workflow = {
+            '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpts[0] } },
+            '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
+            '3': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: frames } },
+            '4': { class_type: 'KSampler', inputs: { seed: Math.floor(Math.random()*1e9), steps: 12, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['2', 0], latent_image: ['3', 0] } },
+            '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
+            '6': { class_type: 'SaveAnimatedWEBP', inputs: { images: ['5', 0], filename_prefix: 'kizzy_video', fps, lossless: false, quality: 80, method: 'fastest' } },
+          };
+          const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-video' }), signal: AbortSignal.timeout(30000) });
+          if (!r.ok) throw new Error(`submit ${r.status}`);
+          const d = await r.json();
+          const out = await comfyuiWaitAndFetch(base, d.prompt_id, 240000);
+          if (!out) throw new Error('video render timeout');
+          const buf = await comfyuiFetchImage(base, out);
+          const name = `kizzy_video_${stamp}_${out.replace(/[^a-z0-9._-]/gi,'_')}`;
+          await fsp.writeFile(path.join(outDir, name), buf);
+          return json(res, 200, { ok: true, video: name, url: `/api/diffusion/view/${name}`, engine: 'svd-webp', frames });
+        }
+
+        // SDXL frame-sequence fallback — works on the current kernel now.
+        // Generate N frames with nearby seeds for coherent motion, assemble animated WebP.
+        const baseSeed = Math.floor(Math.random() * 1e8);
+        for (let i = 0; i < frames; i++) {
+          const workflow = {
+            '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpts[0] || 'sd_xl_base_1.0.safetensors' } },
+            '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
+            '3': { class_type: 'EmptyLatentImage', inputs: { width, height, batch_size: 1 } },
+            '4': { class_type: 'KSampler', inputs: { seed: baseSeed + i, steps: 10, cfg: 7, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['2', 0], latent_image: ['3', 0] } },
+            '5': { class_type: 'VAEDecode', inputs: { samples: ['4', 0], vae: ['1', 2] } },
+            '6': { class_type: 'SaveImage', inputs: { images: ['5', 0], filename_prefix: `kf_${stamp}` } },
+          };
+          const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-video' }), signal: AbortSignal.timeout(30000) });
+          if (!r.ok) throw new Error(`frame ${i} submit ${r.status}`);
+          const d = await r.json();
+          const f = await comfyuiWaitAndFetch(base, d.prompt_id, 120000);
+          if (!f) throw new Error(`frame ${i} timeout`);
+          const buf = await comfyuiFetchImage(base, f);
+          const fp = path.join(outDir, `_kf_${stamp}_${String(i).padStart(3,'0')}.png`);
+          await fsp.writeFile(fp, buf);
+          framePaths.push(fp);
+        }
+        const name = `kizzy_video_${stamp}.webp`;
+        const outPath = path.join(outDir, name);
+        await execFileAsync('python3', [path.join(ROOT, 'tools', 'assemble_webp.py'), JSON.stringify({ frames: framePaths, out: outPath, fps, motion: b.motion !== false })]);
+        for (const fp of framePaths) { try { await fsp.unlink(fp); } catch {} }
+        return json(res, 200, { ok: true, video: name, url: `/api/diffusion/view/${name}`, engine: 'sdxl-sequence', frames, fps, note: 'SDXL frame-sequence clip — SVD/LTX weights pending for true motion' });
       } catch (e) { return json(res, 500, { ok: false, error: String(e.message || e) }); }
+    }
+
+    /* Gallery persistence + USB mirror — permanent copy of saved creatives. */
+    if (p === '/api/gallery/save' && req.method === 'POST') {
+      const b = await body(req);
+      try {
+        const dir = path.join(ROOT, 'data', 'gallery');
+        await fsp.mkdir(dir, { recursive: true });
+        const name = String(b.name || '').replace(/[^a-z0-9._-]/gi, '_');
+        if (!name) return json(res, 400, { ok: false, error: 'name required' });
+        const src = path.join(ROOT, 'diffusion', 'outputs', name);
+        if (!fs.existsSync(src)) return json(res, 404, { ok: false, error: 'file not found' });
+        const metaPath = path.join(dir, 'index.json');
+        let meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf8')) : { saved: [] };
+        if (!meta.saved.includes(name)) meta.saved.push(name);
+        fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+        // copy binary
+        await fsp.copyFile(src, path.join(dir, name));
+        return json(res, 200, { ok: true, saved: name, count: meta.saved.length });
+      } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/gallery/saved' && req.method === 'GET') {
+      try {
+        const metaPath = path.join(ROOT, 'data', 'gallery', 'index.json');
+        const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf8')) : { saved: [] };
+        return json(res, 200, { ok: true, files: meta.saved });
+      } catch { return json(res, 200, { ok: true, files: [] }); }
+    }
+    if (p === '/api/gallery/delete' && req.method === 'POST') {
+      const b = await body(req);
+      const name = String(b.name || '').replace(/[^a-z0-9._-]/gi, '_');
+      try {
+        for (const d of ['diffusion/outputs', 'data/gallery']) {
+          const f = path.join(ROOT, d, name);
+          if (fs.existsSync(f)) await fsp.unlink(f);
+        }
+        const metaPath = path.join(ROOT, 'data', 'gallery', 'index.json');
+        if (fs.existsSync(metaPath)) {
+          const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          meta.saved = (meta.saved || []).filter((x) => x !== name);
+          fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
+        }
+        return json(res, 200, { ok: true, deleted: name });
+      } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/gallery/usb' && req.method === 'POST') {
+      const b = await body(req);
+      // Never wipe/format automatically — mirror only into a mounted USB folder.
+      const target = String(b.path || '').trim();
+      if (!target || !path.isAbsolute(target)) return json(res, 400, { ok: false, error: 'absolute USB mount path required' });
+      try {
+        await fsp.mkdir(target, { recursive: true });
+        const src = path.join(ROOT, 'data', 'gallery');
+        let copied = 0;
+        if (fs.existsSync(src)) {
+          for (const f of await fsp.readdir(src)) {
+            if (f === 'index.json') continue;
+            await fsp.copyFile(path.join(src, f), path.join(target, f));
+            copied++;
+          }
+        }
+        return json(res, 200, { ok: true, copied, target, note: 'Mirror complete — nothing formatted or wiped.' });
+      } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
     }
 
     if (req.method === 'GET' && p === '/api/diffusion/outputs') {
@@ -1977,7 +2119,7 @@ const server = http.createServer(async (req, res) => {
         await fsp.mkdir(outDir, { recursive: true });
         const entries = await fsp.readdir(outDir, { withFileTypes: true });
         const files = entries
-          .filter((e) => !e.isDirectory() && /\.(png|jpg|jpeg|webp)$/i.test(e.name))
+          .filter((e) => !e.isDirectory() && /\.(png|jpg|jpeg|webp|mp4|webm)$/i.test(e.name) && !e.name.startsWith('_kf_'))
           .map((e) => ({ name: e.name, url: `/api/diffusion/view/${e.name}` }))
           .sort((a, b) => b.name.localeCompare(a.name));
         return json(res, 200, { ok: true, files });
@@ -2978,6 +3120,39 @@ if (req.method === 'POST' && p === '/api/experts') {
           }
           systemExtra = '\n\n--- ATTACHED FILES & IMAGES ---\n' + parts.join('\n') + '\n--- END ATTACHED FILES ---\n';
         }
+        // Media router: image/video requests in chat go straight to the diffusion
+        // backend (never through the LLM, which can invent tool output).
+        const lastUserText = [...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || '';
+        const mediaKind = mediaIntent(lastUserText);
+        if (mediaKind) {
+          if (EXPLICIT_SEXUAL_RE.test(lastUserText)) {
+            send({ type: 'delta', text: "I won't generate sexual or nude images of a real person, baby. That's a hard line, even in TJ Mode. Ask me for something warm, romantic, or fully clothed and I'll build it right now." });
+            send({ type: 'end' });
+            return res.end();
+          }
+          const prompt = mediaPromptFrom(lastUserText);
+          send({ type: 'delta', text: `🎨 Rendering ${mediaKind} on Storyville: "${prompt.slice(0, 120)}"…\n` });
+          try {
+            const r = await fetch(`http://127.0.0.1:${PORT}/api/diffusion/${mediaKind === 'video' ? 'video' : 'generate'}`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ prompt, width: 512, height: 512, steps: 20, cfg: 7 }),
+              signal: AbortSignal.timeout(600000),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d.ok && d.url) {
+              send({ type: 'media', kind: mediaKind, url: d.url, prompt });
+              send({ type: 'delta', text: `✅ ${mediaKind === 'video' ? 'Clip' : 'Image'} ready — it's in the Directors View and the Studio gallery.` });
+            } else {
+              send({ type: 'delta', text: `⚠ ${d.error || `Render failed (HTTP ${r.status})`}` });
+            }
+          } catch (e) {
+            send({ type: 'delta', text: `⚠ Render failed: ${String(e.message || e)}` });
+          }
+          send({ type: 'end' });
+          return res.end();
+        }
+
         const system = systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem) + systemExtra;
 
         // Model catalog routing: heavy Kaggle models only kick in when selected.

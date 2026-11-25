@@ -269,6 +269,7 @@
             <button class="btn ghost" id="storyvilleStart" title="Start Storyville">Start</button>
             <button class="btn ghost" id="storyvilleStop" title="Stop Storyville" style="display:none;">Stop</button>
           </div>
+          <button class="btn ghost" id="openKizzyStudio" title="Open Kizzy Studio — image & video creation" style="margin-left:12px">✦ STUDIO</button>
           <button class="iconbtn dvSettings" id="dvSettings" title="Director View settings & multi-view modes">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" fill="currentColor"/><path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-9 9m9-7a7 7 0 1 0-7 7 7.7 7.7 0 0 0 7-7m-6 0a7 7 0 1 1 7-7 7.7 7.7 0 0 1-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -1010,6 +1011,75 @@
       <button class="btn ghost" data-dv-close="true">Cancel</button>
       <button class="btn" id="dvSaveSettings">Save Settings</button>
     </div>
+  </div>
+</div>
+
+<!-- ============ KIZZY STUDIO — Dreamina-style creation view ============ -->
+<div id="kizzyStudio" class="kstudio">
+  <div class="kstudio-sidebar">
+    <div class="kstudio-logo">✦ <b>Kizzy</b> Studio</div>
+    <div class="kstudio-nav">
+      <button class="ks-nav on" data-ks="create">✧ Create</button>
+      <button class="ks-nav" data-ks="images">🖼 AI Image</button>
+      <button class="ks-nav" data-ks="videos">🎬 AI Video</button>
+      <button class="ks-nav" data-ks="gallery">📁 Gallery</button>
+      <button class="ks-nav" data-ks="neocortex">🧠 Neocortex</button>
+    </div>
+    <div class="kstudio-side-foot">TJ Mode · Private Studio<br/>Storyville powered</div>
+  </div>
+  <div class="kstudio-main">
+    <div class="kstudio-top">
+      <div class="kstudio-greeting">What are we creating today?</div>
+      <button class="kstudio-close" id="ksClose">✕ CLOSE STUDIO</button>
+    </div>
+
+    <div class="kstudio-compose">
+      <div class="ks-tabs">
+        <button class="ks-tab on" data-type="image">🖼 AI Image</button>
+        <button class="ks-tab" data-type="video">🎬 AI Video</button>
+      </div>
+      <div class="ks-input-row">
+        <label class="ks-ref" title="Upload reference image">
+          <span>+</span>
+          <input type="file" id="ksRef" accept="image/*" multiple style="display:none"/>
+          <small>ref</small>
+        </label>
+        <textarea id="ksPrompt" class="ks-prompt" rows="3" placeholder="Describe what Kizzy should create… (use @ to mention gallery elements)"></textarea>
+      </div>
+      <div id="ksRefs" class="ks-refs"></div>
+      <div class="ks-controls">
+        <select id="ksModel" class="ks-select">
+          <option value="sdxl">Storyville · SDXL (image)</option>
+          <option value="sdxl-video">Storyville · SDXL Sequence (video)</option>
+          <option value="flux">Storyville · FLUX (image)</option>
+          <option value="svd">Storyville · SVD (video, needs weights)</option>
+        </select>
+        <select id="ksRatio" class="ks-select">
+          <option value="512x512">1:1 · 512</option>
+          <option value="768x512">3:2 · 768</option>
+          <option value="512x768">2:3 · 512</option>
+        </select>
+        <label class="ks-dur" id="ksDurWrap" style="display:none">Duration <input type="range" id="ksDuration" min="4" max="30" value="15"/> <span id="ksDurVal">15s</span></label>
+        <label class="ks-frames" id="ksFramesWrap">Frames <input type="range" id="ksFrames" min="4" max="24" value="8"/> <span id="ksFramesVal">8</span></label>
+        <button class="ks-generate" id="ksGenerate">⚡ GENERATE</button>
+      </div>
+      <div class="ks-status" id="ksStatus"></div>
+    </div>
+
+    <div class="kstudio-results" id="ksResults">
+      <div class="ks-empty">Your creations will appear here · everything lands in the gallery</div>
+    </div>
+  </div>
+  <div class="kstudio-assets">
+    <div class="ks-assets-head">Assets <span id="ksAssetCount">0</span></div>
+    <div class="ks-asset-tabs"><button class="on" data-a="all">All</button><button data-a="image">Images</button><button data-a="video">Videos</button></div>
+    <div class="ks-assets-grid" id="ksAssets"></div>
+    <div class="ks-toolbar">
+      <button id="ksSaveAll" title="Save grid permanently">💾 SAVE ALL</button>
+      <button id="ksUsbCopy" title="Mirror gallery to USB (when inserted)">🔌 USB COPY</button>
+      <button id="ksClearTrash" title="Delete marked items">🗑 CLEAR DELETED</button>
+    </div>
+    <div class="ks-status" id="ksGalleryStatus" style="margin-top:8px"></div>
   </div>
 </div>
 

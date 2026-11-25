@@ -809,6 +809,10 @@ async function send() {
         } else if (obj.type === 'error') {
           cur().content += (cur().content ? '\n\n' : '') + `⚠ ${obj.message}`;
           updateLastMessage();
+        } else if (obj.type === 'media' && obj.url) {
+          // Chat render → center preview (Directors View pane 1)
+          if (typeof window.showMeAutoLoad === 'function') window.showMeAutoLoad(obj.url);
+          if (typeof loadShowMeOutputs === 'function') loadShowMeOutputs();
         }
       }
     }
@@ -3312,5 +3316,154 @@ document.getElementById('ncFullBack')?.addEventListener('click', () => {
 // Load neocortex when admin opens
 const _origOpenAdmin = openAdmin;
 openAdmin = async function () { await _origOpenAdmin(); await loadNeocortex(); };
+
+/* ================= KIZZY STUDIO — image + video creation ================= */
+let KS_TYPE = 'image';
+let KS_REFS = [];
+
+function openStudio() {
+  const s = document.getElementById('kizzyStudio');
+  if (s) s.classList.add('show');
+  renderKSAssets();
+}
+function closeStudio() {
+  const s = document.getElementById('kizzyStudio');
+  if (s) s.classList.remove('show');
+}
+
+document.getElementById('openKizzyStudio')?.addEventListener('click', openStudio);
+document.getElementById('ksClose')?.addEventListener('click', closeStudio);
+
+document.querySelectorAll('.ks-tab').forEach((t) => t.addEventListener('click', () => {
+  KS_TYPE = t.dataset.type;
+  document.querySelectorAll('.ks-tab').forEach((x) => x.classList.toggle('on', x === t));
+  const dur = document.getElementById('ksDurWrap');
+  const fr = document.getElementById('ksFramesWrap');
+  const model = document.getElementById('ksModel');
+  if (KS_TYPE === 'video') {
+    if (dur) dur.style.display = '';
+    if (fr) fr.style.display = '';
+    if (model) model.value = 'sdxl-video';
+  } else {
+    if (dur) dur.style.display = 'none';
+    if (fr) fr.style.display = 'none';
+    if (model) model.value = 'sdxl';
+  }
+}));
+
+document.getElementById('ksDuration')?.addEventListener('input', (e) => {
+  const v = document.getElementById('ksDurVal'); if (v) v.textContent = e.target.value + 's';
+});
+document.getElementById('ksFrames')?.addEventListener('input', (e) => {
+  const v = document.getElementById('ksFramesVal'); if (v) v.textContent = e.target.value;
+});
+
+document.getElementById('ksRef')?.addEventListener('change', async (e) => {
+  for (const f of Array.from(e.target.files || [])) {
+    const d = await fileToDataURL(f);
+    KS_REFS.push({ name: f.name, data: d });
+  }
+  e.target.value = '';
+  const box = document.getElementById('ksRefs');
+  if (box) box.innerHTML = KS_REFS.map((r, i) => `<img src="${r.data}" title="${esc(r.name)}" data-i="${i}"/>`).join('');
+});
+
+async function ksGenerate() {
+  const btn = document.getElementById('ksGenerate');
+  const status = document.getElementById('ksStatus');
+  const prompt = (document.getElementById('ksPrompt')?.value || '').trim();
+  if (!prompt) { if (status) status.textContent = 'Enter a prompt first.'; return; }
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ RENDERING…'; }
+  if (status) status.textContent = KS_TYPE === 'video' ? 'Rendering video on Storyville… (30–60s)' : 'Generating image on Storyville…';
+
+  try {
+    let r;
+    if (KS_TYPE === 'video') {
+      r = await api('/api/diffusion/video', { method: 'POST', body: {
+        prompt, width: 512, height: 320,
+        frames: Number(document.getElementById('ksFrames')?.value || 8),
+        fps: 6,
+      }});
+    } else {
+      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, width: 512, height: 512, steps: 12, cfg: 7 } });
+    }
+    if (r?.ok) {
+      const name = r.video || r.image;
+      if (status) status.textContent = `✅ Created ${name}`;
+      // Show in results
+      const res = document.getElementById('ksResults');
+      if (res) {
+        const empty = res.querySelector('.ks-empty'); if (empty) empty.remove();
+        const isVid = /\.(webp|mp4|webm)$/i.test(name);
+        const card = document.createElement('div');
+        card.className = 'ks-result-card';
+        card.innerHTML = `${isVid ? `<video src="${r.url}" autoplay loop muted playsinline></video>` : `<img src="${r.url}" alt="creation"/>`}
+          <div class="ks-card-actions">
+            <button data-save="${esc(name)}">💾 SAVE</button>
+            <button data-del="${esc(name)}" class="del">✕ DELETE</button>
+          </div>`;
+        res.prepend(card);
+        card.querySelector('[data-save]')?.addEventListener('click', () => ksSave(name));
+        card.querySelector('[data-del]')?.addEventListener('click', () => ksDelete(name));
+      }
+      renderKSAssets();
+    } else {
+      if (status) status.textContent = '⚠ ' + (r?.error || 'generation failed');
+    }
+  } catch (e) {
+    if (status) status.textContent = 'Error: ' + e.message;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⚡ GENERATE'; }
+  }
+}
+
+async function ksSave(name) {
+  const s = await api('/api/gallery/save', { method: 'POST', body: { name } });
+  const st = document.getElementById('ksGalleryStatus');
+  if (st) st.textContent = s.ok ? `Saved permanently (${s.count} items)` : (s.error || 'save failed');
+  renderKSAssets();
+}
+async function ksDelete(name) {
+  const s = await api('/api/gallery/delete', { method: 'POST', body: { name } });
+  if (s.ok) {
+    const st = document.getElementById('ksGalleryStatus'); if (st) st.textContent = `Deleted ${name}`;
+    renderKSAssets();
+  }
+}
+
+async function renderKSAssets() {
+  try {
+    const d = await api('/api/diffusion/outputs');
+    const files = (d.files || []).slice(0, 20); // 20-box grid
+    const box = document.getElementById('ksAssets');
+    const cnt = document.getElementById('ksAssetCount');
+    if (cnt) cnt.textContent = files.length;
+    if (box) box.innerHTML = files.map((f, i) => {
+      const isVid = /\.(webp|mp4|webm)$/i.test(f.name);
+      return `<div data-name="${esc(f.name)}"><span class="ks-cell-num">${i+1}</span>${isVid ? `<video src="${f.url}" muted loop autoplay playsinline/>` : `<img src="${f.url}"/>`}</div>`;
+    }).join('') || '<div style="grid-column:1/-1;color:#555;font-size:10px">Empty — generate to fill</div>';
+  } catch {}
+}
+
+document.getElementById('ksGenerate')?.addEventListener('click', ksGenerate);
+document.getElementById('ksPrompt')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ksGenerate(); } });
+document.getElementById('ksSaveAll')?.addEventListener('click', async () => {
+  const d = await api('/api/diffusion/outputs');
+  let n = 0;
+  for (const f of (d.files || []).slice(0, 20)) { const r = await api('/api/gallery/save', { method: 'POST', body: { name: f.name } }); if (r.ok) n++; }
+  const st = document.getElementById('ksGalleryStatus'); if (st) st.textContent = `Saved ${n} items permanently`;
+});
+document.getElementById('ksUsbCopy')?.addEventListener('click', async () => {
+  const mount = prompt('USB mount path (absolute), e.g. /media/nola2027/USB:', '');
+  if (!mount) return;
+  const r = await api('/api/gallery/usb', { method: 'POST', body: { path: mount } });
+  const st = document.getElementById('ksGalleryStatus');
+  if (st) st.textContent = r.ok ? `Mirrored ${r.copied} files to ${r.target} (nothing wiped)` : (r.error || 'USB copy failed');
+});
+document.getElementById('ksClearTrash')?.addEventListener('click', async () => {
+  const name = prompt('Exact filename to delete from gallery:', '');
+  if (!name) return;
+  await ksDelete(name);
+});
 
 boot();
