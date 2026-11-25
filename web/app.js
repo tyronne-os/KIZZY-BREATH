@@ -755,9 +755,20 @@ bindSceneSlots();
 const REALISM = { standard: { steps: 20, cfg: 6.5 }, high: { steps: 30, cfg: 7 }, max: { steps: 40, cfg: 7.5 } };
 /* Per-model limits. Switching the model in the composer rewrites every control to these maximums. */
 const DIFF_MODELS = {
-  'sdxl-image':    { label: 'SDXL · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Up to 1024² · 50 steps' },
+  // Image models — available for text-to-image AND image-to-image
+  'sdxl-image':           { label: 'SDXL Base 1.0 (default)',      kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Up to 1024² · 50 steps' },
+  'diffusion/juggernaut-xl-v10': { label: 'Juggernaut XL v10 (photoreal)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Photoreal people, skin, detail' },
+  'diffusion/realistic-vision-xl': { label: 'Realistic Vision XL v5 (cinematic)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Cinematic realism, film look' },
+  'diffusion/pony-v6':    { label: 'Pony Diffusion V6 XL (versatile)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Anime/semi-real, versatile' },
+  'diffusion/dreamshaper-xl': { label: 'DreamShaper XL 1.0 (general)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'General photorealism' },
+  'diffusion/flux-dev':   { label: 'FLUX.1-dev (12B, highest detail)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Highest detail · needs 24GB+' },
+  'diffusion/flux-schnell': { label: 'FLUX.1-schnell (4-step, fast)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: '4-step fast · good quality' },
+  'diffusion/animagine-xl': { label: 'Animagine XL 3.1 (anime HQ)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Anime, high quality' },
+  // Video models — text-to-video AND image-to-video (first/last frame)
   'sdxl-sequence': { label: 'SDXL · frame sequence (video)', kind: 'video', maxW: 1024, maxH: 768, maxSteps: 40, maxFps: 12, maxFrames: 32, maxSeconds: 300, needs: 'base', note: 'Up to 5 min in parts · 12 fps · 40 steps' },
-  'svd':           { label: 'SVD · true motion (needs weights)', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 8, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Native 25-frame motion · 8 fps' },
+  'diffusion/svd':   { label: 'SVD (video, true motion)', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 8, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Native 25-frame motion · 8 fps' },
+  'diffusion/ltx-video': { label: 'LTX Video (real-time, 24fps)', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 24, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Real-time 24 fps · true motion' },
+  'diffusion/wan2.1': { label: 'Wan 2.1 (video, 480p/720p)', kind: 'video', maxW: 1024, maxH: 768, maxSteps: 50, maxFps: 16, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Strong motion · 480p/720p' },
 };
 window.DIFF_CAPS = { images: true, video: false };
 async function loadDiffCaps() {

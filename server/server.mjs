@@ -1137,6 +1137,19 @@ const MODEL_CATALOG = [
   { id: 'local/qwen35-4b-uncensored', label: 'Qwen3.5 4B Uncensored (local, verified)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/phi-4-mini-heretic', label: 'Phi-4 Mini Heretic (low refusal)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/dolphin3-qwen2.5-3b', label: 'Dolphin3 Qwen2.5 3B (roleplay)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
+
+  // Diffusion models (image/video) — GGUF/safetensors from Hugging Face.
+  // These run on Storyville (ComfyUI) if weights are present, or local via stable-diffusion.cpp.
+  { id: 'diffusion/juggernaut-xl-v10', label: 'Juggernaut XL v10 (photoreal, people, skin)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/realistic-vision-xl', label: 'Realistic Vision XL v5 (cinematic realism)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/pony-v6', label: 'Pony Diffusion V6 XL (anime/semi-real, versatile)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/dreamshaper-xl', label: 'DreamShaper XL 1.0 (general photorealism)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/flux-dev', label: 'FLUX.1-dev (12B, highest detail, needs 24GB+)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/flux-schnell', label: 'FLUX.1-schnell (4-step, fast, good quality)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/animagine-xl', label: 'Animagine XL 3.1 (anime, high quality)', group: 'diffusion', kind: 'image', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/svd', label: 'SVD (video, true motion, needs weights)', group: 'diffusion', kind: 'video', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/ltx-video', label: 'LTX Video (real-time video, 24fps)', group: 'diffusion', kind: 'video', provider: 'kaggle', heavy: true },
+  { id: 'diffusion/wan2.1', label: 'Wan 2.1 (video, 480p/720p, strong motion)', group: 'diffusion', kind: 'video', provider: 'kaggle', heavy: true },
   { id: 'voice/kokoro', label: 'Kokoro (local voice)', group: 'local', kind: 'voice', provider: 'local', heavy: false },
   { id: 'voice/chatterbox', label: 'Chatterbox (local expressive voice)', group: 'local', kind: 'voice', provider: 'local', heavy: false },
 
