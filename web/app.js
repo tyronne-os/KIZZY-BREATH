@@ -898,6 +898,24 @@ document.getElementById('composerHandle')?.addEventListener('click', () => {
   applyComposerHandle();
 });
 applyComposerHandle();
+/* Per-section fold arrows: mode/expert/model row and speak/tokens row fold independently. */
+function applyFolds() {
+  const c = document.querySelector('.composer');
+  if (!c) return;
+  // Default: mode row and speak row start folded so the chat has room; null = folded.
+  const isFolded = (k) => { const v = localStorage.getItem('kizzy.fold.' + k); return v === null ? true : v === '1'; };
+  c.classList.toggle('fold-top', isFolded('top'));
+  c.classList.toggle('fold-meta', isFolded('meta'));
+  c.classList.toggle('fold-settings', isFolded('settings'));
+}
+document.querySelectorAll('.secArrow[data-fold]').forEach((b) => b.addEventListener('click', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const k = 'kizzy.fold.' + b.dataset.fold;
+  const folded = localStorage.getItem(k) === null ? true : localStorage.getItem(k) === '1';
+  localStorage.setItem(k, folded ? '0' : '1');
+  applyFolds();
+}));
+applyFolds();
 let VIDEO_MAX_FRAMES = 32; // SDXL-sequence cap; applyModelCaps() overrides per model
 function setCreateKind(kind) {
   window.CREATE_KIND = kind;
@@ -907,6 +925,7 @@ function setCreateKind(kind) {
   const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
   const sc = document.querySelector('.sceneSlots'); if (sc) sc.style.display = kind === 'video' ? 'inline-flex' : 'none';
   if (kind !== 'chat') populateModelSelect(kind);
+  if (kind !== 'chat') { localStorage.setItem('kizzy.fold.settings', '0'); applyFolds(); }
   updateLenLabel();
 
   const input = document.getElementById('input');

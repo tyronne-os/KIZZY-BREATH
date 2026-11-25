@@ -970,3 +970,22 @@ details.kwMenu > .kwLabel {
 .composer.tools-hidden details.refImagesBar,
 .composer.tools-hidden .composerTop,
 .composer.tools-hidden .composerMeta{display:none}
+/* Fold arrows on every composer section */
+.secArrow{background:none;border:1px solid var(--line);border-radius:6px;color:var(--gold);cursor:pointer;width:22px;height:20px;line-height:1;font-size:11px;padding:0;flex:0 0 auto;transition:transform .15s}
+.secArrow:hover{border-color:var(--gold-line);background:var(--gold-soft)}
+.composer.fold-top .composerTop .secArrow{transform:rotate(-90deg)}
+.composer.fold-meta .composerMeta .secArrow{transform:rotate(-90deg)}
+.composer.fold-top .composerTop > :not(.secArrow){display:none}
+.composer.fold-meta .composerMeta > :not(.secArrow){display:none}
+/* details sections: arrow on the right of the summary */
+details.kwMenu > summary::before,details.showMeBar > summary::before,details.refImagesBar > summary::before{content:none}
+details.kwMenu > summary::after,details.showMeBar > summary::after,details.refImagesBar > summary::after{content:"▸";margin-left:auto;color:var(--gold);transition:transform .15s;display:inline-block}
+details.kwMenu[open] > summary::after,details.showMeBar[open] > summary::after,details.refImagesBar[open] > summary::after{transform:rotate(90deg)}
+/* composer handle label */
+.composerHandleLabel{flex:1}
+.createKinds + .secArrow{margin-left:auto}
+.composer.fold-settings .createSettings{display:none}
+.composer.fold-settings .createBar > .secArrow{transform:rotate(-90deg)}
+.createSettings{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+details.kwMenu > summary,details.showMeBar > summary,details.refImagesBar > summary{padding:4px 10px}
+details.kwMenu,details.showMeBar,details.refImagesBar{margin-top:4px}

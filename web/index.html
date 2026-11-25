@@ -153,6 +153,8 @@
               <button class="ckind" data-create="image" title="Generate an image in the previewer">🖼 Image</button>
               <button class="ckind" data-create="video" title="Generate a video clip in the previewer">🎬 Video</button>
             </div>
+            <button class="secArrow" type="button" data-fold="settings" title="Hide / show model, ratio, realism, length and reference controls">▾</button>
+            <div class="createSettings" id="createSettings">
             <select id="cModel" class="ckSelect" title="Model — switching it updates every limit below to that model's maximums"></select>
             <select id="cRatio" class="ckSelect" title="Aspect ratio">
               <option value="1024x1024">1:1 · 1024</option>
@@ -191,6 +193,7 @@
               </select>
             </span>
             <span class="createHint" id="createHint"></span>
+            </div>
           </div>
           <textarea id="input" rows="1" placeholder="Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)"></textarea>
           <div class="composerActions">
@@ -256,6 +259,7 @@
           </div>
         </details>
         <div class="composerMeta">
+          <button class="secArrow" type="button" data-fold="meta" title="Hide / show speak, read-aloud and tokens row">▾</button>
           <label class="switchline" title="Speak every reply">
             <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
           </label>
@@ -269,6 +273,7 @@
           <button class="composerCollapse" id="composerCollapse" title="Collapse / expand the tool row">▾</button>
         </div>
         <div class="composerTop">
+          <button class="secArrow" type="button" data-fold="top" title="Hide / show mode, expert, model and staff row">▾</button>
           <button class="composerMode" id="modeBtn" title="Mode — click to cycle: CHAT · KIZZY · TASK · WORK · TJ · RESEARCH · WRITE · BERYL">
             <span class="modePill" id="modePill">CHAT</span><span class="modeDot" id="modeDot"></span>
           </button>
