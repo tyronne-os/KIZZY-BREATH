@@ -1,0 +1,10 @@
+{
+  "ollama_base_url": "https://due-piano-bears-intranet.trycloudflare.com/v1",
+  "comfyui_url": "https://tip-symantec-document-wax.trycloudflare.com",
+  "model": "huihui_ai/qwen2.5-abliterate:3b",
+  "started_at": 1795631575.7570662,
+  "tunnel_method": "cloudflared",
+  "last_heartbeat": 1795637646.33567,
+  "idle_minutes": 101.2,
+  "ts": 1795637646.3360019
+}
