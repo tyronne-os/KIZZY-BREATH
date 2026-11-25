@@ -159,9 +159,10 @@
               <option value="576x1024">9:16 · 576×1024</option>
             </select>
             <select id="cQuality" class="ckSelect" title="Realism — more steps = more photoreal detail, slower">
-              <option value="standard">Standard realism · 20</option>
-              <option value="high" selected>High realism · 30</option>
-              <option value="max">Max realism · 40</option>
+              <option value="standard">Standard · 20 steps</option>
+              <option value="high" selected>High · 30 steps</option>
+              <option value="max">Max · 40 steps</option>
+              <option value="seedance">Seedance · 50 steps · Karras</option>
             </select>
             <span class="modelCaps" id="modelCaps"></span>
             <span class="vidOnly vidRow" id="cVidWrap" style="display:none">
@@ -593,6 +594,20 @@
         <div class="vcRow"><span class="vcLabel">Thinking</span><span class="vcVal" id="vcThinking">—</span></div>
         <div class="vcRow"><span class="vcLabel">Speaking</span><span class="vcVal" id="vcSpeaking">—</span></div>
         <div class="vcRow"><span class="vcLabel">Tools</span><span class="vcVal" id="vcTools">—</span></div>
+      </div>
+
+      <!-- Kizzy Show Me · TJ mode image generation -->
+      <div class="vcShowMe" id="vcShowMe">
+        <div class="vcShowMeHead">
+          <span class="vcShowMeLabel">📸 Kizzy Show Me</span>
+          <span class="vcShowMePill tj-only">TJ MODE</span>
+        </div>
+        <div class="vcShowMeControls">
+          <input type="text" id="showMePromptVC" class="showMeInput" placeholder="What should Kizzy show you? (e.g. 'her mood tonight', 'a scene', 'something naughty…')" />
+          <button class="btn vcBtn primary" id="showMeBtnVC" title="Generate image via Kaggle ComfyUI">Show Me</button>
+        </div>
+        <div class="vcShowMeGallery" id="showMeGalleryVC"></div>
+        <div class="vcShowMeStatus" id="showMeStatusVC"></div>
       </div>
 
       <!-- 7+ advanced voice features -->

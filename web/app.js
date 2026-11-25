@@ -803,7 +803,12 @@ function bindSceneSlots() {
 }
 document.addEventListener('DOMContentLoaded', bindSceneSlots);
 bindSceneSlots();
-const REALISM = { standard: { steps: 20, cfg: 6.5 }, high: { steps: 30, cfg: 7 }, max: { steps: 40, cfg: 7.5 } };
+const REALISM = { 
+  standard: { steps: 20, cfg: 6.5 }, 
+  high: { steps: 30, cfg: 7 }, 
+  max: { steps: 40, cfg: 7.5 },
+  seedance: { steps: 50, cfg: 8, denoise: 0.6, scheduler: 'karras', sampler: 'euler_a' } // Seedance-tier: max steps, higher cfg, Karras scheduler
+};
 /* Per-model limits. Switching the model in the composer rewrites every control to these maximums. */
 const DIFF_MODELS = {
   // Image models — available for text-to-image AND image-to-image
@@ -854,6 +859,8 @@ function applyModelCaps(id) {
   if (qSel) {
     const maxOpt = qSel.querySelector('option[value=max]');
     if (maxOpt) maxOpt.textContent = `Max realism · ${m.maxSteps}`;
+  const seedanceOpt = qSel.querySelector('option[value=seedance]');
+  if (seedanceOpt) seedanceOpt.textContent = `Seedance · ${Math.min(50, m.maxSteps)} steps`;
   }
   const rSel = document.getElementById('cRatio');
   if (rSel) {
@@ -884,7 +891,7 @@ function setCreateKind(kind) {
   const sc = document.querySelector('.sceneSlots'); if (sc) sc.style.display = kind === 'video' ? 'inline-flex' : 'none';
   if (kind !== 'chat') populateModelSelect(kind);
   updateLenLabel();
-  const kw = document.getElementById('kwMenu'); if (kw) kw.style.display = kind === 'chat' ? 'none' : '';
+
   const input = document.getElementById('input');
   if (input) input.placeholder = kind === 'chat'
     ? 'Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)'
@@ -895,6 +902,24 @@ document.getElementById('refImagesFile')?.addEventListener('change', (e) => { ad
 document.getElementById('refImagesFileLabel')?.addEventListener('dragover', (e) => { e.preventDefault(); e.currentTarget.classList.add('drag'); });
 document.getElementById('refImagesFileLabel')?.addEventListener('dragleave', (e) => { e.currentTarget.classList.remove('drag'); });
 document.getElementById('refImagesFileLabel')?.addEventListener('drop', (e) => { e.preventDefault(); e.currentTarget.classList.remove('drag'); addRefImages(e.dataTransfer.files); });
+document.getElementById('showMeBtnVC')?.addEventListener('click', async () => {
+  const prompt = (document.getElementById('showMePromptVC')?.value || '').trim();
+  if (!prompt) { document.getElementById('showMeStatusVC').textContent = 'Enter a prompt first'; return; }
+  const status = document.getElementById('showMeStatusVC');
+  status.textContent = 'Generating on Storyville…';
+  try {
+    const r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, width: 512, height: 512, steps: 20, cfg: 7 } });
+    if (r?.ok && r.url) {
+      status.textContent = '✅ Ready';
+      const g = document.getElementById('showMeGalleryVC');
+      g.innerHTML = `<img src="${r.url}" alt="creation" style="max-width:100%;border-radius:8px" />`;
+      if (typeof window.showMeAutoLoad === 'function') window.showMeAutoLoad(r.url);
+    } else {
+      status.textContent = '⚠ ' + (r?.error || 'failed');
+    }
+  } catch (e) { status.textContent = 'Error: ' + e.message; }
+});
+
 document.getElementById('showMeClear')?.addEventListener('click', () => {
   document.getElementById('showMeUrl').value = '';
   document.getElementById('showMePrompt').value = '';
@@ -967,7 +992,8 @@ async function createFromComposer(text, kind) {
   S.streaming = true;
   $('#sendBtn').disabled = true;
   const [rw, rh] = ($('#cRatio')?.value || '1024x1024').split('x').map(Number);
-  const real = REALISM[$('#cQuality')?.value || 'high'] || REALISM.high;
+  const qualityKey = $('#cQuality')?.value || 'high';
+  const real = REALISM[qualityKey] || REALISM.high;
   const modelId = window.DIFF_MODEL || 'sdxl-image';
   const kwPos = (document.getElementById('kwPos')?.value || '').trim();
   const refCount = window.REF_IMAGES.length;
@@ -985,10 +1011,14 @@ async function createFromComposer(text, kind) {
       if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
         // Single-shot clip (within the engine frame cap)
         const frames = Math.round(seconds * fps);
-        r = await api('/api/diffusion/video', { method: 'POST', body: { prompt, negative, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) } });
+        const vidBody = { prompt, negative, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) };
+  if (qualityKey === 'seedance') { vidBody.sampler = real.sampler; vidBody.scheduler = real.scheduler; vidBody.denoise = real.denoise; }
+  r = await api('/api/diffusion/video', { method: 'POST', body: vidBody });
       } else {
         // Long clip: background job, rendered as parts; previewer loads each part as it lands
-        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt, negative, seconds, refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg, firstImage: window.SCENE.first, lastImage: window.SCENE.last } });
+        const longBody = { prompt, negative, seconds, refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg };
+  if (qualityKey === 'seedance') { longBody.sampler = real.sampler; longBody.scheduler = real.scheduler; longBody.denoise = real.denoise; }
+  const started = await api('/api/diffusion/long', { method: 'POST', body: longBody });
         if (!started?.ok) throw new Error(started?.error || 'could not start long render');
         msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h on Storyville. Parts appear in the previewer as they finish.`;
         updateLastMessage();
@@ -1013,7 +1043,9 @@ async function createFromComposer(text, kind) {
         }
       }
     } else {
-      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, negative, width: rw, height: rh, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) } });
+      const imgBody = { prompt, negative, width: rw, height: rh, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) };
+  if (qualityKey === 'seedance') { imgBody.sampler = real.sampler; imgBody.scheduler = real.scheduler; imgBody.denoise = real.denoise; }
+  r = await api('/api/diffusion/generate', { method: 'POST', body: imgBody });
     }
     if (r?.ok && (r.url)) {
       msg.content = `✅ ${kind === 'video' ? 'Clip' : 'Image'} ready — loaded in the previewer.`;
