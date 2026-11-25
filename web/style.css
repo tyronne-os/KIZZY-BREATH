@@ -859,3 +859,19 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .ckLen{white-space:nowrap}
 .ckLen input[type=range]{width:auto;flex:1;min-width:140px}
 .createBar .sceneSlots{flex-basis:auto}
+/* length presets */
+.lenChips{display:inline-flex;gap:4px;flex-wrap:wrap}
+.lenChip{background:var(--panel);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:3px 10px;font-size:11px;cursor:pointer;font-family:var(--sans)}
+.lenChip:hover{color:var(--text);border-color:var(--line2)}
+.lenChip.on{color:var(--gold2);background:var(--gold-soft);border-color:var(--gold-line)}
+/* keyword menu (bottom of composer) */
+.kwMenu{margin:0 0 6px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);padding:6px 10px;font-size:12px}
+.kwMenu summary{cursor:pointer;color:var(--muted);list-style:none;padding:2px 0}
+.kwMenu summary::-webkit-details-marker{display:none}
+.kwMenu summary::before{content:"▸ ";color:var(--gold)}
+.kwMenu[open] summary::before{content:"▾ "}
+.kwLabel{display:block;margin-top:8px;color:var(--text);font-size:11px}
+.kwLabel span{color:var(--dim);margin-left:6px}
+.kwLabel textarea{display:block;width:100%;margin-top:4px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:12px var(--sans);resize:vertical;box-sizing:border-box}
+.kwLabel textarea:focus{border-color:var(--gold-line);outline:none}
+.kwHint{margin-top:6px;color:var(--dim);font-size:11px}

@@ -758,10 +758,11 @@ function setCreateKind(kind) {
   window.CREATE_KIND = kind;
   document.querySelectorAll('.ckind').forEach((b) => b.classList.toggle('on', b.dataset.create === kind));
   const hint = document.getElementById('createHint');
-  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Clip renders on Storyville (~1–3 min)' : 'Image renders on Storyville (~30 s)');
+  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Renders on Storyville · clips over 5 s run as background parts, stitched to one MP4' : 'Image renders on Storyville (~30 s)');
   const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
   const sc = document.querySelector('.sceneSlots'); if (sc) sc.style.display = kind === 'video' ? 'inline-flex' : 'none';
   updateLenLabel();
+  const kw = document.getElementById('kwMenu'); if (kw) kw.style.display = kind === 'chat' ? 'none' : '';
   const input = document.getElementById('input');
   if (input) input.placeholder = kind === 'chat'
     ? 'Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)'
@@ -779,6 +780,16 @@ function updateLenLabel() {
   lab.textContent = `${t} · ${frames} fr · ~${est} h`;
 }
 document.getElementById('cDur')?.addEventListener('input', updateLenLabel);
+function syncLenChips() {
+  const sec = Number(document.getElementById('cDur')?.value || 10);
+  document.querySelectorAll('.lenChip').forEach((b) => b.classList.toggle('on', Number(b.dataset.sec) === sec));
+}
+document.querySelectorAll('.lenChip').forEach((b) => b.addEventListener('click', () => {
+  const d = document.getElementById('cDur'); if (!d) return;
+  d.value = b.dataset.sec; d.dispatchEvent(new Event('input'));
+  syncLenChips();
+}));
+document.getElementById('cDur')?.addEventListener('input', syncLenChips);
 document.getElementById('cFps')?.addEventListener('change', updateLenLabel);
 
 async function createFromComposer(text, kind) {
@@ -793,6 +804,10 @@ async function createFromComposer(text, kind) {
   $('#sendBtn').disabled = true;
   const [rw, rh] = ($('#cRatio')?.value || '1024x1024').split('x').map(Number);
   const real = REALISM[$('#cQuality')?.value || 'high'] || REALISM.high;
+  const kwPos = (document.getElementById('kwPos')?.value || '').trim();
+  const kwNeg = (document.getElementById('kwNeg')?.value || '').trim();
+  const prompt = kwPos ? `${text}, ${kwPos}` : text;
+  const negative = kwNeg || undefined;
   const msg = S.messages[S.messages.length - 1];
   try {
     let r;
@@ -804,10 +819,10 @@ async function createFromComposer(text, kind) {
       if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
         // Single-shot clip (within the engine frame cap)
         const frames = Math.round(seconds * fps);
-        r = await api('/api/diffusion/video', { method: 'POST', body: { prompt: text, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
+        r = await api('/api/diffusion/video', { method: 'POST', body: { prompt, negative, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
       } else {
         // Long clip: background job, rendered as parts; previewer loads each part as it lands
-        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt: text, seconds, fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg, firstImage: window.SCENE.first, lastImage: window.SCENE.last } });
+        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt, negative, seconds, fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg, firstImage: window.SCENE.first, lastImage: window.SCENE.last } });
         if (!started?.ok) throw new Error(started?.error || 'could not start long render');
         msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h on Storyville. Parts appear in the previewer as they finish.`;
         updateLastMessage();
@@ -832,7 +847,7 @@ async function createFromComposer(text, kind) {
         }
       }
     } else {
-      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt: text, width: rw, height: rh, steps: real.steps, cfg: real.cfg } });
+      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, negative, width: rw, height: rh, steps: real.steps, cfg: real.cfg } });
     }
     if (r?.ok && (r.url)) {
       msg.content = `✅ ${kind === 'video' ? 'Clip' : 'Image'} ready — loaded in the previewer.`;

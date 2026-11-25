@@ -1487,7 +1487,7 @@ async function streamStoryville(messages, { model, temperature, maxTokens, cfg: 
           stream: true,
           options: { temperature: temperature ?? settings.temperature ?? 0.7, num_predict: maxTokens ?? 200 },
         }),
-        signal: signal || AbortSignal.timeout(600000), // 10 min — Storyville cold-start / slow generation
+        signal: signal || AbortSignal.timeout(1200000), // 20 min — Storyville cold-start / slow generation
       });
       if (!res.ok || !res.body) throw new Error(`Storyville generate ${res.status}`);
       const reader = res.body.getReader();
@@ -1541,7 +1541,7 @@ async function streamChat(messages, { model, temperature, maxTokens, tools = fal
     method: 'POST',
     headers: headersFor(cfg),
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(600000),
+    signal: AbortSignal.timeout(1200000),
   });
   if (!res.ok || !res.body) {
     const txt = await res.text().catch(() => '');
@@ -1633,7 +1633,7 @@ async function runAgent(req, res, messages, opts) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 30, cfg: 7 }),
-        signal: AbortSignal.timeout(600000),
+        signal: AbortSignal.timeout(1200000),
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok && d.url) {
@@ -1915,6 +1915,7 @@ const server = http.createServer(async (req, res) => {
 
       try {
         const promptId = await comfyuiSubmit(comfyuiUrl, {
+          negative: b.negative ? String(b.negative) : undefined,
           prompt,
           width,
           height,
@@ -1923,7 +1924,7 @@ const server = http.createServer(async (req, res) => {
           sampler,
           model,
         });
-        const imageFile = await comfyuiWaitAndFetch(comfyuiUrl, promptId, 120000);
+        const imageFile = await comfyuiWaitAndFetch(comfyuiUrl, promptId, 1200000);
         if (!imageFile) {
           return json(res, 504, { ok: false, error: 'ComfyUI timeout waiting for image' });
         }
@@ -2022,7 +2023,7 @@ const server = http.createServer(async (req, res) => {
           const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-video' }), signal: AbortSignal.timeout(30000) });
           if (!r.ok) throw new Error(`submit ${r.status}`);
           const d = await r.json();
-          const out = await comfyuiWaitAndFetch(base, d.prompt_id, 240000);
+          const out = await comfyuiWaitAndFetch(base, d.prompt_id, 1200000);
           if (!out) throw new Error('video render timeout');
           const buf = await comfyuiFetchImage(base, out);
           const name = `kizzy_video_${stamp}_${out.replace(/[^a-z0-9._-]/gi,'_')}`;
@@ -2046,7 +2047,7 @@ const server = http.createServer(async (req, res) => {
           const r = await fetch(`${base}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: workflow, client_id: 'kizzy-video' }), signal: AbortSignal.timeout(30000) });
           if (!r.ok) throw new Error(`frame ${i} submit ${r.status}`);
           const d = await r.json();
-          const f = await comfyuiWaitAndFetch(base, d.prompt_id, 120000);
+          const f = await comfyuiWaitAndFetch(base, d.prompt_id, 1200000);
           if (!f) throw new Error(`frame ${i} timeout`);
           const buf = await comfyuiFetchImage(base, f);
           const fp = path.join(outDir, `_kf_${stamp}_${String(i).padStart(3,'0')}.png`);
@@ -2174,7 +2175,7 @@ const server = http.createServer(async (req, res) => {
               } else {
                 pid = await comfyuiSubmit(base, { prompt, width, height, steps, cfg, sampler: 'euler', model: 'sd_xl_base_1.0.safetensors', negative });
               }
-              const f = await comfyuiWaitAndFetch(base, pid, 180000);
+              const f = await comfyuiWaitAndFetch(base, pid, 1200000);
               if (!f) throw new Error(`frame ${job.done + 1} timed out`);
               const buf = await comfyuiFetchImage(base, f);
               const fp = path.join(outDir, `_lf_${job.id}_${String(job.done).padStart(5, '0')}.png`);
@@ -3289,7 +3290,7 @@ if (req.method === 'POST' && p === '/api/experts') {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ prompt, width: 1024, height: 1024, steps: 30, cfg: 7 }),
-              signal: AbortSignal.timeout(600000),
+              signal: AbortSignal.timeout(1200000),
             });
             const d = await r.json().catch(() => ({}));
             if (r.ok && d.ok && d.url) {

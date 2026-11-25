@@ -171,6 +171,13 @@
                 <span id="cDurLabel">Length 10 s</span>
                 <input type="range" id="cDur" min="10" max="300" step="5" value="10" />
               </label>
+              <span class="lenChips" id="lenChips">
+                <button type="button" class="lenChip on" data-sec="10">10s</button>
+                <button type="button" class="lenChip" data-sec="30">30s</button>
+                <button type="button" class="lenChip" data-sec="60">1m</button>
+                <button type="button" class="lenChip" data-sec="180">3m</button>
+                <button type="button" class="lenChip" data-sec="300">5m</button>
+              </span>
               <select id="cFps" class="ckSelect" title="Frames per second — higher = smoother, shorter max length">
                 <option value="6" selected>6 fps</option>
                 <option value="8">8 fps</option>
@@ -193,6 +200,16 @@
             </button>
           </div>
         </div>
+        <details class="kwMenu" id="kwMenu">
+          <summary>Keywords — positive &amp; negative (creation modes)</summary>
+          <label class="kwLabel">Positive keywords <span>added to the prompt</span>
+            <textarea id="kwPos" rows="1" placeholder="e.g. photoreal, natural skin texture, soft window light, 35mm, shallow depth of field"></textarea>
+          </label>
+          <label class="kwLabel">Negative keywords <span>what to avoid</span>
+            <textarea id="kwNeg" rows="1" placeholder="e.g. cartoon, plastic skin, blur, extra fingers, watermark"></textarea>
+          </label>
+          <div class="kwHint">Leave negative empty to use the built-in realism negative list.</div>
+        </details>
         <div class="composerMeta">
           <label class="switchline" title="Speak every reply">
             <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
