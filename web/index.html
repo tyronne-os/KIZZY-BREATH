@@ -212,6 +212,47 @@
           </label>
           <div class="kwHint">Leave negative empty to use the built-in realism negative list.</div>
         </details>
+        <!-- Show Me: URL/video clip reference + prompt -->
+        <div class="showMeBar" id="showMeBar">
+          <div class="showMeHead">
+            <span class="showMeLabel">🔗 Show Me — reference & inspiration</span>
+            <button class="showMeToggle" id="showMeToggle" title="Collapse/expand">▾</button>
+          </div>
+          <div class="showMeBody">
+            <label class="showMeUrl">
+              <input type="url" id="showMeUrl" placeholder="Paste image/video URL here (or drag a file below)…" spellcheck="false" />
+            </label>
+            <label class="showMeFile" id="showMeFileLabel">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Drop file or click</span>
+              <input type="file" id="showMeFile" accept="image/*,video/*" hidden />
+            </label>
+            <div class="showMePreview" id="showMePreview"></div>
+            <input type="text" id="showMePrompt" class="showMeInput" placeholder="What should Kizzy create? (e.g. 'a scene inspired by this', 'her mood tonight', 'same composition, different lighting…')" />
+            <div class="showMeActions">
+              <button class="btn primary" id="showMeBtn" title="Create image from reference + prompt">Create Image</button>
+              <button class="btn" id="showMeVideoBtn" title="Create video clip from reference + prompt">Create Video</button>
+              <button class="btn ghost" id="showMeClear" title="Clear reference and prompt">Clear</button>
+            </div>
+            <div class="showMeStatus" id="showMeStatus"></div>
+          </div>
+        </div>
+        <!-- Ref Images: up to 10 thumbnails for consistency locking (IP-Adapter / ControlNet style) -->
+        <div class="refImagesBar" id="refImagesBar">
+          <div class="refImagesHead">
+            <span class="refImagesLabel">📌 Ref Images — consistency lock (max 10)</span>
+            <button class="refImagesToggle" id="refImagesToggle" title="Collapse/expand">▾</button>
+          </div>
+          <div class="refImagesBody">
+            <label class="refImagesFile" id="refImagesFileLabel">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Add ref images (click or drop)</span>
+              <input type="file" id="refImagesFile" accept="image/*" multiple hidden />
+            </label>
+            <div class="refImagesGrid" id="refImagesGrid"></div>
+            <div class="refImagesHint">Drag to reorder. Click ✕ to remove. Used as IP-Adapter/ControlNet references for consistent characters/scenes.</div>
+          </div>
+        </div>
         <div class="composerMeta">
           <label class="switchline" title="Speak every reply">
             <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
@@ -547,19 +588,7 @@
         </select>
       </div>
 
-      <!-- Kizzy Show Me · TJ mode image generation -->
-      <div class="vcShowMe" id="vcShowMe">
-        <div class="vcShowMeHead">
-          <span class="vcShowMeLabel">📸 Kizzy Show Me</span>
-          <span class="vcShowMePill tj-only">TJ MODE</span>
-        </div>
-        <div class="vcShowMeControls">
-          <input type="text" id="showMePrompt" class="showMeInput" placeholder="What should Kizzy show you? (e.g. 'her mood tonight', 'a scene', 'something naughty…')" />
-          <button class="btn vcBtn primary" id="showMeBtn" title="Generate image via Kaggle ComfyUI">Show Me</button>
-        </div>
-        <div class="vcShowMeGallery" id="showMeGallery"></div>
-        <div class="vcShowMeStatus" id="showMeStatus"></div>
-      </div>
+
 
       <div class="vcActivity" id="vcActivity">
         <div class="vcRow"><span class="vcLabel">Listening</span><span class="vcVal" id="vcListening">—</span></div>

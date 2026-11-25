@@ -725,6 +725,57 @@ function autosize() {
 /* Creation bar: Chat / Image / Video. Image+Video render in place on Storyville
    and load into the center previewer; Chat keeps the normal LLM path. */
 window.CREATE_KIND = 'chat';
+window.REF_IMAGES = []; // array of {dataUrl, name, size, type}
+function renderRefImages() {
+  const grid = document.getElementById('refImagesGrid');
+  if (!grid) return;
+  grid.innerHTML = window.REF_IMAGES.map((r, i) => `
+    <div class="refImg" data-i="${i}" draggable="true">
+      <img src="${r.dataUrl}" alt="${r.name}" title="${r.name} (${Math.round(r.size/1024)} KB)" />
+      <button class="refImgDel" title="Remove" data-i="${i}">✕</button>
+      <span class="refImgIdx">${i+1}</span>
+    </div>
+  `).join('');
+  if (!window.REF_IMAGES.length) {
+    grid.innerHTML = '<div class="refImgEmpty">No reference images. Click to add up to 10.</div>';
+  }
+  // click to remove
+  grid.querySelectorAll('.refImgDel').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const i = Number(b.dataset.i);
+    window.REF_IMAGES.splice(i, 1);
+    renderRefImages();
+  }));
+  // drag to reorder
+  let dragIdx = null;
+  grid.querySelectorAll('.refImg').forEach((el) => {
+    el.addEventListener('dragstart', (e) => { dragIdx = Number(el.dataset.i); e.dataTransfer.effectAllowed = 'move'; });
+    el.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; });
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const dropIdx = Number(el.dataset.i);
+      if (dragIdx !== null && dragIdx !== dropIdx) {
+        const [moved] = window.REF_IMAGES.splice(dragIdx, 1);
+        window.REF_IMAGES.splice(dropIdx, 0, moved);
+        renderRefImages();
+      }
+      dragIdx = null;
+    });
+    el.addEventListener('dragend', () => { dragIdx = null; });
+  });
+}
+function addRefImages(files) {
+  for (const f of files) {
+    if (window.REF_IMAGES.length >= 10) break;
+    if (!f.type.startsWith('image/')) continue;
+    const reader = new FileReader();
+    reader.onload = () => {
+      window.REF_IMAGES.push({ dataUrl: reader.result, name: f.name, size: f.size, type: f.type });
+      renderRefImages();
+    };
+    reader.readAsDataURL(f);
+  }
+}
 window.SCENE = { first: null, last: null };
 function bindSceneSlots() {
   ['first', 'last'].forEach((which) => {
@@ -840,6 +891,59 @@ function setCreateKind(kind) {
     : `Describe the ${kind} — Send renders it in the previewer (⏎)`;
 }
 document.querySelectorAll('.ckind').forEach((b) => b.addEventListener('click', () => setCreateKind(b.dataset.create)));
+document.getElementById('refImagesFile')?.addEventListener('change', (e) => { addRefImages(e.target.files); e.target.value = ''; });
+document.getElementById('refImagesFileLabel')?.addEventListener('dragover', (e) => { e.preventDefault(); e.currentTarget.classList.add('drag'); });
+document.getElementById('refImagesFileLabel')?.addEventListener('dragleave', (e) => { e.currentTarget.classList.remove('drag'); });
+document.getElementById('refImagesFileLabel')?.addEventListener('drop', (e) => { e.preventDefault(); e.currentTarget.classList.remove('drag'); addRefImages(e.dataTransfer.files); });
+document.getElementById('showMeToggle')?.addEventListener('click', () => {
+  const body = document.querySelector('#showMeBar .showMeBody');
+  if (body) body.style.display = body.style.display === 'none' ? '' : 'none';
+  document.getElementById('showMeToggle').textContent = body.style.display === 'none' ? '▸' : '▾';
+});
+document.getElementById('showMeClear')?.addEventListener('click', () => {
+  document.getElementById('showMeUrl').value = '';
+  document.getElementById('showMePrompt').value = '';
+  document.getElementById('showMePreview').innerHTML = '';
+  window.SHOWME_FILE = null;
+});
+document.getElementById('showMeFile')?.addEventListener('change', (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  window.SHOWME_FILE = f;
+  const preview = document.getElementById('showMePreview');
+  preview.innerHTML = '';
+  if (f.type.startsWith('image/')) {
+    const img = document.createElement('img');
+    img.src = URL.createObjectURL(f);
+    preview.appendChild(img);
+  } else if (f.type.startsWith('video/')) {
+    const vid = document.createElement('video');
+    vid.src = URL.createObjectURL(f);
+    vid.controls = true;
+    preview.appendChild(vid);
+  }
+  e.target.value = '';
+});
+document.getElementById('showMeUrl')?.addEventListener('input', (e) => {
+  const url = e.target.value.trim();
+  const preview = document.getElementById('showMePreview');
+  if (url) {
+    const isVideo = /\.(mp4|webm|mov|avi)$/i.test(url);
+    preview.innerHTML = isVideo
+      ? `<video src="${url}" controls style="max-width:120px;max-height:120px"></video>`
+      : `<img src="${url}" style="max-width:120px;max-height:120px">`;
+    window.SHOWME_FILE = null;
+  } else {
+    preview.innerHTML = '';
+  }
+});
+
+document.getElementById('refImagesToggle')?.addEventListener('click', () => {
+  const body = document.querySelector('#refImagesBar .refImagesBody');
+  if (body) body.style.display = body.style.display === 'none' ? '' : 'none';
+  document.getElementById('refImagesToggle').textContent = body.style.display === 'none' ? '▸' : '▾';
+});
+
 function updateLenLabel() {
   const sec = Number(document.getElementById('cDur')?.value || 10);
   const fps = Number(document.getElementById('cFps')?.value || 6);
@@ -877,6 +981,7 @@ async function createFromComposer(text, kind) {
   const real = REALISM[$('#cQuality')?.value || 'high'] || REALISM.high;
   const modelId = window.DIFF_MODEL || 'sdxl-image';
   const kwPos = (document.getElementById('kwPos')?.value || '').trim();
+  const refCount = window.REF_IMAGES.length;
   const kwNeg = (document.getElementById('kwNeg')?.value || '').trim();
   const prompt = kwPos ? `${text}, ${kwPos}` : text;
   const negative = kwNeg || undefined;
@@ -891,10 +996,10 @@ async function createFromComposer(text, kind) {
       if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
         // Single-shot clip (within the engine frame cap)
         const frames = Math.round(seconds * fps);
-        r = await api('/api/diffusion/video', { method: 'POST', body: { prompt, negative, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg } });
+        r = await api('/api/diffusion/video', { method: 'POST', body: { prompt, negative, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) } });
       } else {
         // Long clip: background job, rendered as parts; previewer loads each part as it lands
-        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt, negative, seconds, fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg, firstImage: window.SCENE.first, lastImage: window.SCENE.last } });
+        const started = await api('/api/diffusion/long', { method: 'POST', body: { prompt, negative, seconds, refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg, firstImage: window.SCENE.first, lastImage: window.SCENE.last } });
         if (!started?.ok) throw new Error(started?.error || 'could not start long render');
         msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h on Storyville. Parts appear in the previewer as they finish.`;
         updateLastMessage();
@@ -919,7 +1024,7 @@ async function createFromComposer(text, kind) {
         }
       }
     } else {
-      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, negative, width: rw, height: rh, steps: real.steps, cfg: real.cfg } });
+      r = await api('/api/diffusion/generate', { method: 'POST', body: { prompt, negative, width: rw, height: rh, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) } });
     }
     if (r?.ok && (r.url)) {
       msg.content = `✅ ${kind === 'video' ? 'Clip' : 'Image'} ready — loaded in the previewer.`;
