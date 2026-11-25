@@ -836,11 +836,13 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .ks-toolbar { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
 .ks-toolbar button { padding: 7px 10px; border-radius: 7px; border: 1px solid #2a2a34; background: #17171f; color: #c9c6bf; font-size: 10px; cursor: pointer; }
 
-/* ============ CREATION BAR (chat composer: Chat / Image / Video) ============ */
-.createBar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 4px 8px; }
-.createKinds { display:inline-flex; background:rgba(255,255,255,.04); border:1px solid rgba(212,175,55,.18); border-radius:999px; padding:3px; }
-.ckind { background:transparent; border:0; color:#b9b3c7; padding:6px 13px; border-radius:999px; font-size:13px; cursor:pointer; }
-.ckind:hover { color:#f4e7b0; }
-.ckind.on { background:linear-gradient(135deg,#e7c25a,#b8862b); color:#1a1305; font-weight:600; }
-.ckSelect { background:rgba(255,255,255,.04); color:#d8d2e6; border:1px solid rgba(212,175,55,.16); border-radius:10px; padding:6px 10px; font-size:12px; }
-.createHint { font-size:12px; color:#8f88a6; margin-left:4px; }
+/* ============ CREATION BAR (chat composer: Chat / Image / Video) — uses the app's own tokens ============ */
+.createBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 2px 6px}
+.createKinds{display:inline-flex;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px}
+.ckind{background:none;border:1px solid transparent;color:var(--muted);padding:4px 11px;border-radius:999px;font-size:12px;cursor:pointer;font-family:var(--sans);transition:border-color .15s,background .15s,color .15s}
+.ckind:hover{color:var(--text);border-color:var(--line)}
+.ckind.on{color:var(--gold2);background:var(--gold-soft);border-color:var(--gold-line)}
+.ckSelect{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:11px;font-family:var(--sans);cursor:pointer}
+.ckSelect:focus{border-color:var(--gold-line);outline:none}
+.ckSelect option{background:var(--panel2);color:var(--text)}
+.createHint{font-size:11px;color:var(--dim);margin-left:2px}
