@@ -376,6 +376,13 @@ function startStoryville() {
         const stopBtn = document.getElementById('storyvilleStop');
         if (startBtn) startBtn.style.display = 'none';
         if (stopBtn) stopBtn.style.display = 'inline';
+        // Show progress indicator
+        const progress = document.getElementById('storyvilleProgress');
+        if (progress) {
+          progress.style.display = 'block';
+          const pb = progress.querySelector('.progress-bar');
+          if (pb) { pb.style.width = '20%'; pb.style.background = '#fd7e14'; }
+        }
       }
     })
     .catch(() => toast('Failed to start Storyville', 'err'));
