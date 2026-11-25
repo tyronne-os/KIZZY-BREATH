@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-KIZZY voice service — Kokoro-82M local TTS + voice studio.
-Binds 127.0.0.1:8096. No cloud. Female voices only.
+KIZZY voice service — multi-engine TTS (Kokoro default, VibeVoice-Realtime optional).
+Binds 127.0.0.1:8096. No cloud. Female voices prioritized.
 
   GET  /health
   GET  /voices
   GET  /studio
-  POST /studio        {baseVoice, blendVoice, blendRatio, mastering, speed}
-  POST /tts           {text, voice?, blend?, ratio?, mastering?, speed?} -> audio/wav
+  POST /studio        {baseVoice, blendVoice, blendRatio, mastering, speed, engine}
+  POST /tts           {text, voice?, blend?, ratio?, mastering?, speed?, engine?} -> audio/wav
   POST /say           {text} -> plays through the default sink (server-side)
 """
 import io
@@ -21,10 +21,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "pylibs"))
+sys.path.insert(0, os.path.join(ROOT, "tools", "VibeVoice"))
 
 MODEL = os.path.join(ROOT, "voices", "kokoro-v1.0.onnx")
 VOICES = os.path.join(ROOT, "voices", "voices-v1.0.bin")
 STUDIO_FILE = os.path.join(ROOT, "data", "voice-studio.json")
+VIBEVOICE_MODEL = os.path.join(ROOT, "models", "vibevoice-realtime-0.5b")
 PORT = int(os.environ.get("KIZZY_VOICE_PORT", "8096"))
 
 STUDIO = {
@@ -33,10 +35,13 @@ STUDIO = {
     "blendRatio": 0.35,
     "mastering": "max_realism",
     "speed": 1.0,
+    "engine": "kokoro",  # kokoro | vibevoice
 }
 
 _kokoro = None
 _engine_error = None
+_vibevoice = None
+_vibevoice_error = None
 
 
 def load_studio():
@@ -58,7 +63,6 @@ def kokoro():
     if _kokoro is None:
         try:
             from kokoro_onnx import Kokoro
-
             _kokoro = Kokoro(MODEL, VOICES)
             _engine_error = None
         except Exception as e:  # noqa: BLE001
@@ -67,17 +71,48 @@ def kokoro():
     return _kokoro
 
 
+def vibevoice_ready():
+    return os.path.isdir(VIBEVOICE_MODEL) and os.path.exists(os.path.join(VIBEVOICE_MODEL, "model.safetensors"))
+
+
+def vibevoice():
+    global _vibevoice, _vibevoice_error
+    if _vibevoice is not None:
+        return _vibevoice
+    try:
+        import torch
+        from vibevoice.modular.modeling_vibevoice_streaming_inference import VibeVoiceStreamingForConditionalGenerationInference
+        from vibevoice.processor.vibevoice_streaming_processor import VibeVoiceStreamingProcessor
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        processor = VibeVoiceStreamingProcessor.from_pretrained(VIBEVOICE_MODEL)
+        model = VibeVoiceStreamingForConditionalGenerationInference.from_pretrained(
+            VIBEVOICE_MODEL, torch_dtype=dtype, device_map=device if device == "cuda" else None,
+        )
+        if device == "cpu":
+            model = model.to(device)
+        model.eval()
+        _vibevoice = (processor, model, device)
+        _vibevoice_error = None
+        return _vibevoice
+    except Exception as e:  # noqa: BLE001
+        _vibevoice_error = str(e)
+        raise
+
+
 def female_voices():
-    """Kokoro voice ids encode language + gender: <lang><f|m>_<name>."""
     try:
         ids = kokoro().get_voices()
     except Exception:
-        return []
+        ids = []
     out = []
     for v in ids:
         if len(v) > 2 and v[1] == "f":
-            out.append({"id": v, "label": label_for(v)})
-    return sorted(out, key=lambda x: x["id"])
+            out.append({"id": v, "label": label_for(v), "engine": "kokoro"})
+    # Premium/experimental voices
+    if vibevoice_ready():
+        out.insert(0, {"id": "vibevoice-realtime", "label": "VibeVoice Realtime · HF (premium streaming)", "engine": "vibevoice"})
+    return out
 
 
 LANG = {"a": "US", "b": "UK", "f": "FR", "h": "IN", "j": "JP", "z": "CN", "e": "ES", "p": "PT", "i": "IT"}
@@ -91,7 +126,6 @@ def label_for(v):
 
 def voice_vector(voice=None, blend=None, ratio=None):
     import numpy as np
-
     k = kokoro()
     base = voice or STUDIO["baseVoice"]
     blend_v = blend if blend is not None else STUDIO.get("blendVoice")
@@ -107,7 +141,6 @@ def voice_vector(voice=None, blend=None, ratio=None):
 
 def master(pcm: bytes, sr: int, mode: str) -> bytes:
     import numpy as np
-
     w = wave.open(io.BytesIO(pcm), "r")
     raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
     ch = w.getnchannels()
@@ -128,14 +161,12 @@ def master(pcm: bytes, sr: int, mode: str) -> bytes:
     return out.getvalue()
 
 
-def synth(text, voice=None, blend=None, ratio=None, speed=None, mastering=None):
+def synth_kokoro(text, voice=None, blend=None, ratio=None, speed=None, mastering=None):
     import numpy as np
-
     k = kokoro()
     vec = voice_vector(voice, blend, ratio)
     sp = float(speed if speed is not None else STUDIO.get("speed", 1.0))
     md = mastering or STUDIO.get("mastering", "max_realism")
-    # engine-level fallback: retry with a safe line, then with the default voice
     attempts = [(text, vec), ("Hmm, let me say that again.", vec), ("Hey there.", None)]
     samples, sr = None, 24000
     last = None
@@ -158,6 +189,52 @@ def synth(text, voice=None, blend=None, ratio=None, speed=None, mastering=None):
         w.setframerate(sr)
         w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 32767)) for s in arr))
     return master(buf.getvalue(), sr, md)
+
+
+def synth_vibevoice(text, speed=None, mastering=None):
+    import numpy as np
+    processor, model, device = vibevoice()
+    md = mastering or STUDIO.get("mastering", "max_realism")
+    inputs = processor(text=[text], return_tensors="pt", padding=True)
+    inputs = {k: v.to(device) if hasattr(v, "to") else v for k, v in inputs.items()}
+    with __import__("torch").no_grad():
+        output = model.generate(**inputs, max_new_tokens=None)
+    # VibeVoice streaming model output shape may vary; handle common cases.
+    audio = None
+    sr = 24000
+    if hasattr(output, "speech_outputs") and output.speech_outputs:
+        audio = output.speech_outputs[0]
+    elif isinstance(output, dict) and "speech" in output:
+        audio = output["speech"]
+    elif hasattr(output, "cpu"):
+        audio = output
+    if audio is None:
+        raise RuntimeError("vibevoice returned no audio")
+    if hasattr(audio, "detach"):
+        audio = audio.detach().cpu().float().numpy().squeeze()
+    else:
+        audio = np.asarray(audio, dtype=np.float32).squeeze()
+    audio = np.clip(audio, -1.0, 1.0)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 32767)) for s in audio))
+    return master(buf.getvalue(), sr, md)
+
+
+def synth(text, voice=None, blend=None, ratio=None, speed=None, mastering=None, engine=None):
+    eng = engine or STUDIO.get("engine", "kokoro")
+    if eng == "vibevoice" or voice == "vibevoice-realtime":
+        try:
+            return synth_vibevoice(text, speed=speed, mastering=mastering)
+        except Exception as e:
+            # fallback to kokoro
+            global _vibevoice_error
+            _vibevoice_error = str(e)
+            return synth_kokoro(text, voice=STUDIO.get("baseVoice"), blend=blend, ratio=ratio, speed=speed, mastering=mastering)
+    return synth_kokoro(text, voice=voice, blend=blend, ratio=ratio, speed=speed, mastering=mastering)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -189,10 +266,12 @@ class Handler(BaseHTTPRequestHandler):
                     ok = True
                 except Exception as e:  # noqa: BLE001
                     err = str(e)
+                vv_ready = vibevoice_ready()
                 return self._json(200, {
-                    "ok": ok, "engine": "kokoro-82m", "model": os.path.basename(MODEL),
+                    "ok": ok, "engine": STUDIO.get("engine", "kokoro"), "model": os.path.basename(MODEL),
                     "model_present": os.path.exists(MODEL), "error": err,
                     "voices": len(female_voices()) if ok else 0,
+                    "vibevoice": {"ready": vv_ready, "downloaded": os.path.exists(os.path.join(VIBEVOICE_MODEL, "model.safetensors")), "error": _vibevoice_error},
                 })
             if self.path == "/voices":
                 return self._json(200, {"voices": female_voices(), "studio": STUDIO})
@@ -206,7 +285,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/studio":
                 body = self._body()
-                for k in ("baseVoice", "blendVoice", "blendRatio", "mastering", "speed"):
+                for k in ("baseVoice", "blendVoice", "blendRatio", "mastering", "speed", "engine"):
                     if k in body:
                         STUDIO[k] = body[k]
                 save_studio()
@@ -217,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not text:
                     return self._json(400, {"error": "text required"})
                 wav = synth(text, body.get("voice"), body.get("blend"),
-                            body.get("ratio"), body.get("speed"), body.get("mastering"))
+                            body.get("ratio"), body.get("speed"), body.get("mastering"), body.get("engine"))
                 self.send_response(200)
                 self.send_header("content-type", "audio/wav")
                 self.send_header("content-length", str(len(wav)))
@@ -241,5 +320,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     load_studio()
-    print(f"KIZZY voice  http://127.0.0.1:{PORT}  ·  kokoro-82m  ·  {len(female_voices())} female voices", flush=True)
+    vv = " + VibeVoice" if vibevoice_ready() else ""
+    print(f"KIZZY voice  http://127.0.0.1:{PORT}  ·  kokoro-82m{vv}  ·  {len(female_voices())} female voices", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
