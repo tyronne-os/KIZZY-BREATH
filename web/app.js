@@ -881,6 +881,23 @@ function applyModelCaps(id) {
   syncLenChips();
 }
 document.getElementById('cModel')?.addEventListener('change', (e) => applyModelCaps(e.target.value));
+/* Composer options: one handle hides everything under the input box (keywords, Show Me,
+   Ref Images, mode/expert/model row, speak/tokens row). Remembered across reloads. */
+function applyComposerHandle() {
+  const c = document.querySelector('.composer');
+  const h = document.getElementById('composerHandle');
+  if (!c || !h) return;
+  const hidden = localStorage.getItem('kizzy.composerToolsHidden') === '1';
+  c.classList.toggle('tools-hidden', hidden);
+  h.querySelector('.composerHandleArrow').textContent = hidden ? '▸' : '▾';
+  h.querySelector('.composerHandleLabel').textContent = hidden ? 'Composer options (hidden)' : 'Composer options';
+}
+document.getElementById('composerHandle')?.addEventListener('click', () => {
+  const hidden = localStorage.getItem('kizzy.composerToolsHidden') === '1';
+  localStorage.setItem('kizzy.composerToolsHidden', hidden ? '0' : '1');
+  applyComposerHandle();
+});
+applyComposerHandle();
 let VIDEO_MAX_FRAMES = 32; // SDXL-sequence cap; applyModelCaps() overrides per model
 function setCreateKind(kind) {
   window.CREATE_KIND = kind;

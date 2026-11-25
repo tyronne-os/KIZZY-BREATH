@@ -1,12 +1,12 @@
 {
-  "ollama_base_url": "https://notify-handmade-integrating-expertise.trycloudflare.com/v1",
-  "comfyui_url": "https://universe-think-fine-graduated.trycloudflare.com",
+  "ollama_base_url": "https://correct-comparable-tracy-regulation.trycloudflare.com/v1",
+  "comfyui_url": "https://techrepublic-pee-collecting-basename.trycloudflare.com",
   "model": "huihui_ai/qwen2.5-abliterate:3b",
-  "started_at": 1795587526.8027081,
+  "started_at": 1795623219.7928796,
   "tunnel_method": "cloudflared",
-  "last_heartbeat": 1795616434.747673,
-  "idle_minutes": 481.8,
-  "ts": 1795616434.7480676,
+  "last_heartbeat": 1795637106.240596,
+  "idle_minutes": 231.4,
+  "ts": 1795637106.240938,
   "account": "primary",
   "tag": "a"
 }

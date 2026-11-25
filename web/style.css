@@ -961,3 +961,12 @@ details.refImagesBar > .refImagesBody,
 details.kwMenu > .kwLabel {
   padding: 0 12px 12px;
 }
+/* Composer options handle + hide-all */
+.composerHandle{display:flex;align-items:center;gap:6px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:11px;padding:4px 10px;margin:0 0 6px;cursor:pointer;font-family:var(--sans);text-align:left}
+.composerHandle:hover{color:var(--text);border-color:var(--gold-line)}
+.composerHandleArrow{color:var(--gold);width:10px}
+.composer.tools-hidden details.kwMenu,
+.composer.tools-hidden details.showMeBar,
+.composer.tools-hidden details.refImagesBar,
+.composer.tools-hidden .composerTop,
+.composer.tools-hidden .composerMeta{display:none}
