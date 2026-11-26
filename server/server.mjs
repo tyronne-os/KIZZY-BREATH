@@ -6,6 +6,7 @@
 import http from 'node:http';
 import { hfVideoClient } from './hfvideo.mjs';
 import * as connect from './connect.mjs';
+import * as byo from './providers.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
@@ -2509,7 +2510,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && p === '/api/models/catalog') {
-      return json(res, 200, { ok: true, models: modelCatalog(), groups: modelGroups() });
+      /* Cloud models now come from the providers you connect; the old fixed lists had no keys behind them. */
+      const extra = byo.catalog();
+      const kept = (x) => !/^(nvidia|huggingface|opencode)/.test(String(x.provider || '')) && !/^(nvidia|huggingface|opencode)/.test(String(x.group || x.id || ''));
+      return json(res, 200, { ok: true, models: [...modelCatalog().filter(kept), ...extra.models], groups: [...modelGroups().filter(kept), ...extra.groups] });
     }
 
     /* ── Smart Model Router ──────────────────────────────────────── */
@@ -2930,6 +2934,14 @@ if (req.method === 'POST' && p === '/api/experts') {
         await pilotAgent.pilot({ task, workspace: settings.workspace, model: 'phi-4-mini-heretic', fetchPublic: sourceStore(DATA, ROOT).fetchPublic, send, signal: stop.signal });
       } catch (e) { send({ type: 'error', text: String(e.message || e) }); }
       return res.end();
+    }
+    if (req.method === 'GET' && p === '/api/byo') return json(res, 200, { ok: true, providers: byo.list() });
+    if (req.method === 'POST' && (p === '/api/byo/connect' || p === '/api/byo/disconnect')) {
+      try {
+        const b = await body(req);
+        if (p.endsWith('disconnect')) { byo.disconnect(String(b.id)); return json(res, 200, { ok: true }); }
+        return json(res, 200, { ok: true, ...(await byo.connect(String(b.id), b.key, b.base)) });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
     if (p.startsWith('/api/connect/')) {
       try {
@@ -3435,8 +3447,23 @@ if (req.method === 'POST' && p === '/api/experts') {
       }
     }
 
-    if (req.method === 'POST' && p === '/api/chat') {
+    if (req.method === 'POST' && (p === '/api/chat' || p === '/api/agent')) {
       const b = await body(req);
+      req.kizzyBody = b;
+      if (byo.isProviderModel(b.model)) {
+        const sse = p === '/api/chat';
+        res.writeHead(200, { 'content-type': sse ? 'text/event-stream; charset=utf-8' : 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+        const emit = (o) => { if (!res.writableEnded) res.write(sse ? `data: ${JSON.stringify(o)}\n\n` : `${JSON.stringify(o)}\n`); };
+        const stop = new AbortController();
+        res.on('close', () => stop.abort());
+        try { await byo.chat(b.model, b.messages || [], emit, stop.signal); }
+        catch (e) { emit({ type: 'error', message: String(e.message || e), error: String(e.message || e) }); }
+        emit({ type: 'end' });
+        return res.end();
+      }
+    }
+    if (req.method === 'POST' && p === '/api/chat') {
+      const b = req.kizzyBody;
       // Anticipation warm: building in Task/Work/etc. → pre-warm TJ's Kaggle GPU.
       if (b.expert && b.expert !== 'tj' && b.expert !== 'beryl') kaggleActivityWarm();
       res.writeHead(200, {
@@ -3582,7 +3609,7 @@ if (req.method === 'POST' && p === '/api/experts') {
     }
 
     if (req.method === 'POST' && p === '/api/agent') {
-      const b = await body(req);
+      const b = req.kizzyBody;
       if (b.expert && b.expert !== 'tj' && b.expert !== 'beryl') kaggleActivityWarm();
       // Normalize model routing same as /api/chat so a selected local model
       // goes to LocalAI instead of the current cloud provider (avoids 404s).

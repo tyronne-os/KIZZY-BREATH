@@ -40,3 +40,6 @@ data/neocortex-sources/
 data/secrets/
 diffusion/
 data/voices-gallery/
+
+# Dependencies: rebuild with npm ci
+node_modules/

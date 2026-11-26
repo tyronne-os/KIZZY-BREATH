@@ -1,0 +1,26 @@
+{
+  "active": "heart",
+  "voices": [
+    {
+      "id": "heart",
+      "name": "Heart",
+      "vernacular": "",
+      "temperature": 0.8,
+      "source": "Kokoro af_heart"
+    },
+    {
+      "id": "bella",
+      "name": "Bella",
+      "vernacular": "",
+      "temperature": 0.8,
+      "source": "Kokoro af_bella"
+    },
+    {
+      "id": "nicole",
+      "name": "Nicole",
+      "vernacular": "",
+      "temperature": 0.8,
+      "source": "Kokoro af_nicole"
+    }
+  ]
+}

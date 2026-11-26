@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "provider": "local",
+  "model": "phi-4-mini-heretic",
+  "temperature": 0.7,
+  "top_p": 0.8,
+  "top_k": 20,
+  "thinking": false,
+  "maxTokens": 2048,
+  "workspace": "/home/nola2027/Documents",
+  "permissions": {
+    "shell": false,
+    "write": false,
+    "browser": false,
+    "external": false,
+    "computer": true
+  },
+  "context": {
+    "timezone": "America/Chicago",
+    "label": "US Central (CST/CDT)",
+    "baseline": "2026-11"
+  },
+  "providers": {
+    "local": {
+      "label": "Ollama \u00b7 offline",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "apiKey": "",
+      "model": "phi-4-mini-heretic"
+    },
+    "nvidia-enterprise": {
+      "label": "NVIDIA Enterprise",
+      "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "apiKey": "",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    "nvidia-nim": {
+      "label": "NVIDIA NIM",
+      "baseUrl": "https://integrate.api.nvidia.com/v1",
+      "apiKey": "",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b"
+    },
+    "huggingface": {
+      "label": "Hugging Face Router",
+      "baseUrl": "https://router.huggingface.co/v1",
+      "apiKey": "",
+      "model": "meta-llama/Llama-3.3-70B-Instruct"
+    },
+    "kaggle": {
+      "label": "Kaggle Dual T4 (Lulu Studio)",
+      "baseUrl": "https://gadgets-car-light-year.trycloudflare.com/v1",
+      "apiKey": "",
+      "model": "huihui_ai/qwen2.5-abliterate:3b",
+      "comfyuiUrl": "https://writer-wives-workers-calculations.trycloudflare.com",
+      "autoDiscover": true,
+      "kaggleApiKey": "",
+      "ngrokToken": ""
+    },
+    "github": {
+      "label": "GitHub API",
+      "baseUrl": "https://api.github.com",
+      "apiKey": "",
+      "model": ""
+    },
+    "opencode-go": {
+      "label": "OpenCode Go (paid)",
+      "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+      "apiKey": "",
+      "model": "deepseek-v4.1-flash"
+    },
+    "hfVideo": {
+      "label": "Wan 2.2 on ZeroGPU",
+      "spaceUrl": "https://aibruh-kizzy-video-wan.hf.space"
+    }
+  },
+  "voice": {
+    "autoSpeak": false,
+    "rate": 1,
+    "pitch": 1.05,
+    "voiceName": ""
+  },
+  "chrome": {
+    "port": 9222,
+    "profileDir": "/home/nola2027/.config/kizzy-chrome",
+    "autoLaunch": true
+  },
+  "kizzyPersona": "",
+  "kizzySkills": "",
+  "expert": "beryl",
+  "expertPersonas": {},
+  "expertSkills": {},
+  "onboarded": false
+}

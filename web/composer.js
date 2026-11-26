@@ -45,7 +45,7 @@
   document.addEventListener('pointerdown', (e) => { pops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') pops.forEach((d) => { d.open = false; }); });
   /* Every menu gets a visible way out: a title bar with a close button that stays put while you scroll. */
-  const TITLES = { kcProject: 'Projects', kwMenu: 'Keywords', showMeBar: 'Show me', refImagesBar: 'Reference images', kcLength: 'Length', kcMore: 'More' };
+  const TITLES = { kcProviders: 'Providers', kcProject: 'Projects', kwMenu: 'Keywords', showMeBar: 'Show me', refImagesBar: 'Reference images', kcLength: 'Length', kcMore: 'More' };
   pops.forEach((d) => {
     const head = document.createElement('div');
     head.className = 'kc-head';
@@ -221,6 +221,58 @@
   const flying = () => pilotOn && root.dataset.kind === 'code';
   document.addEventListener('click', (e) => { if (flying() && e.target.closest('#sendBtn')) { e.stopImmediatePropagation(); e.preventDefault(); takeOff(); } }, true);
   document.addEventListener('keydown', (e) => { if (flying() && e.target === input && e.key === 'Enter' && !e.shiftKey) { e.stopImmediatePropagation(); e.preventDefault(); takeOff(); } }, true);
+
+  /* ── Providers: search, press Enter, paste the key, press Enter ── */
+  let providers = [];
+  let openId = null;
+  const provSay = (t) => { $id('kcProvMsg').textContent = t; };
+  const matches = () => { const q = $id('kcProvSearch').value.trim().toLowerCase(); return providers.filter((p) => `${p.label} ${p.id} ${p.aliases}`.toLowerCase().includes(q)); };
+
+  async function connectProvider(p, keyBox, baseBox) {
+    const key = keyBox.value.trim();
+    if (!key) return provSay('Paste the key first.');
+    provSay(`Checking your ${p.label} key…`);
+    try {
+      const r = await get('/api/byo/connect', { id: p.id, key, base: baseBox?.value.trim() });
+      keyBox.value = '';
+      openId = null;
+      await loadModelCatalog();
+      await loadProviders();
+      provSay(`✅ ${p.label}: ${r.count} models are now in your model menu.`);
+    } catch (e) { provSay(`${p.label}: ${e.message}`); }
+  }
+
+  function drawProviders() {
+    $id('kcProvList').replaceChildren(...matches().map((p) => {
+      const wrap = el('div', '', 'kc-prov-row');
+      const head = el('button', '', 'kc-repo'); head.type = 'button';
+      head.append(el('b', p.label), el('span', p.connected ? `● ${p.count} models` : 'add key'), el('small', p.hint));
+      head.onclick = () => { openId = openId === p.id ? null : p.id; drawProviders(); };
+      wrap.append(head);
+      if (openId === p.id) {
+        const keyBox = document.createElement('input');
+        keyBox.type = 'password'; keyBox.placeholder = `Paste your ${p.label} key and press Enter`; keyBox.autocomplete = 'off'; keyBox.className = 'kc-key';
+        let baseBox = null;
+        if (p.editable) { baseBox = document.createElement('input'); baseBox.type = 'url'; baseBox.className = 'kc-key'; baseBox.placeholder = 'Custom endpoint (leave empty for NVIDIA’s standard one)'; }
+        keyBox.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); connectProvider(p, keyBox, baseBox); } };
+        wrap.append(keyBox);
+        if (baseBox) wrap.append(baseBox);
+        if (p.connected) {
+          const off = el('button', 'Remove this key', 'kc-remove'); off.type = 'button';
+          off.onclick = async () => { if (!window.confirm(`Remove your ${p.label} key and its models?`)) return; await get('/api/byo/disconnect', { id: p.id }); await loadModelCatalog(); await loadProviders(); provSay(`${p.label} removed.`); };
+          wrap.append(off);
+        }
+        setTimeout(() => keyBox.focus(), 0);
+      }
+      return wrap;
+    }));
+  }
+  async function loadProviders() {
+    try { providers = (await get('/api/byo')).providers; drawProviders(); } catch (e) { provSay(e.message); }
+  }
+  $id('kcProviders').addEventListener('toggle', () => { if ($id('kcProviders').open) { openId = null; $id('kcProvSearch').value = ''; provSay(''); loadProviders(); setTimeout(() => $id('kcProvSearch').focus(), 0); } });
+  $id('kcProvSearch').addEventListener('input', () => { openId = null; drawProviders(); });
+  $id('kcProvSearch').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const first = matches()[0]; if (first) { openId = first.id; drawProviders(); } });
 
   $id('kcClaude').addEventListener('click', async () => {
     try { const o = await get('/api/connect/claude', {}); toast(`Claude Code is opening in ${o.dir.split('/').pop()}`, 'ok'); }

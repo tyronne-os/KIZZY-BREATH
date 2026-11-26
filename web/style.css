@@ -1069,3 +1069,8 @@ details.kwMenu,details.showMeBar,details.refImagesBar{margin-top:4px}
 .composer.kc .kc-approve button{border-radius:999px;font:600 12px var(--sans);padding:6px 16px;cursor:pointer;border:1px solid var(--gold-line);background:transparent;color:var(--text)}
 .composer.kc .kc-approve button.yes{background:var(--ok);border-color:var(--ok);color:#06210f}
 .composer.kc .kc-approve button.no,.composer.kc .kc-approve button.kc-stop{border-color:var(--danger);color:var(--danger)}
+
+.composer.kc .kc-prov .kc-repos{max-height:none;overflow:visible}
+.composer.kc .kc-prov-row{display:flex;flex-direction:column;gap:5px}
+.composer.kc .kc-key,.composer.kc #kcProvSearch{width:100%;background:var(--panel);border:1px solid var(--gold-line);border-radius:10px;color:var(--text);padding:8px 10px;font:12px var(--sans)}
+.composer.kc .kc-remove{align-self:flex-start;background:transparent;border:1px solid var(--danger);color:var(--danger);border-radius:999px;font:11px var(--sans);padding:3px 10px;cursor:pointer}
