@@ -206,6 +206,10 @@
             <button class="modelBtn" id="composerModelBtn" title="Choose model — click a provider to expand its models">Local · default ▾</button>
             <div class="modelMenu" id="modelMenu"></div>
 </div>
+            <span class="kc-modes" role="group" aria-label="Kizzy mode">
+              <button type="button" data-persona="task" title="Task mode: building together">Task</button>
+              <button type="button" data-persona="tj" title="TJ mode: just us">♥ TJ</button>
+            </span>
             <div class="composerExpert" id="composerExpert">
             <span class="expertLabel">expert</span>
             <select id="composerExpertSelect" class="expertSelect"></select>
@@ -215,7 +219,10 @@
   <div class="kc-sheet">
     <input type="search" id="kcProvSearch" placeholder="Search providers, e.g. NVIDIA, then press Enter" autocomplete="off"/>
     <div id="kcProvList" class="kc-repos"></div>
+    <div class="kc-light" id="kcProvLight" role="status"></div>
     <div class="kc-msg" id="kcProvMsg"></div>
+    <div class="kc-row"><button type="button" class="kc-save" id="kcProvDone">Save &amp; Close</button><button type="button" class="kc-plain" id="kcProvCheckAll">Check all keys</button></div>
+    <div class="kc-ledger"><b>Your keys at a glance</b><div id="kcLedger"></div><b>History</b><div id="kcHistory"></div></div>
   </div>
 </details>
             <details class="kc-pop kc-project" id="kcProject">
@@ -249,6 +256,13 @@
             <details class="kc-pop kc-show" id="showMeBar">
   <summary title="Reference and inspiration">🔗 Show me</summary>
   <div class="kc-sheet">
+    <div class="kc-teach">
+      <b>Teach Kizzy a book</b>
+      <small>EPUB, PDF, Word or text. She reads it in the background and looks up passages by meaning.</small>
+      <input type="file" id="kcBook" multiple accept=".epub,.pdf,.docx,.txt,.md,.html"/>
+      <div class="kc-msg" id="kcBookMsg"></div>
+      <div id="kcLibrary"></div>
+    </div>
           <div class="showMeBody">
             <label class="showMeUrl">
               <input type="url" id="showMeUrl" placeholder="Paste image/video URL here (or drag a file below)…" spellcheck="false" />

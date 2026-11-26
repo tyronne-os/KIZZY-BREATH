@@ -10,7 +10,7 @@ import * as byo from './providers.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
-import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem } from './local-memory.mjs';
+import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, cleanHistory, personaRecall, moments } from './local-memory.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -1562,6 +1562,22 @@ function keepLocalModelLoaded(cfg) {
   fetch(cfg.baseUrl.replace(/\/v1\/?$/, '') + '/api/generate', { method: 'POST', body: JSON.stringify({ model: 'phi-4-mini-heretic', keep_alive: '20m' }) }).catch(() => {});
 }
 
+/* Attach what fits this message (moments, persona passages, things she has read) to the message itself. */
+async function withRecall(messages, expert) {
+  const last = messages.at(-1);
+  if (last?.role !== 'user') return messages;
+  const found = personaRecall(PERSONA_KB, expert, last.content);
+  const felt = ['kizzy', 'task', 'tj'].includes(expert) ? moments(path.join(DATA, 'neocortex.json'), last.content) : '';
+  const studied = await sourceStore(DATA, ROOT).search(last.content).catch(() => '');
+  const notes = [
+    studied && `Something you have read that connects. Let it inform you in your own words; never copy it:\n${studied}`,
+    felt && `What you remember about how he has been (bring one up only if it truly fits):\n${felt}`,
+    found && `How you sound with him, for tone only. Never quote, list or mention this:\n${found}`,
+  ].filter(Boolean).join('\n\n');
+  if (!notes) return messages;
+  return [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n(Private notes.\n${notes}\n)` }];
+}
+
 /* Self-repair: old chats, modes and presets may still name a local model that is not installed.
    On Ollama, swap in the installed Kizzy model instead of failing with "model not found". */
 async function installedLocalModel(baseUrl, wanted) {
@@ -1739,12 +1755,13 @@ async function runAgent(req, res, messages, opts) {
   if (lite) {
     const saved = captureMemory(path.join(DATA, 'neocortex.json'), lastUserAgent);
     if (saved) rebuildNeocortexInjection(saved);
-    messages = [...exampleTurns(path.join(ROOT, 'skills')).slice(0, 4), ...messages.slice(-6)];
-    opts = { ...opts, maxTokens: opts.expert === 'task' ? 220 : 110 };
+    messages = [...exampleTurns(path.join(ROOT, 'skills'), opts.expert).slice(0, 8), ...cleanHistory(messages).slice(-6)];
+    opts = { ...opts, maxTokens: opts.expert === 'task' ? 220 : 170, temperature: opts.expert === 'task' ? 0.45 : 0.8 };
+    messages = await withRecall(messages, opts.expert);
   }
   const convo = [
     { role: 'system', content: lite
-      ? liteSystem(path.join(DATA, 'neocortex.json'), opts.expert, settings?.kizzySkills) + fileExtra
+      ? liteSystem(path.join(DATA, 'neocortex.json'), opts.expert, settings?.kizzySkills, path.join(ROOT, 'skills'), PERSONA_KB) + fileExtra
       : systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem, opts.model) + fileExtra + '\n\n' + SYSTEM_BASE },
     ...messages,
   ];
@@ -2878,7 +2895,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const EXPERT_PROVIDER_MAP = {
-      tj: 'nvidia-enterprise',
+      tj: 'local',
       kizzy: 'local',
       beryl: 'local',
       task: 'local',
@@ -2935,13 +2952,23 @@ if (req.method === 'POST' && p === '/api/experts') {
       } catch (e) { send({ type: 'error', text: String(e.message || e) }); }
       return res.end();
     }
-    if (req.method === 'GET' && p === '/api/byo') return json(res, 200, { ok: true, providers: byo.list() });
+    if (req.method === 'GET' && p === '/api/byo') return json(res, 200, { ok: true, providers: byo.list(), log: byo.history() });
+    if (req.method === 'POST' && (p === '/api/byo/check' || p === '/api/byo/expiry')) {
+      try {
+        const b = await body(req);
+        if (p.endsWith('expiry')) { byo.setExpiry(String(b.id), String(b.expires || '')); return json(res, 200, { ok: true }); }
+        return json(res, 200, { ok: true, ...(await byo.check(String(b.id))) });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (req.method === 'POST' && (p === '/api/byo/connect' || p === '/api/byo/disconnect')) {
       try {
         const b = await body(req);
         if (p.endsWith('disconnect')) { byo.disconnect(String(b.id)); return json(res, 200, { ok: true }); }
         return json(res, 200, { ok: true, ...(await byo.connect(String(b.id), b.key, b.base)) });
-      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+      } catch (e) {
+        console.log(`[providers] not saved: ${String(e.message || e).slice(0, 200)}`);
+        return json(res, 400, { ok: false, error: String(e.message || e) });
+      }
     }
     if (p.startsWith('/api/connect/')) {
       try {
@@ -3524,7 +3551,7 @@ if (req.method === 'POST' && p === '/api/experts') {
         }
 
         const system = usesLocalMemory(b.expert, b.model)
-          ? liteSystem(path.join(DATA, 'neocortex.json'), b.expert, settings?.kizzySkills) + systemExtra
+          ? liteSystem(path.join(DATA, 'neocortex.json'), b.expert, settings?.kizzySkills, path.join(ROOT, 'skills'), PERSONA_KB) + systemExtra
           : systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem, b.model) + systemExtra;
 
         // Model catalog routing: heavy Kaggle models only kick in when selected.
@@ -3591,12 +3618,10 @@ if (req.method === 'POST' && p === '/api/experts') {
           const said = [...turns].reverse().find((m) => m.role === 'user')?.content;
           const saved = captureMemory(path.join(DATA, 'neocortex.json'), said);
           if (saved) rebuildNeocortexInjection(saved);
-          /* Passages from ingested sources ride on the newest message, so the long memory stays cached. */
-          const found = sourceStore(DATA, ROOT).recall(said);
-          if (found) turns = turns.map((m, i) => (i === turns.length - 1 && m.role === 'user'
-            ? { ...m, content: `${m.content}\n\n(Things you have studied that may be relevant. Use only if they fit:\n${found})` } : m));
-          turns = [...exampleTurns(path.join(ROOT, 'skills')).slice(0, 4), ...turns.slice(-6)];
-          chatOpts.maxTokens = b.expert === 'task' ? 220 : 110;
+          turns = [...exampleTurns(path.join(ROOT, 'skills'), b.expert).slice(0, 8), ...cleanHistory(turns).slice(-6)];
+          chatOpts.temperature = b.expert === 'task' ? 0.45 : 0.8;
+          chatOpts.maxTokens = b.expert === 'task' ? 220 : 170;
+          turns = await withRecall(turns, b.expert);
         }
         await streamChatWithFallback(withPersona(turns, system), chatOpts, (ev) => send(ev));
         keepLocalModelLoaded(chatOpts.cfg);
@@ -3708,8 +3733,12 @@ function liveStart(msg, voice) {
   if (voice?.vernacular) system += `\nHOW YOU SOUND IN THIS VOICE:\n${voice.vernacular}`;
   const history = (Array.isArray(msg.history) ? msg.history : [])
     .filter((m) => ['user', 'assistant'].includes(m.role)).slice(-12)
+    .filter((m) => !/how can i (assist|help) you/i.test(String(m.content)))
     .map((m) => ({ role: m.role, content: String(m.content).slice(0, 1000) }));
-  return { system, history: [...exampleTurns(path.join(ROOT, 'skills')), ...history] };
+  const felt = moments(path.join(DATA, 'neocortex.json'));
+  if (felt) system += `\n\nHOW HE HAS BEEN LATELY (remember, do not recite):\n${felt}`;
+  system += `\n\n${persona(path.join(ROOT, 'skills'), expert)}`;
+  return { system, history: [...exampleTurns(path.join(ROOT, 'skills'), expert), ...history] };
 }
 function liveHeard(text) {
   const saved = captureMemory(path.join(DATA, 'neocortex.json'), text);
@@ -3916,6 +3945,18 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
+  setTimeout(() => sourceStore(DATA, ROOT).resume(), 5000); // finish reading anything interrupted
+  /* Her memory goes to the private Hugging Face store when it has changed, at most every 15 minutes. */
+  let backedUp = Date.now();
+  setInterval(() => {
+    const watched = ['neocortex.json', 'neocortex-sources/index.json', 'chats/index.json'].map((f) => { try { return fs.statSync(path.join(DATA, f)).mtimeMs; } catch { return 0; } });
+    if (Math.max(...watched) <= backedUp) return;
+    const started = Date.now();
+    execFile('python3', [path.join(ROOT, 'tools', 'memory_backup.py')], { timeout: 600000 }, (err, out) => {
+      console.log(err ? `[memory] backup failed: ${String(err.message).split('\n').slice(-2).join(' ').slice(0, 200)}` : `[memory] ${out.trim()}`);
+      if (!err) backedUp = started;
+    });
+  }, 15 * 60 * 1000);
   const line = `KIZZY  http://${HOST}:${PORT}  ·  engine ${LOCALAI_URL}  ·  workspace ${settings.workspace}`;
   console.log(line);
 

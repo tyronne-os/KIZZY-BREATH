@@ -44,6 +44,17 @@
   pops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) pops.forEach((o) => { if (o !== d) o.open = false; }); }));
   document.addEventListener('pointerdown', (e) => { pops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') pops.forEach((d) => { d.open = false; }); });
+  /* A menu opens upward; keep it inside the chat column so its title bar and Close are never cut off. */
+  const card = root.querySelector('.kc-card');
+  const pane = document.getElementById('chatpane');
+  const fit = () => pops.forEach((d) => {
+    if (!d.open) return;
+    const room = card.getBoundingClientRect().top - pane.getBoundingClientRect().top - 16;
+    d.querySelector('.kc-sheet').style.maxHeight = `${Math.max(180, Math.min(520, room))}px`;
+  });
+  pops.forEach((d) => d.addEventListener('toggle', fit));
+  window.addEventListener('resize', fit);
+
   /* Every menu gets a visible way out: a title bar with a close button that stays put while you scroll. */
   const TITLES = { kcProviders: 'Providers', kcProject: 'Projects', kwMenu: 'Keywords', showMeBar: 'Show me', refImagesBar: 'Reference images', kcLength: 'Length', kcMore: 'More' };
   pops.forEach((d) => {
@@ -228,18 +239,72 @@
   const provSay = (t) => { $id('kcProvMsg').textContent = t; };
   const matches = () => { const q = $id('kcProvSearch').value.trim().toLowerCase(); return providers.filter((p) => `${p.label} ${p.id} ${p.aliases}`.toLowerCase().includes(q)); };
 
+  /* Amber while checking, then green or red. */
+  function light(state, text) {
+    const l = $id('kcProvLight');
+    l.className = `kc-light ${state}`;
+    l.textContent = text;
+    clearTimeout(l._t);
+    if (state === 'good') l._t = setTimeout(() => { l.className = 'kc-light'; l.textContent = ''; }, 8000);
+  }
+  let pending = null; // the key box that is open and not yet saved
+  let busy = false;
+
   async function connectProvider(p, keyBox, baseBox) {
     const key = keyBox.value.trim();
-    if (!key) return provSay('Paste the key first.');
-    provSay(`Checking your ${p.label} key…`);
+    if (!key) { light('bad', 'Paste the key first.'); return false; }
+    if (busy) return false;
+    busy = true;
+    light('checking', `● Checking your ${p.label} key… this can take a minute`);
+    provSay('');
     try {
       const r = await get('/api/byo/connect', { id: p.id, key, base: baseBox?.value.trim() });
       keyBox.value = '';
       openId = null;
+      pending = null;
       await loadModelCatalog();
       await loadProviders();
-      provSay(`✅ ${p.label}: ${r.count} models are now in your model menu.`);
-    } catch (e) { provSay(`${p.label}: ${e.message}`); }
+      if (r.warning) light('checking', `⚠ SAVED, but ${r.warning}`);
+      else light('good', `✔ SAVED: ${p.label} key is healthy · ${r.count} models in your model menu`);
+      return true;
+    } catch (e) {
+      light('bad', `✖ NOT saved: ${p.label}: ${e.message}`);
+      toast(`${p.label} key NOT saved: ${e.message}`, 'err');
+      return false;
+    } finally { busy = false; }
+  }
+
+  async function checkKey(p) {
+    light('checking', `● Checking ${p.label}…`);
+    try {
+      const r = await get('/api/byo/check', { id: p.id });
+      if (r.healthy && r.warning) light('checking', `⚠ ${p.label}: key works, but ${r.warning}`);
+      else light(r.healthy ? 'good' : 'bad', r.healthy ? `✔ ${p.label} is healthy` : `✖ ${p.label}: ${r.error}`);
+      return r.healthy;
+    } catch (e) { light('bad', `✖ ${p.label}: ${e.message}`); return false; }
+  }
+
+  const day = (iso) => iso ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+  function drawLedger(log) {
+    const saved = providers.filter((p) => p.connected);
+    $id('kcLedger').replaceChildren(...(saved.length ? saved.map((p) => {
+      const card = el('div', '', 'kc-card-key');
+      const left = p.expires ? Math.ceil((new Date(`${p.expires}T23:59:59`) - Date.now()) / 86400000) : null;
+      const head = el('div', '', 'kc-row');
+      head.append(el('span', '', `kc-lamp ${!p.health?.ok ? 'bad' : p.health.warning ? 'warn' : 'good'}`), el('b', p.label), el('small', !p.health?.ok ? 'FAILED check' : p.health.warning ? `⚠ ${p.health.warning}` : 'healthy'));
+      const again = el('button', 'Check', 'kc-plain'); again.type = 'button';
+      again.onclick = async () => { await checkKey(p); await loadProviders(); };
+      head.append(again);
+      const when = el('small', `Added ${day(p.addedAt)} · last checked ${day(p.health?.at)}`);
+      const expiry = el('label', left === null ? 'Expires: not reported by the provider. Set it: ' : left < 0 ? 'EXPIRED. Expires: ' : `Expires in ${left} day${left === 1 ? '' : 's'}: `, left !== null && left <= 14 ? 'warn' : '');
+      const date = document.createElement('input'); date.type = 'date'; date.value = p.expires || '';
+      date.onchange = async () => { try { await get('/api/byo/expiry', { id: p.id, expires: date.value }); await loadProviders(); } catch (e) { light('bad', e.message); } };
+      expiry.append(date);
+      card.append(head, when, expiry, el('small', `Cost: ${p.cost}`));
+      return card;
+    }) : [el('small', 'No keys saved yet.')]));
+    const name = (id) => providers.find((p) => p.id === id)?.label || id;
+    $id('kcHistory').replaceChildren(...(log.length ? log.slice(0, 12).map((e) => el('small', `${day(e.at)} · ${name(e.id)} · ${e.event}`)) : [el('small', 'Nothing yet.')]));
   }
 
   function drawProviders() {
@@ -257,6 +322,10 @@
         keyBox.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); connectProvider(p, keyBox, baseBox); } };
         wrap.append(keyBox);
         if (baseBox) wrap.append(baseBox);
+        const save = el('button', 'Save key', 'kc-save'); save.type = 'button';
+        save.onclick = () => connectProvider(p, keyBox, baseBox);
+        wrap.append(save);
+        pending = { p, keyBox, baseBox };
         if (p.connected) {
           const off = el('button', 'Remove this key', 'kc-remove'); off.type = 'button';
           off.onclick = async () => { if (!window.confirm(`Remove your ${p.label} key and its models?`)) return; await get('/api/byo/disconnect', { id: p.id }); await loadModelCatalog(); await loadProviders(); provSay(`${p.label} removed.`); };
@@ -268,11 +337,91 @@
     }));
   }
   async function loadProviders() {
-    try { providers = (await get('/api/byo')).providers; drawProviders(); } catch (e) { provSay(e.message); }
+    try { const d = await get('/api/byo'); providers = d.providers; drawProviders(); drawLedger(d.log || []); } catch (e) { provSay(e.message); }
   }
-  $id('kcProviders').addEventListener('toggle', () => { if ($id('kcProviders').open) { openId = null; $id('kcProvSearch').value = ''; provSay(''); loadProviders(); setTimeout(() => $id('kcProvSearch').focus(), 0); } });
+  $id('kcProviders').addEventListener('toggle', () => { if ($id('kcProviders').open) { openId = null; pending = null; $id('kcProvSearch').value = ''; provSay(''); light('', ''); loadProviders(); setTimeout(() => $id('kcProvSearch').focus(), 0); } });
   $id('kcProvSearch').addEventListener('input', () => { openId = null; drawProviders(); });
   $id('kcProvSearch').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const first = matches()[0]; if (first) { openId = first.id; drawProviders(); } });
+
+  /* Save & Close saves a pasted key first, and stays open if that key fails. */
+  $id('kcProvDone').addEventListener('click', async () => {
+    if (pending?.keyBox.isConnected && pending.keyBox.value.trim() && !(await connectProvider(pending.p, pending.keyBox, pending.baseBox))) return;
+    if (busy) return;
+    $id('kcProviders').open = false;
+  });
+  $id('kcProvCheckAll').addEventListener('click', async () => {
+    const saved = providers.filter((p) => p.connected);
+    if (!saved.length) return light('bad', 'No keys saved yet.');
+    let good = 0;
+    for (const p of saved) good += (await checkKey(p)) ? 1 : 0;
+    await loadProviders();
+    light(good === saved.length ? 'good' : 'bad', `${good} of ${saved.length} keys healthy`);
+  });
+
+  /* ── Task / TJ: one switch that changes who she is being, the colour, and the voice panel with it ── */
+  const modeButtons = [...root.querySelectorAll('[data-persona]')];
+  function showPersona(mode) {
+    root.dataset.persona = mode || '';
+    modeButtons.forEach((b) => b.classList.toggle('on', b.dataset.persona === mode));
+    if (root.dataset.kind === 'chat') input.placeholder = mode === 'tj' ? 'Talk to me, TJ…' : mode === 'task' ? 'What are we building?' : input.placeholder;
+  }
+  /* One mode for the whole app: whichever control you use, chat, colour and live voice all follow. */
+  let switching = false;
+  async function changeMode(mode) {
+    if (switching) return;
+    if (S.expert === mode && root.dataset.persona === mode) return window.KizzyLive?.switchMode(mode);
+    switching = true;
+    try {
+      root.querySelector('.ckind[data-create="chat"]').click();
+      await saveExpert(mode);
+      setVoiceMode(mode);
+      goTo('chat');
+      /* Her private modes always run on this laptop. */
+      await setSelectedModel('local/phi-4-mini-heretic');
+      S.expert = mode;
+      showPersona(mode);
+      const menu = document.getElementById('composerExpertSelect');
+      if ([...menu.options].some((o) => o.value === mode)) menu.value = mode;
+      saveSession();
+      S.messages.push({ role: 'assistant', content: mode === 'tj' ? '♥ TJ mode. Work is put away.' : '▪ Task mode. Let’s build.' });
+      renderMessages();
+      window.KizzyLive?.switchMode(mode);
+    } finally { switching = false; }
+  }
+  modeButtons.forEach((b) => b.addEventListener('click', () => changeMode(b.dataset.persona)));
+  /* The voice panel's TASK / TJ buttons, its menu, and the expert menu drive the same switch. */
+  $id('modeTask')?.addEventListener('click', () => changeMode('task'));
+  $id('modeTJ')?.addEventListener('click', () => changeMode('tj'));
+  ['vcExpert', 'composerExpertSelect'].forEach((id) => $id(id)?.addEventListener('change', (e) => { if (['task', 'tj'].includes(e.target.value)) changeMode(e.target.value); }));
+  [1600, 4200].forEach((ms) => setTimeout(() => showPersona(['task', 'tj'].includes(S.expert) ? S.expert : ''), ms));
+
+  /* ── Teach her a book, from Show Me ── */
+  let libraryTimer = null;
+  async function drawLibrary() {
+    clearTimeout(libraryTimer);
+    const r = await (await fetch('/api/neocortex/sources')).json();
+    const items = (r.sources || []).filter((x) => x.indexed !== null && x.indexed !== undefined);
+    $id('kcLibrary').replaceChildren(...items.map((x) => {
+      const row = el('div', '', 'kc-row');
+      const off = el('button', '✕', 'kc-plain'); off.type = 'button'; off.title = 'Remove from her memory';
+      off.onclick = async () => { if (!window.confirm(`Remove "${x.name}" from her memory?`)) return; await fetch('/api/neocortex/sources/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: x.id }) }); drawLibrary(); };
+      row.append(el('small', `${x.indexed === 100 ? '✔' : '…'} ${x.name} · ${x.indexed === 100 ? 'learned' : `reading ${x.indexed}%`}`), off);
+      return row;
+    }));
+    if ($id('showMeBar').open && items.some((x) => x.indexed < 100)) libraryTimer = setTimeout(drawLibrary, 4000);
+  }
+  $id('showMeBar').addEventListener('toggle', () => { if ($id('showMeBar').open) drawLibrary(); });
+  $id('kcBook').addEventListener('change', async (e) => {
+    for (const f of Array.from(e.target.files || [])) {
+      $id('kcBookMsg').textContent = `Opening ${f.name}…`;
+      try {
+        const r = await (await fetch(`/api/neocortex/ingest?node=consciousness&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
+        $id('kcBookMsg').textContent = !r.ok ? `Could not read it: ${r.error}` : r.source.chars ? `✔ ${f.name} opened (${Math.round(r.source.chars / 1000)}k characters). Reading it now.` : `${f.name}: ${r.source.note}`;
+      } catch (err) { $id('kcBookMsg').textContent = err.message; }
+      await drawLibrary();
+    }
+    e.target.value = '';
+  });
 
   $id('kcClaude').addEventListener('click', async () => {
     try { const o = await get('/api/connect/claude', {}); toast(`Claude Code is opening in ${o.dir.split('/').pop()}`, 'ok'); }

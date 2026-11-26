@@ -14,6 +14,21 @@ export const NODES = ['whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7',
 const TEXT = ['txt', 'md', 'json', 'csv', 'srt', 'vtt', 'pdf', 'epub', 'docx', 'html', 'htm'];
 const MAX_BYTES = 500 * 1024 * 1024;
 
+/* Meaning-based lookup: each passage gets a vector from a small local embedding model. */
+const EMBED = 'nomic-embed-text';
+async function embed(texts) {
+  const r = await fetch('http://127.0.0.1:11434/api/embed', { method: 'POST', body: JSON.stringify({ model: EMBED, input: texts, keep_alive: '20m' }), signal: AbortSignal.timeout(180000) });
+  if (!r.ok) throw new Error(`embedding model answered ${r.status}`);
+  return (await r.json()).embeddings.map((v) => { const n = Math.hypot(...v) || 1; return v.map((x) => Math.round((x / n) * 1e4) / 1e4); });
+}
+export function passages(text) {
+  const out = [];
+  for (let i = 0; i < text.length; i += 700) out.push(text.slice(i, i + 800).replace(/\s+/g, ' ').trim());
+  return out.filter((x) => x.length > 60);
+}
+const indexing = new Map(); // source id -> percent
+let queue = Promise.resolve();
+
 export function sourceStore(dataDir, rootDir) {
   const dir = path.join(dataDir, 'neocortex-sources');
   const indexFile = path.join(dir, 'index.json');
@@ -27,7 +42,7 @@ export function sourceStore(dataDir, rootDir) {
   }
 
   function record(entry, text) {
-    if (text) fs.writeFileSync(path.join(dir, `${entry.id}.text`), text, { mode: 0o600 });
+    if (text) { fs.writeFileSync(path.join(dir, `${entry.id}.text`), text, { mode: 0o600 }); index(entry.id); }
     const full = { ...entry, chars: text.length, at: new Date().toISOString() };
     save([...list(), full]);
     return full;
@@ -101,9 +116,54 @@ export function sourceStore(dataDir, rootDir) {
     const hit = items.find((x) => x.id === id);
     if (!hit) return false;
     await fsp.rm(path.join(dir, `${hit.id}.text`), { force: true });
+    await fsp.rm(path.join(dir, `${hit.id}.vec.json`), { force: true });
     if (hit.file) await fsp.rm(path.join(dir, path.basename(hit.file)), { force: true });
     save(items.filter((x) => x.id !== id));
     return true;
+  }
+
+  /* Read a source into vectors, one source at a time, in the background. Resumes after a restart. */
+  function index(id) {
+    const vecFile = path.join(dir, `${id}.vec.json`);
+    if (indexing.has(id) || fs.existsSync(vecFile)) return;
+    indexing.set(id, 0);
+    queue = queue.then(async () => {
+      try {
+        const all = passages(fs.readFileSync(path.join(dir, `${id}.text`), 'utf8'));
+        const vectors = [];
+        for (let i = 0; i < all.length; i += 16) {
+          vectors.push(...(await embed(all.slice(i, i + 16).map((x) => `search_document: ${x}`))));
+          indexing.set(id, Math.round(((i + 16) / all.length) * 100));
+        }
+        fs.writeFileSync(vecFile, JSON.stringify(vectors), { mode: 0o600 });
+      } catch (e) { console.log(`[memory] could not index ${id}: ${e.message}`); }
+      indexing.delete(id);
+    });
+  }
+  const progress = () => list().map((s) => {
+    const read = !fs.existsSync(path.join(dir, `${s.id}.text`)) ? null : fs.existsSync(path.join(dir, `${s.id}.vec.json`)) ? 100 : Math.min(99, indexing.get(s.id) ?? 0);
+    return { ...s, indexed: read };
+  });
+  const resume = () => { for (const s of list()) if (fs.existsSync(path.join(dir, `${s.id}.text`))) index(s.id); };
+
+  /* Passages closest in meaning to what was just said; falls back to word matching while a book is still being read. */
+  async function search(question, limit = 2) {
+    const q = String(question || '').trim();
+    if (q.length < 8) return '';
+    const sources = list().filter((s) => fs.existsSync(path.join(dir, `${s.id}.vec.json`)));
+    if (sources.length) {
+      try {
+        const [v] = await embed([`search_query: ${q.slice(0, 500)}`]);
+        const hits = [];
+        for (const s of sources) {
+          const vectors = JSON.parse(fs.readFileSync(path.join(dir, `${s.id}.vec.json`), 'utf8'));
+          const all = passages(fs.readFileSync(path.join(dir, `${s.id}.text`), 'utf8'));
+          vectors.forEach((w, i) => { let d = 0; for (let k = 0; k < v.length; k++) d += v[k] * w[k]; if (d > 0.55) hits.push({ d, text: all[i], name: s.name }); });
+        }
+        return hits.sort((a, b) => b.d - a.d).slice(0, limit).map((h) => `From "${h.name}": ${String(h.text).slice(0, 550)}`).join('\n');
+      } catch { /* fall through to word matching */ }
+    }
+    return recall(q, limit);
   }
 
   /* The passages that share the most words with what was just said. */
@@ -125,5 +185,5 @@ export function sourceStore(dataDir, rootDir) {
     return hits.sort((a, b) => b.score - a.score).slice(0, limit).map((h) => `From "${h.name}": ${h.chunk.replace(/\s+/g, ' ').trim()}`).join('\n');
   }
 
-  return { list, addFile, addUrl, remove, recall, fetchPublic };
+  return { list: progress, addFile, addUrl, remove, recall, search, resume, fetchPublic };
 }

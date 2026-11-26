@@ -96,6 +96,7 @@
       L.play.resume().catch(() => {});
       if (!(await waitForGpu())) return stop();
       const expert = $id('vcExpert').value;
+      callMode = expert;
       const ws = new WebSocket(`ws://${location.host}/api/voice/live`);
       ws.binaryType = 'arraybuffer';
       L.ws = ws;
@@ -161,7 +162,17 @@
     $id('vcDot')?.classList.remove('on'); state('Idle'); vcSetVisual('idle');
   }
 
-  window.KizzyLive = { start, stop };
+  /* A call carries its mode's instructions from the moment it connects, so a mode change reconnects it. */
+  let callMode = null;
+  async function switchMode(mode) {
+    if (!(L.ws || L.starting) || callMode === mode) return;
+    stop();
+    note(mode === 'tj' ? '♥ Switching her to TJ mode…' : '▪ Switching her to Task mode…');
+    await new Promise((r) => setTimeout(r, 600));
+    start();
+  }
+
+  window.KizzyLive = { start, stop, switchMode };
 
   relabel('vcStart', 'Hi Bebe');
   relabel('vcStop', 'Bye Bebe');

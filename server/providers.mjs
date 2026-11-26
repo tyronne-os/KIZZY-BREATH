@@ -27,9 +27,67 @@ function store(d) {
   fs.chmodSync(FILE, 0o600);
 }
 
+const COSTS = {
+  huggingface: 'Monthly credits come with Pro; use beyond them is billed to your Hugging Face account',
+  'nvidia-nim': 'Developer program access has usage limits; check build.nvidia.com',
+  'nvidia-enterprise': 'Covered by your NVIDIA Enterprise agreement; check its terms',
+  'opencode-go': 'Your OpenCode Go subscription, with usage limits',
+  'opencode-zen': 'Pay per use',
+  anthropic: 'Pay per use, separate from Claude Pro (Opus 5.5: $4 in / $20 out per million tokens)',
+};
+
+/* A dated record of what happened to each key. It never holds the keys themselves. */
+function note(d, id, event) { d._log = [...(d._log || []), { at: new Date().toISOString(), id, event }].slice(-60); }
+
+export const history = () => (load()._log || []).slice().reverse();
+
+/* NVIDIA lists models that are not chat models or are not on your account. Ask each for one word and drop the dead ones. */
+async function usable(id, key, base, models) {
+  if (!id.startsWith('nvidia')) return models;
+  const keep = [];
+  for (let i = 0; i < models.length; i += 6) {
+    const batch = models.slice(i, i + 6);
+    const alive = await Promise.all(batch.map(async (model) => {
+      try {
+        const r = await fetch(endpoints(id, base).chat, { method: 'POST', headers: { ...headers(key), 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }), signal: AbortSignal.timeout(20000) });
+        return ![400, 403, 404, 410, 422].includes(r.status);
+      } catch { return true; /* slow is not the same as dead */ }
+    }));
+    keep.push(...batch.filter((_, n) => alive[n]));
+  }
+  return keep.length ? keep : models;
+}
+
+export async function check(id) {
+  const saved = load()[id];
+  if (!saved) throw new Error('no key saved for this provider');
+  let ok = true;
+  let error = '';
+  let working = null;
+  let warning = '';
+  try {
+    const models = await fetchModels(id, saved.key, saved.base);
+    if (id !== 'anthropic') warning = (await proveKey(id, saved.key, saved.base, models)) || '';
+    working = warning ? null : await usable(id, saved.key, saved.base, models);
+  } catch (e) { ok = false; error = String(e.message || e).replaceAll(saved.key, '…').slice(0, 200); }
+  const d = load();
+  if (d[id] && working) d[id].models = working;
+  if (d[id]) { d[id].health = { ok, at: new Date().toISOString(), error, warning }; note(d, id, ok ? 'health check passed' : 'health check failed'); store(d); }
+  return { id, healthy: ok, error, warning };
+}
+
+export function setExpiry(id, date) {
+  const d = load();
+  if (!d[id]) throw new Error('save a key first');
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('use a date');
+  d[id].expires = date || '';
+  note(d, id, date ? `expiry set to ${date}` : 'expiry cleared');
+  store(d);
+}
+
 export function list() {
   const d = load();
-  return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, aliases: p.aliases, hint: p.hint, editable: p.editable, connected: !!d[id], count: d[id]?.models?.length || 0 }));
+  return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, aliases: p.aliases, hint: p.hint, editable: p.editable, connected: !!d[id], count: d[id]?.models?.length || 0, cost: COSTS[id], addedAt: d[id]?.addedAt || '', expires: d[id]?.expires || '', health: d[id]?.health || null }));
 }
 
 function endpoints(id, base) {
@@ -54,18 +112,35 @@ async function fetchModels(id, key, base) {
   if (r.status === 401 || r.status === 403) throw new Error('that key was refused');
   if (!r.ok) throw new Error(`the provider answered ${r.status}`);
   const d = await r.json();
-  return (d.data || d.models || []).map((m) => m.id || m).filter((m) => typeof m === 'string' && !PROVIDERS[id].skip?.test(m)).sort();
+  /* Safety filters, detectors and translators are not chat partners. */
+  const notChat = /embed|rerank|guard|safety|detector|calibration|translate|reward|ocr|parse|whisper|tts/i;
+  return (d.data || d.models || []).map((m) => m.id || m).filter((m) => typeof m === 'string' && !PROVIDERS[id].skip?.test(m) && !notChat.test(m)).sort();
 }
 
 /* Some providers show their model list to anyone, so ask for a one-word reply: a bad key is refused there. */
 async function proveKey(id, key, base, models) {
-  const preferred = models.find((m) => /llama-3\.[13]-8b|gemma-3-(4b|12b)|nemotron.*(nano|mini)|flash|free/i.test(m));
-  for (const model of [preferred, ...models.slice(0, 4)].filter(Boolean)) {
-    const r = await fetch(endpoints(id, base).chat, { method: 'POST', headers: { ...headers(key), 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }), signal: AbortSignal.timeout(45000) });
-    if (r.status === 401 || r.status === 403) throw new Error('that key was refused');
-    if (r.ok || r.status === 429 || r.status === 402) return; // accepted, merely busy, or out of credit
+  /* Try well-known chat models first; many listed models are not chat models, or are not on every account. */
+  const known = ['meta/llama-3.1-8b-instruct', 'meta/llama-3.3-70b-instruct', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'google/gemma-3-12b-it'].filter((m) => models.includes(m));
+  const likely = models.filter((m) => /instruct|chat|nemotron|llama|qwen|gemma|mistral|deepseek|glm|kimi|flash|free/i.test(m) && !/embed|rerank|guard|reward|vision|parse|safety/i.test(m));
+  const seen = [];
+  for (const model of [...new Set([...known, ...likely, ...models])].slice(0, 12)) {
+    let status = 0;
+    let said = '';
+    try {
+      const res = await fetch(endpoints(id, base).chat, { method: 'POST', headers: { ...headers(key), 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }), signal: AbortSignal.timeout(20000) });
+      status = res.status;
+      if (status >= 400) said = (await res.text()).replaceAll(key, '…');
+    } catch { /* slow to answer: try the next one */ }
+    if (status === 402 || /spending limit|insufficient (credit|balance|funds)|payment required|out of credit|billing/i.test(said)) {
+      return /spending limit/i.test(said) ? 'the account has reached its monthly spending limit, so models will not answer' : 'the account has no credit, so paid models will not answer';
+    }
+    seen.push(status || 'timeout');
+    console.log(`[providers] ${id} check with ${model}: ${status || 'timeout'}`);
+    if (status === 401) throw new Error('that key was refused');
+    if (status === 403 && seen.filter((x) => x === 403).length >= 4) throw new Error('that key was refused (403 on several models)');
+    if (status === 200 || status === 429) return ''; // accepted, or merely busy
   }
-  throw new Error('could not confirm the key: no test model answered. Check the key and your plan.');
+  throw new Error(`could not confirm the key: the test models answered ${[...new Set(seen)].join(', ')}`);
 }
 
 export async function connect(id, key, base) {
@@ -79,14 +154,17 @@ export async function connect(id, key, base) {
     throw new Error(String(e.message || e).replaceAll(key, '…'));
   }
   if (!models.length) throw new Error('no chat models came back');
-  if (id !== 'anthropic') await proveKey(id, key, base, models);
+  let warning = '';
+  if (id !== 'anthropic') { warning = (await proveKey(id, key, base, models)) || ''; if (!warning) models = await usable(id, key, base, models); }
   const d = load();
-  d[id] = { key, base: PROVIDERS[id].editable ? String(base || '').trim() : '', models };
+  const now = new Date().toISOString();
+  d[id] = { key, base: PROVIDERS[id].editable ? String(base || '').trim() : '', models, addedAt: now, expires: d[id]?.expires || '', health: { ok: true, at: now, error: '', warning } };
+  note(d, id, 'key saved and passed its check');
   store(d);
-  return { id, count: models.length };
+  return { id, count: models.length, warning };
 }
 
-export function disconnect(id) { const d = load(); delete d[id]; store(d); }
+export function disconnect(id) { const d = load(); if (!d[id]) return; delete d[id]; note(d, id, 'key removed'); store(d); }
 
 export function catalog() {
   const d = load();
