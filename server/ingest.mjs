@@ -125,5 +125,5 @@ export function sourceStore(dataDir, rootDir) {
     return hits.sort((a, b) => b.score - a.score).slice(0, limit).map((h) => `From "${h.name}": ${h.chunk.replace(/\s+/g, ' ').trim()}`).join('\n');
   }
 
-  return { list, addFile, addUrl, remove, recall };
+  return { list, addFile, addUrl, remove, recall, fetchPublic };
 }

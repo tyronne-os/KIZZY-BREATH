@@ -1,0 +1,238 @@
+/* Behaviour for the one-card composer. app.js still owns every control; this only handles layout. */
+(() => {
+  const root = document.querySelector('.composer.kc');
+  if (!root) return;
+  const input = document.getElementById('input');
+  const code = document.getElementById('kcCode');
+  const pops = [...root.querySelectorAll('details.kc-pop')];
+  let coding = false;
+
+  const show = (kind) => {
+    root.dataset.kind = kind;
+    code.classList.toggle('on', kind === 'code');
+    if (kind === 'code') root.querySelectorAll('.ckind').forEach((b) => b.classList.remove('on'));
+  };
+
+  /* Code is the chat box in agent mode. toggleMode() advances one step, so set the step before it. */
+  const ORDER = ['chat', 'kizzy', 'task', 'work', 'tj', 'research', 'write', 'beryl'];
+  const goTo = (mode) => { S.mode = ORDER[(ORDER.indexOf(mode) + ORDER.length - 1) % ORDER.length]; toggleMode(); };
+  let before = 'chat';
+  function setCoding(on) {
+    if (on === coding) return;
+    coding = on;
+    if (on) before = S.mode;
+    /* Modes normally pull in their own cloud model. The tabs must never move your chat off the model you picked. */
+    const model = S.selectedModel;
+    goTo(on ? 'work' : before);
+    setSelectedModel(model);
+  }
+
+  code.addEventListener('click', () => {
+    setCreateKind('chat');
+    setCoding(true);
+    show('code');
+    input.placeholder = 'Describe what to build or fix…';
+    input.focus();
+  });
+  root.querySelectorAll('.ckind').forEach((b) => b.addEventListener('click', () => {
+    setCoding(false);
+    show(b.dataset.create);
+    pops.forEach((d) => { d.open = false; });
+  }));
+
+  /* One sheet open at a time; clicking elsewhere or pressing Escape closes it. */
+  pops.forEach((d) => d.addEventListener('toggle', () => { if (d.open) pops.forEach((o) => { if (o !== d) o.open = false; }); }));
+  document.addEventListener('pointerdown', (e) => { pops.forEach((d) => { if (d.open && !d.contains(e.target)) d.open = false; }); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') pops.forEach((d) => { d.open = false; }); });
+  /* Every menu gets a visible way out: a title bar with a close button that stays put while you scroll. */
+  const TITLES = { kcProject: 'Projects', kwMenu: 'Keywords', showMeBar: 'Show me', refImagesBar: 'Reference images', kcLength: 'Length', kcMore: 'More' };
+  pops.forEach((d) => {
+    const head = document.createElement('div');
+    head.className = 'kc-head';
+    const title = document.createElement('b');
+    title.textContent = TITLES[d.id] || '';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'kc-close';
+    close.textContent = '✕ Close';
+    close.addEventListener('click', () => { d.open = false; });
+    head.append(title, close);
+    d.querySelector('.kc-sheet').prepend(head);
+  });
+
+  /* The expert menu could show a different expert from the one actually answering. Keep them in step. */
+  const expertMenu = document.getElementById('composerExpertSelect');
+  const sync = () => { if (S.expert && [...expertMenu.options].some((o) => o.value === S.expert)) expertMenu.value = S.expert; };
+  /* Old sessions still name a model that is not installed; show the one that actually answers. */
+  const repairModel = () => { if (S.selectedModel === 'local/qwen2.5-3b-abliterated') setSelectedModel('local/phi-4-mini-heretic'); };
+  [1500, 4000].forEach((ms) => setTimeout(() => { sync(); repairModel(); }, ms));
+
+  /* ── Projects: GitHub repositories and the Hugging Face connection ── */
+  const $id = (x) => document.getElementById(x);
+  const get = async (url, body) => {
+    const r = await fetch(url, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || `HTTP ${r.status}`);
+    return d;
+  };
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+  const say = (t) => { $id('kcMsg').textContent = t; };
+  let repos = [];
+
+  const folderName = (dir) => $id('kcProjectName').textContent = dir && !/\/Documents\/?$/.test(dir) ? `GitHub · ${dir.split('/').filter(Boolean).pop()}` : 'GitHub';
+
+  async function refreshStatus() {
+    try {
+      const s = await get('/api/connect/status');
+      folderName(s.workspace);
+      $id('kcGh').textContent = s.github.ok ? `● GitHub: ${s.github.user}` : `○ ${s.github.error}`;
+      $id('kcHf').textContent = s.hf.ok ? `● Hugging Face: ${s.hf.user}${s.hf.pro ? ' (Pro)' : ''}` : `○ ${s.hf.error}`;
+      $id('kcGhDot').classList.toggle('on', s.github.ok && s.hf.ok);
+      const all = s.hf.spaces || [];
+      /* Only what matters here: the Kizzy Spaces and anything running. The rest is one link away. */
+      const shown = all.filter((x) => /\/kizzy/i.test(x.id) || x.stage === 'RUNNING');
+      const more = el('a', `all ${all.length} Spaces ↗`);
+      more.href = `https://huggingface.co/${s.hf.user}`; more.target = '_blank'; more.rel = 'noopener';
+      $id('kcSpaces').replaceChildren(...shown.map((x) => {
+        const a = el('a', `${x.id.split('/')[1]} · ${x.stage.toLowerCase().replace(/_/g, ' ')}`, x.stage === 'RUNNING' && x.hardware && !/cpu-basic|zero/.test(x.hardware) ? 'billing' : '');
+        a.href = `https://huggingface.co/spaces/${x.id}`; a.target = '_blank'; a.rel = 'noopener';
+        a.title = `${x.private ? 'private' : 'PUBLIC'} · ${x.hardware}`;
+        return a;
+      }), ...(s.hf.ok ? [more] : []));
+      return s.github.ok;
+    } catch (e) { say(e.message); return false; }
+  }
+
+  function drawRepos() {
+    const q = $id('kcRepoSearch').value.toLowerCase();
+    const list = repos.filter((r) => `${r.nameWithOwner} ${r.description || ''}`.toLowerCase().includes(q)).slice(0, 40);
+    $id('kcRepos').replaceChildren(...(list.length ? list.map((r) => {
+      const row = el('button', '', 'kc-repo');
+      row.type = 'button';
+      row.append(el('b', r.nameWithOwner.split('/')[1]), el('span', `${r.isPrivate ? 'private' : 'public'}${r.local ? ' · on this laptop' : ''}`), el('small', r.description || ''));
+      row.onclick = async () => {
+        say(`Opening ${r.nameWithOwner}…`);
+        try { const o = await get('/api/connect/open', { repo: r.nameWithOwner }); folderName(o.dir); say(`Working in ${o.dir}`); r.local = true; drawRepos(); }
+        catch (e) { say(e.message); }
+      };
+      return row;
+    }) : [el('div', repos.length ? 'No match.' : '', 'kc-msg')]));
+  }
+
+  async function loadRepos() {
+    if (!(await refreshStatus())) return;
+    try { repos = (await get('/api/connect/repos')).repos; drawRepos(); } catch (e) { say(e.message); }
+  }
+  $id('kcProject').addEventListener('toggle', () => { if ($id('kcProject').open) { say(''); loadRepos(); } });
+  $id('kcRepoSearch').addEventListener('input', drawRepos);
+  $id('kcCreate').addEventListener('click', async () => {
+    const name = $id('kcNewName').value.trim().replace(/\s+/g, '-');
+    const isPublic = $id('kcNewPublic').checked;
+    if (!name) return say('Give the project a name.');
+    if (isPublic && !window.confirm(`Create "${name}" as a PUBLIC repository anyone can see?`)) return;
+    $id('kcCreate').disabled = true;
+    say('Creating…');
+    try {
+      const o = await get('/api/connect/create', { name, description: $id('kcNewDesc').value.trim(), isPublic });
+      folderName(o.dir); say(`Created ${o.repo} · working in ${o.dir}`);
+      $id('kcNewName').value = ''; $id('kcNewDesc').value = ''; $id('kcNewPublic').checked = false;
+      await loadRepos();
+    } catch (e) { say(e.message); }
+    $id('kcCreate').disabled = false;
+  });
+  refreshStatus();
+
+  /* The same panel, reachable from the Projects tab. Deferred so this click does not count as "outside" and close it. */
+  let fromTab = false;
+  $id('ppGithub')?.addEventListener('click', () => setTimeout(() => { fromTab = true; $id('kcProject').open = true; }, 0));
+  const backToChat = () => document.querySelector('.chat-tab[data-chat-tab="chat"]').click();
+  $id('ppBack')?.addEventListener('click', backToChat);
+  /* Closing the panel you opened from the Projects tab puts you back in the chat. */
+  $id('kcProject').querySelector('.kc-close').addEventListener('click', () => { if (fromTab) backToChat(); fromTab = false; });
+
+  /* ── Pilot: in the Code tab, Send hands the task to the tool-using agent ── */
+  const bar = el('div', '', 'kc-approve');
+  root.prepend(bar);
+  let pilotOn = false;
+  let flight = null;
+  $id('kcPilot').addEventListener('click', () => {
+    pilotOn = !pilotOn;
+    $id('kcPilot').textContent = `✈ Pilot: ${pilotOn ? 'on' : 'off'}`;
+    $id('kcPilot').setAttribute('aria-pressed', String(pilotOn));
+    input.focus();
+  });
+
+  function askApproval(ev) {
+    const what = ev.tool === 'write_file' ? 'write this file' : ev.tool === 'run' ? 'run this command (sandboxed, no internet)' : 'go online after reading your files';
+    const box = el('div', '', 'kc-approve-box');
+    const yes = el('button', 'Allow', 'yes'); const no = el('button', 'No', 'no');
+    yes.type = no.type = 'button';
+    const decide = async (ok) => { box.remove(); await get('/api/pilot/approve', { id: ev.id, ok }).catch(() => {}); };
+    yes.onclick = () => decide(true); no.onclick = () => decide(false);
+    const row = el('div', '', 'kc-row'); row.append(yes, no);
+    box.append(el('b', `Pilot wants to ${what}`), el('pre', ev.detail), row);
+    bar.replaceChildren(box);
+  }
+
+  async function fly(task) {
+    flight = new AbortController();
+    S.messages.push({ role: 'user', content: `✈ ${task}` }, { role: 'assistant', content: 'Pilot is thinking…', streaming: true, tools: [] });
+    const msg = S.messages[S.messages.length - 1];
+    const lines = [];
+    const paint = (tail) => { msg.content = [...lines, tail].filter(Boolean).join('\n'); renderMessages(); };
+    S.streaming = true;
+    const stop = el('button', '■ Stop Pilot', 'kc-stop'); stop.type = 'button'; stop.onclick = () => flight.abort();
+    bar.replaceChildren(stop);
+    renderMessages();
+    try {
+      const r = await fetch('/api/pilot', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task }), signal: flight.signal });
+      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split('\n'); buf = parts.pop();
+        for (const part of parts) {
+          if (!part) continue;
+          const ev = JSON.parse(part);
+          if (ev.type === 'start') lines.push(ev.project ? `Project: ${ev.project}` : 'No project open: search and reading only.');
+          if (ev.type === 'thinking') paint(`… thinking (step ${ev.step}; this laptop can take a minute or more)`);
+          if (ev.type === 'step') { lines.push(`${ev.step}. ${ev.tool}: ${ev.detail.slice(0, 160)}`); paint(); }
+          if (ev.type === 'approve') { askApproval(ev); paint('⏸ Waiting for you to Allow or say No'); }
+          if (ev.type === 'result') { lines.push(`   → ${ev.text.replace(/\s+/g, ' ').slice(0, 180)}`); bar.replaceChildren(stop); paint(); }
+          if (ev.type === 'answer' || ev.type === 'error') { lines.push('', ev.type === 'error' ? `⚠ ${ev.text}` : ev.text); paint(); }
+        }
+      }
+    } catch (e) { lines.push(e.name === 'AbortError' ? 'Stopped.' : `⚠ ${e.message}`); paint(); }
+    msg.streaming = false; S.streaming = false; flight = null;
+    bar.replaceChildren();
+    renderMessages(); saveSession(); persistActiveChat();
+  }
+
+  async function takeOff() {
+    const task = input.value.trim();
+    if (!task || S.streaming) return;
+    input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!S.activeChatId) await newChat(S.projectId || 'default');
+    S.view = 'thread';
+    fly(task);
+  }
+  /* Capture phase: runs before the ordinary send, only while Pilot is on in the Code tab. */
+  const flying = () => pilotOn && root.dataset.kind === 'code';
+  document.addEventListener('click', (e) => { if (flying() && e.target.closest('#sendBtn')) { e.stopImmediatePropagation(); e.preventDefault(); takeOff(); } }, true);
+  document.addEventListener('keydown', (e) => { if (flying() && e.target === input && e.key === 'Enter' && !e.shiftKey) { e.stopImmediatePropagation(); e.preventDefault(); takeOff(); } }, true);
+
+  $id('kcClaude').addEventListener('click', async () => {
+    try { const o = await get('/api/connect/claude', {}); toast(`Claude Code is opening in ${o.dir.split('/').pop()}`, 'ok'); }
+    catch (e) { toast(e.message, 'err'); }
+  });
+
+  root.querySelector('.kc-suggest').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fill]');
+    if (!b) return;
+    (b.dataset.kind === 'code' ? code : root.querySelector(`.ckind[data-create="${b.dataset.kind}"]`)).click();
+    input.value = b.dataset.fill;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  });
+})();

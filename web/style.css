@@ -989,3 +989,83 @@ details.kwMenu[open] > summary::after,details.showMeBar[open] > summary::after,d
 .createSettings{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
 details.kwMenu > summary,details.showMeBar > summary,details.refImagesBar > summary{padding:4px 10px}
 details.kwMenu,details.showMeBar,details.refImagesBar{margin-top:4px}
+
+/* ── One-card composer ─────────────────────────────────────────── */
+.composer.kc{padding:8px 10px 10px;border-top:1px solid var(--line);min-width:0}
+.composer.kc .kc-card{position:relative;display:flex;flex-direction:column;gap:8px;background:linear-gradient(180deg,#1c1915,#141210);border:1px solid var(--line2);border-radius:22px;padding:0 12px 10px;box-shadow:var(--shadow);transition:border-color .18s,box-shadow .18s}
+.composer.kc .kc-card:focus-within{border-color:var(--gold-line);box-shadow:0 0 0 3px rgba(214,168,75,.09),var(--shadow)}
+.composer.kc .kc-tabs{display:flex;margin:0 -12px;border-bottom:1px solid var(--line);border-radius:21px 21px 0 0;overflow:hidden}
+.composer.kc .kc-tabs button{flex:1;background:rgba(255,255,255,.025);border:0;border-radius:0;color:var(--muted);padding:9px 4px;font:600 12px var(--sans);cursor:pointer}
+.composer.kc .kc-tabs button:hover{color:var(--text)}
+.composer.kc .kc-tabs button.on{background:transparent;color:var(--gold2);box-shadow:inset 0 -2px 0 var(--gold)}
+.composer.kc .attachments:empty{display:none}
+.composer.kc .kc-write{display:flex;gap:12px;align-items:flex-start}
+.composer.kc .kc-ref{flex:0 0 56px;width:56px;height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1px dashed var(--line2);border-radius:12px;background:rgba(255,255,255,.035);color:var(--muted);cursor:pointer;transform:rotate(-5deg);transition:transform .18s,border-color .18s,color .18s}
+.composer.kc .kc-ref:hover{transform:rotate(0);border-color:var(--gold-line);color:var(--gold2)}
+.composer.kc .kc-ref b{font:300 22px var(--sans);line-height:1}
+.composer.kc .kc-ref span{font-size:9.5px}
+.composer.kc #input{flex:1;min-width:0;min-height:68px;max-height:220px;background:transparent;border:0;outline:0;resize:none;color:var(--text);font:14px/1.55 var(--sans);padding:6px 0}
+.composer.kc .kc-settings{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.composer.kc[data-kind="chat"] .kc-settings,.composer.kc[data-kind="code"] .kc-settings{display:none}
+.composer.kc:not([data-kind="video"]) .kc-length{display:none}
+.composer.kc .modelCaps,.composer.kc .createHint{flex-basis:100%;font-size:10.5px;color:var(--dim)}
+.composer.kc .modelCaps:empty,.composer.kc .createHint:empty{display:none}
+.composer.kc .kc-bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.composer.kc .kc-space{flex:1}
+.composer.kc .composerModel,.composer.kc .composerExpert,.composer.kc .composerStaff{display:flex;align-items:center;gap:5px;min-width:0}
+.composer.kc .composerModel .expertLabel,.composer.kc .composerExpert .expertLabel{display:none}
+.composer.kc .modelBtn,.composer.kc .kc-bar .expertSelect,.composer.kc .ckSelect,.composer.kc details.kc-pop>summary{background:transparent;border:1px solid transparent;border-radius:999px;color:var(--muted);font:500 11.5px var(--sans);padding:5px 9px;cursor:pointer;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.composer.kc .modelBtn{color:var(--gold2)}
+.composer.kc .ckSelect{border-color:var(--line)}
+.composer.kc .modelBtn:hover,.composer.kc .kc-bar .expertSelect:hover,.composer.kc .ckSelect:hover,.composer.kc details.kc-pop>summary:hover{background:rgba(214,168,75,.08);border-color:var(--gold-line);color:var(--text)}
+.composer.kc details.kc-pop{position:static;margin:0;padding:0;border:0;background:none}
+.composer.kc details.kc-pop>summary{display:block;list-style:none}
+.composer.kc details.kc-pop>summary::before{content:none}
+.composer.kc details.kc-pop>summary::-webkit-details-marker{display:none}
+.composer.kc details.kc-pop[open]>summary{background:var(--gold-soft);border-color:var(--gold-line);color:var(--gold2)}
+.composer.kc .kc-sheet{position:absolute;z-index:80;left:0;right:0;bottom:calc(100% + 8px);max-height:min(420px,52vh);overflow:auto;display:flex;flex-direction:column;gap:9px;background:var(--panel2);border:1px solid var(--line2);border-radius:16px;padding:12px;box-shadow:var(--shadow);font-size:12px}
+.composer.kc .kc-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.composer.kc #cVidWrap{flex-wrap:wrap;gap:10px;align-items:center}
+.composer.kc .tokens{font:10px var(--mono);color:var(--dim);padding:0 4px}
+.composer.kc .kc-bar .orb,.composer.kc .kc-bar .send{width:34px;height:34px;border-radius:50%;flex:0 0 34px}
+.composer.kc .modelMenu{position:absolute;left:0;bottom:calc(100% + 8px)}
+.composer.kc .composerModel{position:static}
+.composer.kc .kc-suggest{display:flex;gap:6px;overflow-x:auto;padding:8px 0 0;scrollbar-width:none;mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.composer.kc .kc-suggest button{flex:0 0 auto;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:999px;color:var(--muted);font:500 11px var(--sans);padding:5px 11px;cursor:pointer}
+.composer.kc .kc-suggest button:hover{border-color:var(--gold-line);color:var(--gold2)}
+
+.composer.kc details.kc-project>summary{display:flex;align-items:center;gap:6px;border-color:var(--line)}
+.composer.kc .kc-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:0 0 7px}
+.composer.kc .kc-dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.composer.kc .kc-conn{font-size:11px;color:var(--muted)}
+.composer.kc .kc-spaces{display:flex;flex-wrap:wrap;gap:5px}
+.composer.kc .kc-spaces a{font-size:10.5px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+.composer.kc .kc-spaces a.billing{color:var(--danger);border-color:var(--danger)}
+.composer.kc .kc-sheet input[type=search],.composer.kc .kc-new input[type=text]{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:7px 10px;font:12px var(--sans)}
+.composer.kc .kc-repos{display:flex;flex-direction:column;gap:3px;max-height:190px;overflow:auto;flex:0 0 auto}
+.composer.kc .kc-repo{display:grid;grid-template-columns:1fr auto;gap:0 8px;text-align:left;background:transparent;border:1px solid transparent;border-radius:10px;color:var(--text);padding:6px 8px;cursor:pointer}
+.composer.kc .kc-repo:hover{background:rgba(214,168,75,.08);border-color:var(--gold-line)}
+.composer.kc .kc-repo span{font-size:10px;color:var(--dim)}
+.composer.kc .kc-repo small{grid-column:1/-1;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.composer.kc .kc-new{display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-top:1px solid var(--line);padding-top:9px}
+.composer.kc .kc-new button{margin-left:auto;background:linear-gradient(160deg,var(--gold2),var(--gold));border:0;border-radius:999px;color:#1a1203;font:600 11.5px var(--sans);padding:6px 14px;cursor:pointer}
+.composer.kc .kc-msg{font-size:11px;color:var(--gold2);word-break:break-all}
+
+.composer.kc .kc-head{position:sticky;top:-12px;z-index:2;display:flex;align-items:center;justify-content:space-between;margin:-12px -12px 0;padding:10px 12px;background:var(--panel2);border-bottom:1px solid var(--line);flex:0 0 auto}
+.composer.kc .kc-head b{font:600 12px var(--sans);color:var(--gold2)}
+.composer.kc .kc-close{background:var(--gold-soft);border:1px solid var(--gold-line);border-radius:999px;color:var(--gold2);font:600 11.5px var(--sans);padding:5px 12px;cursor:pointer}
+.composer.kc .kc-close:hover{background:var(--gold);color:#1a1203}
+
+.composer.kc .kc-claude{display:none;background:var(--gold-soft);border:1px solid var(--gold-line);border-radius:999px;color:var(--gold2);font:600 11.5px var(--sans);padding:5px 11px;cursor:pointer}
+.composer.kc[data-kind="code"] .kc-claude{display:inline-block}
+.composer.kc .kc-claude:hover{background:var(--gold);color:#1a1203}
+
+.composer.kc #kcPilot[aria-pressed="true"]{background:var(--gold);color:#1a1203}
+.composer.kc .kc-approve:empty{display:none}
+.composer.kc .kc-approve{margin-bottom:8px}
+.composer.kc .kc-approve-box{background:var(--panel2);border:1px solid var(--gold);border-radius:14px;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:7px}
+.composer.kc .kc-approve-box b{color:var(--gold2)}
+.composer.kc .kc-approve-box pre{margin:0;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-all;font:11px var(--mono);color:var(--text);background:var(--panel);border-radius:8px;padding:8px}
+.composer.kc .kc-approve button{border-radius:999px;font:600 12px var(--sans);padding:6px 16px;cursor:pointer;border:1px solid var(--gold-line);background:transparent;color:var(--text)}
+.composer.kc .kc-approve button.yes{background:var(--ok);border-color:var(--ok);color:#06210f}
+.composer.kc .kc-approve button.no,.composer.kc .kc-approve button.kc-stop{border-color:var(--danger);color:var(--danger)}

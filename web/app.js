@@ -929,7 +929,7 @@ function setCreateKind(kind) {
   window.CREATE_KIND = kind;
   document.querySelectorAll('.ckind').forEach((b) => b.classList.toggle('on', b.dataset.create === kind));
   const hint = document.getElementById('createHint');
-  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Renders on Storyville · clips over 5 s run as background parts, stitched to one MP4' : 'Image renders on Storyville (~30 s)');
+  if (hint) hint.textContent = kind === 'chat' ? '' : (kind === 'video' ? 'Renders with Wan 2.2 on your Hugging Face GPU · silent · up to 30 s' : 'Images need Storyville (Kaggle), which is off');
   const vw = document.getElementById('cVidWrap'); if (vw) vw.style.display = kind === 'video' ? 'inline-flex' : 'none';
   const sc = document.querySelector('.sceneSlots'); if (sc) sc.style.display = kind === 'video' ? 'inline-flex' : 'none';
   if (kind !== 'chat') populateModelSelect(kind);
@@ -1944,8 +1944,8 @@ function openSettings() {
   $('#kaggleModel').value = k.model || 'huihui_ai/qwen2.5-abliterate:3b';
   $('#kaggleComfyUrl').value = k.comfyuiUrl || '';
   $('#kaggleApiKey').value = k.apiKey || 'ollama';
-  $('#kaggleKaggleKey').value = k.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71';
-  $('#kaggleNgrokToken').value = k.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E';
+  $('#kaggleKaggleKey').value = k.kaggleApiKey || '';
+  $('#kaggleNgrokToken').value = k.ngrokToken || '';
   $('#sectionKaggle').style.display = (s.provider === 'kaggle') ? 'block' : 'none';
 
   $('#modal').classList.add('show');
@@ -1983,8 +1983,8 @@ async function saveSettings() {
       model: $('#kaggleModel').value.trim(),
       comfyuiUrl: $('#kaggleComfyUrl').value.trim(),
       apiKey: $('#kaggleApiKey').value.trim() || 'ollama',
-      kaggleApiKey: $('#kaggleKaggleKey').value.trim() || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
-      ngrokToken: $('#kaggleNgrokToken').value.trim() || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
+      kaggleApiKey: $('#kaggleKaggleKey').value.trim() || '',
+      ngrokToken: $('#kaggleNgrokToken').value.trim() || '',
     };
     body.model = $('#kaggleModel').value.trim();
   }
@@ -2481,8 +2481,8 @@ function wireUI() {
         $('#kaggleModel').value = p.model || 'huihui_ai/qwen2.5-abliterate:3b';
         $('#kaggleComfyUrl').value = p.comfyuiUrl || '';
         $('#kaggleApiKey').value = p.apiKey || 'ollama';
-        $('#kaggleKaggleKey').value = p.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71';
-        $('#kaggleNgrokToken').value = p.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E';
+        $('#kaggleKaggleKey').value = p.kaggleApiKey || '';
+        $('#kaggleNgrokToken').value = p.ngrokToken || '';
         const age = r.ageMinutes != null ? ` (published ${r.ageMinutes} min ago)` : '';
         status.textContent = `✅ Auto-discovered${age}: ${p.baseUrl}`;
         status.style.color = 'var(--ok)';

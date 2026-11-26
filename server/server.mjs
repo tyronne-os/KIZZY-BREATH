@@ -5,6 +5,8 @@
  */
 import http from 'node:http';
 import { hfVideoClient } from './hfvideo.mjs';
+import * as connect from './connect.mjs';
+import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem } from './local-memory.mjs';
@@ -59,13 +61,13 @@ const DEFAULT_SETTINGS = {
     'nvidia-enterprise': {
       label: 'NVIDIA Enterprise',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      apiKey: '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',
+      apiKey: '',
       model: 'nvidia/nemotron-3-ultra-550b-a55b',
     },
     'nvidia-nim': {
       label: 'NVIDIA NIM',
       baseUrl: 'https://integrate.api.nvidia.com/v1',
-      apiKey: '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',
+      apiKey: '',
       model: 'nvidia/nemotron-3-ultra-550b-a55b',
     },
     huggingface: {
@@ -81,13 +83,13 @@ const DEFAULT_SETTINGS = {
       model: 'huihui_ai/qwen2.5-abliterate:3b',
       comfyuiUrl: '',
       autoDiscover: true,
-      kaggleApiKey: 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
-      ngrokToken: '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
+      kaggleApiKey: '',
+      ngrokToken: '',
     },
     github: {
       label: 'GitHub API',
       baseUrl: 'https://api.github.com',
-      apiKey: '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',
+      apiKey: '',
       model: '',
     },
     'opencode-go': {
@@ -1910,8 +1912,8 @@ const server = http.createServer(async (req, res) => {
         lastHeartbeat: tunnelInfo.last_heartbeat,
         idleMinutes: tunnelInfo.idle_minutes,
         autoDiscover: kaggleCfg.autoDiscover !== false,
-        kaggleApiKey: kaggleCfg.kaggleApiKey || 'KGAT_14ac6af48700f59330cbcb6bbdd76a71',
-        ngrokToken: kaggleCfg.ngrokToken || '3Kk1BHuu8VM7YG8Ecw93yXKWboK_2WLtKviPseuMkGmSoD1E',
+        kaggleApiKey: kaggleCfg.kaggleApiKey || '',
+        ngrokToken: kaggleCfg.ngrokToken || '',
       });
     }
 
@@ -2912,6 +2914,43 @@ if (req.method === 'POST' && p === '/api/experts') {
     }
 
     /* ── Kizzy Neocortex — private long-term memory layer ───── */
+    if (req.method === 'POST' && p === '/api/pilot/approve') {
+      const b = await body(req);
+      return json(res, 200, { ok: pilotAgent.approve(String(b.id || ''), b.ok === true) });
+    }
+    if (req.method === 'POST' && p === '/api/pilot') {
+      const b = await body(req);
+      const task = String(b.task || '').trim();
+      if (!task) return json(res, 400, { ok: false, error: 'task required' });
+      const stop = new AbortController();
+      res.on('close', () => stop.abort()); // closing the page or pressing Stop ends the run
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+      const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+      try {
+        await pilotAgent.pilot({ task, workspace: settings.workspace, model: 'phi-4-mini-heretic', fetchPublic: sourceStore(DATA, ROOT).fetchPublic, send, signal: stop.signal });
+      } catch (e) { send({ type: 'error', text: String(e.message || e) }); }
+      return res.end();
+    }
+    if (p.startsWith('/api/connect/')) {
+      try {
+        const act = p.slice('/api/connect/'.length);
+        const useFolder = (dir) => { settings.workspace = dir; writeSettings(settings); };
+        if (req.method === 'GET' && act === 'status') return json(res, 200, { ok: true, workspace: settings.workspace, ...(await connect.status()) });
+        if (req.method === 'GET' && act === 'repos') return json(res, 200, { ok: true, repos: await connect.repos() });
+        if (req.method === 'POST' && act === 'open') {
+          const out = await connect.open(String((await body(req)).repo || ''));
+          useFolder(out.dir);
+          return json(res, 200, { ok: true, ...out });
+        }
+        if (req.method === 'POST' && act === 'claude') return json(res, 200, { ok: true, ...(await connect.openClaude(settings.workspace)) });
+        if (req.method === 'POST' && act === 'create') {
+          const out = await connect.create(await body(req));
+          useFolder(out.dir);
+          return json(res, 200, { ok: true, ...out });
+        }
+        return json(res, 404, { ok: false, error: 'unknown connect route' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (p.startsWith('/api/live/')) {
       try {
         const act = p.slice('/api/live/'.length);

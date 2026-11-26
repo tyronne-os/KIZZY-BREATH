@@ -209,6 +209,7 @@
   $id('vcStop').addEventListener('click', () => { loadCancelled = true; });
   $id('vcStart').addEventListener('click', () => { loadCancelled = true; });
   async function liveOnLoad() {
+    if (new URLSearchParams(location.search).has('nowarm')) return; /* open the page without waking the GPU */
     try {
       await new Promise((r) => setTimeout(r, 800));
       let w = await j('/api/live/prewarm', { expert: $id('vcExpert').value });

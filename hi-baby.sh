@@ -43,5 +43,8 @@ fi
 
 pid_on 8099 > logs/kizzy.pid
 pid_on 8096 > logs/voice.pid
+# Say so at startup if a connection needs signing in again.
+command -v gh >/dev/null && ! gh api user >/dev/null 2>&1 && say "GitHub needs sign-in: run  gh auth login"
+command -v hf >/dev/null && ! hf auth whoami >/dev/null 2>&1 && say "Hugging Face needs sign-in: run  hf auth login"
 say "She's ready."
 [ -n "$HI_BABY_NO_BROWSER" ] || xdg-open "$APP" >/dev/null 2>&1

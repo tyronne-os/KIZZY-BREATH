@@ -10,7 +10,7 @@
       "id": "default",
       "name": "General",
       "createdAt": "2026-11-24T20:45:32.974Z",
-      "updatedAt": "2026-11-25T07:22:23.991Z"
+      "updatedAt": "2026-11-26T13:00:09.410Z"
     }
   ],
   "chats": [
@@ -65,7 +65,7 @@
       "projectId": "default",
       "title": "hi kizzy",
       "createdAt": "2026-11-24T21:16:42.814Z",
-      "updatedAt": "2026-11-26T07:22:49.953Z",
+      "updatedAt": "2026-11-26T13:43:54.043Z",
       "messages": [
         {
           "role": "user",
@@ -634,6 +634,24 @@
         }
       ],
       "tokens": 1661
+    },
+    {
+      "id": "chat_mwxk8bpe_63ogdb",
+      "projectId": "default",
+      "title": "hi kizzy",
+      "createdAt": "2026-11-26T13:00:09.410Z",
+      "updatedAt": "2026-11-26T13:02:18.815Z",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi kizzy"
+        },
+        {
+          "role": "assistant",
+          "content": "Hey there, friend. Long day? Or is it long night? What's cooking?"
+        }
+      ],
+      "tokens": 0
     }
   ]
 }

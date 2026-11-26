@@ -84,6 +84,8 @@
           <div class="ppHead">
             <div><b>Projects</b><span class="ppSub">Organize conversations by project</span></div>
           </div>
+          <button class="btn ghost" id="ppBack" type="button">✕ Back to chat</button>
+          <button class="btn primary" id="ppGithub" type="button">⌘ GitHub &amp; Hugging Face: repos and new projects</button>
           <div class="projectList" id="chatProjects"></div>
           <button class="btn ghost ppNew" id="ppNewProject">+ New Project</button>
           <div class="ppDivider"></div>
@@ -139,22 +141,23 @@
         </div>
       </div>
 
-      <!-- Composer (always visible) -->
-      <div class="composer">
-        <button class="composerHandle" id="composerHandle" type="button" title="Show or hide everything under the composer">
-          <span class="composerHandleArrow">▾</span><span class="composerHandleLabel">Composer options</span>
-        </button>
-        <div class="composerBox">
+      <!-- Composer (always visible): one card holds every creation and coding control -->
+      <div class="composer kc" data-kind="chat">
+        <div class="kc-card" id="createBar">
+          <div class="kc-tabs">
+            <button class="ckind on" data-create="chat" title="Talk with Kizzy">Chat</button>
+            <button class="ckind" data-create="image" title="Generate an image">Image</button>
+            <button class="ckind" data-create="video" title="Generate a video clip">Video</button>
+            <button class="kc-code" id="kcCode" type="button" title="Agent mode: build and code">Code</button>
+          </div>
           <div class="attachments" id="attachments"></div>
-          <!-- Creation bar (Dreamina/Runway-style): pick what Send does -->
-          <div class="createBar" id="createBar">
-            <div class="createKinds">
-              <button class="ckind on" data-create="chat" title="Chat with Kizzy">💬 Chat</button>
-              <button class="ckind" data-create="image" title="Generate an image in the previewer">🖼 Image</button>
-              <button class="ckind" data-create="video" title="Generate a video clip in the previewer">🎬 Video</button>
-            </div>
-            <button class="secArrow" type="button" data-fold="settings" title="Hide / show model, ratio, realism, length and reference controls">▾</button>
-            <div class="createSettings" id="createSettings">
+          <div class="kc-write">
+            <label class="uploadLabel kc-ref" id="uploadLabel" title="Upload file (⌘U)"><b>+</b><span>Add</span>
+              <input type="file" id="fileInput" multiple style="display:none" />
+            </label>
+            <textarea id="input" rows="3" placeholder="Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)"></textarea>
+          </div>
+          <div class="kc-settings" id="createSettings">
             <select id="cModel" class="ckSelect" title="Model — switching it updates every limit below to that model's maximums"></select>
             <select id="cRatio" class="ckSelect" title="Aspect ratio">
               <option value="1024x1024">1:1 · 1024</option>
@@ -169,8 +172,9 @@
               <option value="max">Max · 40 steps</option>
               <option value="seedance">Seedance · 50 steps · Karras</option>
             </select>
-            <span class="modelCaps" id="modelCaps"></span>
-            <span class="vidOnly vidRow" id="cVidWrap" style="display:none">
+            <details class="kc-pop kc-length" id="kcLength">
+  <summary title="Clip length, scenes and frame rate">⏱ Length</summary>
+  <div class="kc-sheet"><span class="vidOnly vidRow" id="cVidWrap" style="display:none">
               <span class="sceneSlots" title="Scene anchors: the clip starts on the First image and ends on the Last image. Click a slot to set it; right-click to clear.">
                 <label class="sceneSlot" id="slotFirst"><input type="file" accept="image/*" hidden data-scene="first"/><img alt="" style="display:none"/><span>＋ First</span></label>
                 <label class="sceneSlot" id="slotLast"><input type="file" accept="image/*" hidden data-scene="last"/><img alt="" style="display:none"/><span>＋ Last</span></label>
@@ -191,26 +195,40 @@
                 <option value="8">8 fps</option>
                 <option value="12">12 fps</option>
               </select>
-            </span>
+            </span></div>
+</details>
+            <span class="modelCaps" id="modelCaps"></span>
             <span class="createHint" id="createHint"></span>
-            </div>
           </div>
-          <textarea id="input" rows="1" placeholder="Message Kizzy… (⏎ send · ⇧⏎ newline · ⌘U upload)"></textarea>
-          <div class="composerActions">
-            <label class="uploadLabel" id="uploadLabel" title="Upload file (⌘U)">
-              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              <input type="file" id="fileInput" multiple style="display:none" />
-            </label>
-            <button class="orb" id="micBtn" title="Hold to talk · click to read aloud">
-              <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            </button>
-            <button class="send" id="sendBtn" title="Send">
-              <svg viewBox="0 0 24 24"><path d="M4 12h15M13 5.5 20 12l-7 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
-          </div>
-        </div>
-        <details class="kwMenu" id="kwMenu" >
-          <summary>Keywords — positive &amp; negative (creation modes)</summary>
+          <div class="kc-bar">
+            <div class="composerModel" id="composerModelWrap">
+            <span class="expertLabel">model</span>
+            <button class="modelBtn" id="composerModelBtn" title="Choose model — click a provider to expand its models">Local · default ▾</button>
+            <div class="modelMenu" id="modelMenu"></div>
+</div>
+            <div class="composerExpert" id="composerExpert">
+            <span class="expertLabel">expert</span>
+            <select id="composerExpertSelect" class="expertSelect"></select>
+</div>
+            <details class="kc-pop kc-project" id="kcProject">
+  <summary title="GitHub and Hugging Face: pick or start a project"><span class="kc-dot" id="kcGhDot"></span><span id="kcProjectName">GitHub</span></summary>
+  <div class="kc-sheet">
+    <div class="kc-row kc-conn"><span id="kcGh">GitHub: checking…</span><span id="kcHf">Hugging Face: checking…</span></div>
+    <div id="kcSpaces" class="kc-spaces"></div>
+    <input type="search" id="kcRepoSearch" placeholder="Search your repositories" autocomplete="off"/>
+    <div id="kcRepos" class="kc-repos"></div>
+    <div class="kc-new">
+      <input type="text" id="kcNewName" placeholder="New project name" autocomplete="off"/>
+      <input type="text" id="kcNewDesc" placeholder="What is it? (optional)" autocomplete="off"/>
+      <label><input type="checkbox" id="kcNewPublic"/> Public</label>
+      <button type="button" id="kcCreate">+ New project</button>
+    </div>
+    <div class="kc-msg" id="kcMsg"></div>
+  </div>
+</details>
+            <details class="kc-pop kc-kw" id="kwMenu">
+  <summary title="Positive and negative keywords">✎ Keywords</summary>
+  <div class="kc-sheet">
           <label class="kwLabel">Positive keywords <span>added to the prompt</span>
             <textarea id="kwPos" rows="1" placeholder="e.g. photoreal, natural skin texture, soft window light, 35mm, shallow depth of field"></textarea>
           </label>
@@ -218,12 +236,11 @@
             <textarea id="kwNeg" rows="1" placeholder="e.g. cartoon, plastic skin, blur, extra fingers, watermark"></textarea>
           </label>
           <div class="kwHint">Leave negative empty to use the built-in realism negative list.</div>
-        </details>
-        <!-- Show Me: URL/video clip reference + prompt -->
-        <details class="showMeBar" id="showMeBar">
-          <summary class="showMeHead">
-            <span class="showMeLabel">🔗 Show Me — reference & inspiration</span>
-          </summary>
+        </div>
+</details>
+            <details class="kc-pop kc-show" id="showMeBar">
+  <summary title="Reference and inspiration">🔗 Show me</summary>
+  <div class="kc-sheet">
           <div class="showMeBody">
             <label class="showMeUrl">
               <input type="url" id="showMeUrl" placeholder="Paste image/video URL here (or drag a file below)…" spellcheck="false" />
@@ -242,12 +259,11 @@
             </div>
             <div class="showMeStatus" id="showMeStatus"></div>
           </div>
-        </details>
-        <!-- Ref Images: up to 10 thumbnails for consistency locking (IP-Adapter / ControlNet style) -->
-        <details class="refImagesBar" id="refImagesBar">
-          <summary class="refImagesHead">
-            <span class="refImagesLabel">📌 Ref Images — consistency lock (max 10)</span>
-          </summary>
+        </div>
+</details>
+            <details class="kc-pop kc-refs" id="refImagesBar">
+  <summary title="Reference images for consistency (max 10)">📌 Refs</summary>
+  <div class="kc-sheet">
           <div class="refImagesBody">
             <label class="refImagesFile" id="refImagesFileLabel">
               <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -257,45 +273,49 @@
             <div class="refImagesGrid" id="refImagesGrid"></div>
             <div class="refImagesHint">Drag to reorder. Click ✕ to remove. Used as IP-Adapter/ControlNet references for consistent characters/scenes.</div>
           </div>
-        </details>
-        <div class="composerMeta">
-          <button class="secArrow" type="button" data-fold="meta" title="Hide / show speak, read-aloud and tokens row">▾</button>
-          <label class="switchline" title="Speak every reply">
-            <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
-          </label>
-          <button class="composerBtn" id="readAloudBtn" title="Read aloud last message">
-            <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            <span class="readLabel" id="readLabel">Read aloud</span>
-          </button>
-          <span class="voicename" id="voiceName">Heart · US</span>
-          <span class="spacer"></span>
-          <span class="tokens" id="tokens">0 tok</span>
-          <button class="composerCollapse" id="composerCollapse" title="Collapse / expand the tool row">▾</button>
         </div>
-        <div class="composerTop">
-          <button class="secArrow" type="button" data-fold="top" title="Hide / show mode, expert, model and staff row">▾</button>
-          <button class="composerMode" id="modeBtn" title="Mode — click to cycle: CHAT · KIZZY · TASK · WORK · TJ · RESEARCH · WRITE · BERYL">
+</details>
+            <details class="kc-pop kc-more" id="kcMore">
+  <summary title="Mode, git, staff and voice">⋯</summary>
+  <div class="kc-sheet">
+              <div class="kc-row"><button class="composerMode" id="modeBtn" title="Mode — click to cycle: CHAT · KIZZY · TASK · WORK · TJ · RESEARCH · WRITE · BERYL">
             <span class="modePill" id="modePill">CHAT</span><span class="modeDot" id="modeDot"></span>
-          </button>
-          <button class="composerGit" id="composerGit" title="GitHub — repos, git status, quick project select">
+          </button><button class="composerGit" id="composerGit" title="GitHub — repos, git status, quick project select">
             <span class="gitIcon">⌘</span><span class="gitText">git</span><span class="gitPill" id="composerGitPill">clean</span>
-          </button>
-          <div class="composerExpert" id="composerExpert">
-            <span class="expertLabel">expert</span>
-            <select id="composerExpertSelect" class="expertSelect"></select>
-          </div>
-          <div class="composerModel" id="composerModelWrap">
-            <span class="expertLabel">model</span>
-            <button class="modelBtn" id="composerModelBtn" title="Choose model — click a provider to expand its models">Local · default ▾</button>
-            <div class="modelMenu" id="modelMenu"></div>
-          </div>
-          <div class="composerStaff" id="composerStaff">
+          </button></div>
+              <div class="kc-row"><div class="composerStaff" id="composerStaff">
             <span class="expertLabel">staff</span>
             <select id="composerStaffSelect" class="expertSelect">
               <option value="">— none —</option>
               <option value="beryl">Beryl Krewe — REA crew</option>
             </select>
+</div></div>
+              <div class="kc-row"><label class="switchline" title="Speak every reply">
+            <input type="checkbox" id="autoSpeak" /><span class="track"></span><span>Speak</span>
+          </label><button class="composerBtn" id="readAloudBtn" title="Read aloud last message">
+            <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <span class="readLabel" id="readLabel">Read aloud</span>
+          </button><span class="voicename" id="voiceName">Heart · US</span></div>
+            </div>
+</details>
+            <button type="button" class="kc-claude" id="kcPilot" aria-pressed="false" title="Pilot: your local model searches and builds, asking before it changes anything">✈ Pilot: off</button>
+            <button type="button" class="kc-claude" id="kcClaude" title="Open Claude Code in your selected project (uses your own Claude sign-in)">✳ Open Claude Code</button>
+            <span class="kc-space"></span>
+            <span class="tokens" id="tokens">0 tok</span>
+            <button class="orb" id="micBtn" title="Hold to talk · click to read aloud">
+              <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <button class="send" id="sendBtn" title="Send">
+              <svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
           </div>
+        </div>
+        <div class="kc-suggest">
+          <button type="button" data-kind="video" data-fill="A warm welcome to our subscribers: she smiles at the camera and gives a small nod, steady camera, soft evening light.">/ Welcome video</button>
+          <button type="button" data-kind="image" data-fill="Portfolio portrait in Mahogany Hall: 1900s New Orleans parlor, candlelight, elegant gown, editorial photograph.">/ Portfolio portrait</button>
+          <button type="button" data-kind="chat" data-fill="Remember that ">/ Remember</button>
+          <button type="button" data-kind="chat" data-fill="Help me plan today. ">/ Plan my day</button>
+          <button type="button" data-kind="code" data-fill="Build me ">/ Build</button>
         </div>
       </div>
 
@@ -1216,6 +1236,7 @@
 </div>
 
 <script src="/app.js"></script>
+<script src="/composer.js"></script>
 <script src="/livevoice.js"></script>
 </body>
 </html>
