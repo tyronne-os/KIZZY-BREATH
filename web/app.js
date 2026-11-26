@@ -812,7 +812,6 @@ const REALISM = {
 /* Per-model limits. Switching the model in the composer rewrites every control to these maximums. */
 const DIFF_MODELS = {
   // Image models — available for text-to-image AND image-to-image
-  'sdxl-image':           { label: 'SDXL Base 1.0 (default)',      kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Up to 1024² · 50 steps' },
   'diffusion/juggernaut-xl-v10': { label: 'Juggernaut XL v10 (photoreal)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Photoreal people, skin, detail' },
   'diffusion/realistic-vision-xl': { label: 'Realistic Vision XL v5 (cinematic)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Cinematic realism, film look' },
   'diffusion/pony-v6':    { label: 'Pony Diffusion V6 XL (versatile)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Anime/semi-real, versatile' },
@@ -820,11 +819,20 @@ const DIFF_MODELS = {
   'diffusion/flux-dev':   { label: 'FLUX.1-dev (12B, highest detail)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Highest detail · needs 24GB+' },
   'diffusion/flux-schnell': { label: 'FLUX.1-schnell (4-step, fast)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: '4-step fast · good quality' },
   'diffusion/animagine-xl': { label: 'Animagine XL 3.1 (anime HQ)', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0,  maxFrames: 0,  maxSeconds: 0,   needs: 'base',    note: 'Anime, high quality' },
+  // Uncensored set — Hugging Face, open weights, recent as of Nov 2026
+  'diffusion/h3-image': { label: 'MiniMax H3 Image (33.1B DiT, photoreal) · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 6, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'MiniMax H3 Image — 16MP, text-to-image + image editing, lifelike realism.' },
+  'diffusion/h3-image-heretic': { label: 'MiniMax H3 Image — Heretic decensored (NVFP4) · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 6, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'H3 Image with the Heretic project decensoring applied.' },
+  'diffusion/sd15-uncensored-photoreal': { label: 'SD1.5 Uncensored Photoreal · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'Permanently abliterated — clean photoreal outputs.' },
+  'diffusion/flux-uncensored-v2': { label: 'Flux Uncensored V2 (image-to-image) · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'Flux-based uncensored image-to-image, V2.' },
+  'diffusion/flux-lustly-nsfw': { label: 'Flux Lustly.ai Uncensored NSFW v1 · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'Flux NSFW text-to-image, uncensored.' },
+  'diffusion/qwen-image-2.1-uncensored': { label: 'Qwen Image 2.1 Uncensored · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'Qwen Image 2.1 uncensored, no built-in safety checker.' },
+  'diffusion/flux3-image-klein-uncensored': { label: 'FLUX 3 Image Klein Uncensored · image', kind: 'image', maxW: 1024, maxH: 1024, maxSteps: 50, maxFps: 0, maxFrames: 0, maxSeconds: 0, needs: 'base', note: 'FLUX 3 Image Klein, refusal direction projected out (GGUF/vLLM).' },
   // Video models — text-to-video AND image-to-video (first/last frame)
-  'sdxl-sequence': { label: 'SDXL · frame sequence (video)', kind: 'video', maxW: 1024, maxH: 768, maxSteps: 40, maxFps: 12, maxFrames: 32, maxSeconds: 300, needs: 'base', note: 'Up to 5 min in parts · 12 fps · 40 steps' },
   'diffusion/svd':   { label: 'SVD (video, true motion)', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 8, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Native 25-frame motion · 8 fps' },
   'diffusion/ltx-video': { label: 'LTX Video (real-time, 24fps)', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 24, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Real-time 24 fps · true motion' },
   'diffusion/wan2.1': { label: 'Wan 2.1 (video, 480p/720p)', kind: 'video', maxW: 1024, maxH: 768, maxSteps: 50, maxFps: 16, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Strong motion · 480p/720p' },
+  'diffusion/ltx-video-uncensored': { label: 'LTX Video 2.3 Uncensored (FP8 turbo) · video', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 24, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'Uncensored LTX 2.3 Turbo, FP8, 4-step, fast.' },
+  'diffusion/ltx-video-2.5-uncensored': { label: 'LTX Video 2.5 Uncensored Turbo v1.1 · video', kind: 'video', maxW: 1024, maxH: 576, maxSteps: 50, maxFps: 24, maxFrames: 25, maxSeconds: 300, needs: 'weights', note: 'LTX Video 2.5 Uncensored Turbo v1.1, FP8, Gemma4 12B text encoder.' },
 };
 window.DIFF_CAPS = { images: true, video: false };
 async function loadDiffCaps() {
@@ -916,7 +924,7 @@ document.querySelectorAll('.secArrow[data-fold]').forEach((b) => b.addEventListe
   applyFolds();
 }));
 applyFolds();
-let VIDEO_MAX_FRAMES = 32; // SDXL-sequence cap; applyModelCaps() overrides per model
+let VIDEO_MAX_FRAMES = 25; // Engine frame cap; applyModelCaps() overrides per model
 function setCreateKind(kind) {
   window.CREATE_KIND = kind;
   document.querySelectorAll('.ckind').forEach((b) => b.classList.toggle('on', b.dataset.create === kind));
@@ -1030,7 +1038,7 @@ async function createFromComposer(text, kind) {
   const [rw, rh] = ($('#cRatio')?.value || '1024x1024').split('x').map(Number);
   const qualityKey = $('#cQuality')?.value || 'high';
   const real = REALISM[qualityKey] || REALISM.high;
-  const modelId = window.DIFF_MODEL || 'sdxl-image';
+  const modelId = window.DIFF_MODEL || 'diffusion/juggernaut-xl-v10';
   const kwPos = (document.getElementById('kwPos')?.value || '').trim();
   const refCount = window.REF_IMAGES.length;
   const kwNeg = (document.getElementById('kwNeg')?.value || '').trim();
@@ -1040,7 +1048,7 @@ async function createFromComposer(text, kind) {
   try {
     let r;
     if (kind === 'video') {
-      // Clip length = fps × seconds, capped at the engine's frame limit (32 for SDXL sequence).
+      // Clip length = fps × seconds, capped at the engine's frame limit.
       const fps = Number($('#cFps')?.value || 6);
       const seconds = Number($('#cDur')?.value || 10);
       const hasScenes = !!(window.SCENE.first || window.SCENE.last);
@@ -3724,11 +3732,11 @@ document.querySelectorAll('.ks-tab').forEach((t) => t.addEventListener('click', 
   if (KS_TYPE === 'video') {
     if (dur) dur.style.display = '';
     if (fr) fr.style.display = '';
-    if (model) model.value = 'sdxl-video';
+    if (model) model.value = 'diffusion/svd';
   } else {
     if (dur) dur.style.display = 'none';
     if (fr) fr.style.display = 'none';
-    if (model) model.value = 'sdxl';
+    if (model) model.value = 'diffusion/juggernaut-xl-v10';
   }
 }));
 
