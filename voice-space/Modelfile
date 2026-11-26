@@ -1,0 +1,11 @@
+FROM richardyoung/phi-4-mini-instruct-heretic:Q4_K_M
+TEMPLATE """{{- if .System }}<|system|>{{ .System }}<|end|>{{ end }}
+{{- range .Messages }}
+{{- if eq .Role "user" }}<|user|>{{ .Content }}<|end|>
+{{- else if eq .Role "assistant" }}<|assistant|>{{ .Content }}<|end|>
+{{- end }}
+{{- end }}<|assistant|>"""
+PARAMETER stop "<|end|>"
+PARAMETER stop "<|user|>"
+PARAMETER stop "<|system|>"
+PARAMETER num_ctx 8192

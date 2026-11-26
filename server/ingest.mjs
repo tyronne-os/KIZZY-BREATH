@@ -1,0 +1,129 @@
+/* Per-node sources for the Neocortex: uploads and "Your Context Ref" URLs. Everything stays on disk here. */
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import net from 'node:net';
+import dns from 'node:dns/promises';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+export const NODES = ['whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7', 'privateGallery', 'consciousness'];
+const TEXT = ['txt', 'md', 'json', 'csv', 'srt', 'vtt', 'pdf', 'epub', 'docx', 'html', 'htm'];
+const MAX_BYTES = 500 * 1024 * 1024;
+
+export function sourceStore(dataDir, rootDir) {
+  const dir = path.join(dataDir, 'neocortex-sources');
+  const indexFile = path.join(dir, 'index.json');
+  const list = () => { try { return JSON.parse(fs.readFileSync(indexFile, 'utf8')); } catch { return []; } };
+  const save = (items) => fs.writeFileSync(indexFile, JSON.stringify(items, null, 2), { mode: 0o600 });
+  const newId = () => `src_${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
+
+  async function textOf(file, ext) {
+    const { stdout } = await run('python3', [path.join(rootDir, 'tools', 'extract_text.py'), file, ext], { maxBuffer: 32 * 1024 * 1024, timeout: 360000 });
+    return stdout;
+  }
+
+  function record(entry, text) {
+    if (text) fs.writeFileSync(path.join(dir, `${entry.id}.text`), text, { mode: 0o600 });
+    const full = { ...entry, chars: text.length, at: new Date().toISOString() };
+    save([...list(), full]);
+    return full;
+  }
+
+  async function addFile(node, name, req) {
+    await fsp.mkdir(dir, { recursive: true });
+    const id = newId();
+    const safe = path.basename(name).replace(/[^a-zA-Z0-9._ -]/g, '_').slice(-120) || 'upload';
+    const file = path.join(dir, `${id}-${safe}`);
+    let size = 0;
+    const limit = new Transform({ transform(chunk, _e, done) { size += chunk.length; done(size > MAX_BYTES ? new Error('file is over 500 MB') : null, chunk); } });
+    try { await pipeline(req, limit, fs.createWriteStream(file, { mode: 0o600 })); }
+    catch (e) { await fsp.rm(file, { force: true }); throw e; }
+    const ext = path.extname(safe).slice(1).toLowerCase();
+    let text = '';
+    let note = 'saved; not readable yet (audio, video and images are stored but not transcribed)';
+    if (TEXT.includes(ext)) {
+      try { text = await textOf(file, ext); note = text ? 'learned' : 'saved; no text found'; }
+      catch { note = 'saved; could not read this file'; }
+    }
+    return record({ id, node, name: safe, kind: 'file', file: path.basename(file), note }, text);
+  }
+
+  /* Only public web addresses: never let a pasted link reach this machine or the home network. */
+  async function publicUrl(raw) {
+    const u = new URL(raw);
+    if (!['http:', 'https:'].includes(u.protocol)) throw new Error('only http and https links');
+    const found = net.isIP(u.hostname) ? [{ address: u.hostname }] : await dns.lookup(u.hostname, { all: true });
+    const privateRange = /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[?::|::1|f[cd]|fe80)/i;
+    if (!found.length || found.some((a) => privateRange.test(a.address))) throw new Error('that address is not a public website');
+    return u;
+  }
+
+  async function fetchPublic(raw) {
+    let u = await publicUrl(raw);
+    for (let hop = 0; hop < 5; hop++) {
+      const r = await fetch(u, { redirect: 'manual', headers: { 'user-agent': 'kizzy-builder/1.0' }, signal: AbortSignal.timeout(30000) });
+      if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { u = await publicUrl(new URL(r.headers.get('location'), u).href); continue; }
+      if (!r.ok) throw new Error(`the site answered ${r.status}`);
+      const chunks = [];
+      let size = 0;
+      for await (const c of r.body) { size += c.length; if (size > 30 * 1024 * 1024) throw new Error('page is over 30 MB'); chunks.push(c); }
+      return { buf: Buffer.concat(chunks), type: r.headers.get('content-type') || '' };
+    }
+    throw new Error('too many redirects');
+  }
+
+  async function addUrl(node, link) {
+    await fsp.mkdir(dir, { recursive: true });
+    const id = newId();
+    const u = await publicUrl(link);
+    if (/(^|\.)(youtube\.com|youtu\.be)$/.test(u.hostname)) {
+      let title = u.href;
+      try { title = JSON.parse((await fetchPublic(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(u.href)}`)).buf.toString()).title; } catch {}
+      return record({ id, node, name: title, kind: 'youtube', url: u.href, note: 'link saved; transcripts are not set up yet' }, '');
+    }
+    const { buf, type } = await fetchPublic(u.href);
+    const ext = /pdf/.test(type) ? 'pdf' : /epub/.test(type) ? 'epub' : /html/.test(type) ? 'html' : /text|json/.test(type) ? 'txt' : '';
+    let text = '';
+    if (ext) {
+      const tmp = path.join(dir, `${id}.${ext}`);
+      await fsp.writeFile(tmp, buf, { mode: 0o600 });
+      try { text = await textOf(tmp, ext); } finally { await fsp.rm(tmp, { force: true }); }
+    }
+    return record({ id, node, name: u.hostname + u.pathname.slice(0, 80), kind: 'url', url: u.href, note: text ? 'learned' : 'link saved; no readable text' }, text);
+  }
+
+  async function remove(id) {
+    const items = list();
+    const hit = items.find((x) => x.id === id);
+    if (!hit) return false;
+    await fsp.rm(path.join(dir, `${hit.id}.text`), { force: true });
+    if (hit.file) await fsp.rm(path.join(dir, path.basename(hit.file)), { force: true });
+    save(items.filter((x) => x.id !== id));
+    return true;
+  }
+
+  /* The passages that share the most words with what was just said. */
+  function recall(question, limit = 2) {
+    const words = [...new Set(String(question || '').toLowerCase().match(/[a-z']{4,}/g) || [])]
+      .filter((w) => !['that', 'this', 'with', 'have', 'what', 'your', 'about', 'just', 'like', 'from', 'when', 'tell', 'baby', 'kizzy'].includes(w));
+    if (!words.length) return '';
+    const hits = [];
+    for (const s of list()) {
+      let text = '';
+      try { text = fs.readFileSync(path.join(dir, `${s.id}.text`), 'utf8'); } catch { continue; }
+      for (let i = 0; i < text.length; i += 500) {
+        const chunk = text.slice(i, i + 600);
+        const low = chunk.toLowerCase();
+        const score = words.filter((w) => low.includes(w)).length;
+        if (score >= Math.min(2, words.length)) hits.push({ score, chunk, name: s.name });
+      }
+    }
+    return hits.sort((a, b) => b.score - a.score).slice(0, limit).map((h) => `From "${h.name}": ${h.chunk.replace(/\s+/g, ' ').trim()}`).join('\n');
+  }
+
+  return { list, addFile, addUrl, remove, recall };
+}

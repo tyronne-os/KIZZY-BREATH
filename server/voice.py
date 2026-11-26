@@ -145,6 +145,12 @@ def voice_vector(voice=None, blend=None, ratio=None):
     k = kokoro()
     base = voice or STUDIO["baseVoice"]
     blend_v = blend if blend is not None else STUDIO.get("blendVoice")
+    # Female voices only, whatever was requested or saved.
+    female = {v for v in k.get_voices() if len(v) > 2 and v[1] == "f"}
+    if base not in female:
+        base = "af_heart"
+    if blend_v not in female:
+        blend_v = None
     r = float(ratio if ratio is not None else STUDIO.get("blendRatio", 0.0))
     vec = k.get_voice_style(base)
     if blend_v and r > 0:

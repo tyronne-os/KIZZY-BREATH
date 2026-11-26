@@ -4,6 +4,10 @@
  * Binds to 127.0.0.1 only. No telemetry. No cloud.
  */
 import http from 'node:http';
+import { hfVideoClient } from './hfvideo.mjs';
+import { liveVoice } from './livevoice.mjs';
+import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
+import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem } from './local-memory.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -1328,7 +1332,7 @@ function personaKnowledgeFor(expert) {
   return skillBlock + '\n\n' + text + (NEOCORTEX_RECALL ? '\n\n' + NEOCORTEX_RECALL : '');
 }
 
-function systemTextFor(expert, override, skills) {
+function systemTextFor(expert, override, skills, model) {
   let base;
   if (expert && EXPERTS[expert]) {
     /* per-expert custom instruction takes priority over the built-in expert system */
@@ -1339,7 +1343,9 @@ function systemTextFor(expert, override, skills) {
     base = settings?.kizzyPersona || PERSONA;
   }
   /* inject the permanent persona knowledge base for TJ + Task modes */
-  base = base + personaKnowledgeFor(expert);
+  base = base + (usesLocalMemory(expert, model)
+    ? localMemory(path.join(DATA, 'neocortex.json'), PERSONA_KB, settings?.kizzyPersona) + localSkills(path.join(ROOT, 'skills'), expert)
+    : personaKnowledgeFor(expert));
   /* per-expert skills appended first, then global skills */
   const expSkills = settings?.expertSkills?.[expert] || '';
   const globalSkills = skills || settings?.kizzySkills || '';
@@ -1361,7 +1367,7 @@ const MODEL_FALLBACK = {
   'opencode-go2': ['beam-free', 'hy4-flash-free', 'hungerg-free', 'deepseek-v4-pro', 'deepseek-v4.1-flash', 'glm-5.3'],
   'huggingface': ['meta-llama/Llama-3.2-3B-Instruct', 'meta-llama/Llama-3.1-8B-Instruct'],
   'kaggle': ['huihui_ai/qwen2.5-abliterated:3b'],
-  'local': ['qwen2.5-3b-abliterated', 'phi-4-mini-heretic', 'dolphin3-qwen2.5-3b'],
+  'local': ['phi-4-mini-heretic'],
 };
 
 /* Smart Model Router — tracks per-model health (rate limits, errors) and
@@ -1436,6 +1442,9 @@ async function streamChatWithFallback(messages, { model, temperature, maxTokens,
   if (provider !== 'nvidia-nim') providers.push('nvidia-nim');
   if (provider !== 'huggingface') providers.push('huggingface');
   if (provider !== 'local') providers.push('local');
+
+  /* A local model stays on this machine: never hand the conversation to a cloud provider. */
+  if (provider === 'local') providers.splice(0, providers.length, 'local');
 
   const chain = [];
   for (const prov of providers) {
@@ -1544,11 +1553,44 @@ async function streamStoryville(messages, { model, temperature, maxTokens, cfg: 
 }
 
 /* Backward-compat wrapper */
+/* Reloading the model costs far more than keeping it: hold it for 20 minutes after each local reply. */
+function keepLocalModelLoaded(cfg) {
+  if (!/:11434(\/|$)/.test(cfg?.baseUrl || '')) return;
+  fetch(cfg.baseUrl.replace(/\/v1\/?$/, '') + '/api/generate', { method: 'POST', body: JSON.stringify({ model: 'phi-4-mini-heretic', keep_alive: '20m' }) }).catch(() => {});
+}
+
+/* Self-repair: old chats, modes and presets may still name a local model that is not installed.
+   On Ollama, swap in the installed Kizzy model instead of failing with "model not found". */
+async function installedLocalModel(baseUrl, wanted) {
+  if (!/:11434(\/|$)/.test(baseUrl)) return wanted;
+  try {
+    const d = await (await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(4000) })).json();
+    const have = (d.data || []).map((m) => m.id);
+    const same = (a, b) => a === b || a === `${b}:latest`;
+    if (have.some((h) => same(h, wanted))) return wanted;
+    const pick = have.find((h) => same(h, 'phi-4-mini-heretic')) || have[0];
+    if (pick) console.log(`[self-repair] local model '${wanted}' is not installed; using '${pick}'`);
+    return pick || wanted;
+  } catch { return wanted; }
+}
+
 async function streamChat(messages, { model, temperature, maxTokens, tools = false, cfg: cfgOverride } = {}, onEvent) {
+  /* The local model holds 8K tokens: keep the instructions and only as much recent chat as fits beside them. */
+  if (/:11434(\/|$)/.test((cfgOverride || providerCfg()).baseUrl)) {
+    const system = messages.filter((m) => m.role === 'system');
+    let room = Math.max(2000, 24000 - system.reduce((n, m) => n + String(m.content).length, 0));
+    const recent = [];
+    for (const m of messages.filter((x) => x.role !== 'system').reverse()) {
+      room -= String(m.content).length;
+      if (room < 0 && recent.length) break;
+      recent.unshift(m);
+    }
+    messages = [...system, ...recent];
+  }
   const cfg = cfgOverride || providerCfg();
   const resolved = await resolveModel(cfg, model);
   const payload = {
-    model: resolved,
+    model: await installedLocalModel(cfg.baseUrl, resolved),
     messages,
     temperature: temperature ?? settings.temperature,
     max_tokens: maxTokens ?? settings.maxTokens,
@@ -1690,11 +1732,20 @@ async function runAgent(req, res, messages, opts) {
     }
     fileExtra = '\n\n--- ATTACHED FILES & IMAGES ---\n' + parts.join('\n') + '\n--- END ATTACHED FILES ---\n';
   }
+  const lite = opts.cfg?.provider === 'local' && usesLocalMemory(opts.expert, `local/${opts.model}`);
+  if (lite) {
+    const saved = captureMemory(path.join(DATA, 'neocortex.json'), lastUserAgent);
+    if (saved) rebuildNeocortexInjection(saved);
+    messages = [...exampleTurns(path.join(ROOT, 'skills')).slice(0, 4), ...messages.slice(-6)];
+    opts = { ...opts, maxTokens: opts.expert === 'task' ? 220 : 110 };
+  }
   const convo = [
-    { role: 'system', content: systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem) + fileExtra + '\n\n' + SYSTEM_BASE },
+    { role: 'system', content: lite
+      ? liteSystem(path.join(DATA, 'neocortex.json'), opts.expert, settings?.kizzySkills) + fileExtra
+      : systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem, opts.model) + fileExtra + '\n\n' + SYSTEM_BASE },
     ...messages,
   ];
-  const maxSteps = opts.maxSteps ?? 6;
+  const maxSteps = lite ? 1 : opts.maxSteps ?? 6;
   let step = 0;
   try {
     while (step < maxSteps) {
@@ -1745,7 +1796,7 @@ async function runAgent(req, res, messages, opts) {
 
 /* ────────────────────────── static ────────────────────────── */
 
-const MIME = {
+const MIME = { '.jpg': 'image/jpeg',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.json': 'application/json; charset=utf-8', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
@@ -1976,6 +2027,22 @@ const server = http.createServer(async (req, res) => {
 
     /* Storyville production-suite capability check — what models are actually
        loaded on the Kaggle ComfyUI right now (not just catalog entries). */
+    /* ── Hugging Face ZeroGPU (Wan 2.2): used for video whenever a Space URL is set ── */
+    const hfSpace = settings.providers?.hfVideo?.spaceUrl;
+    const hfClient = () => {
+      /* Prefer the `hf auth login` token so no key has to live inside the project. */
+      let token = '';
+      try { token = execFileSync('cat', [path.join(process.env.HOME || '', '.cache/huggingface/token')]).toString().trim(); } catch {}
+      return hfVideoClient(hfSpace, token || settings.providers?.huggingface?.apiKey || '');
+    };
+    const hfRef = (v) => (v ? Buffer.from(String(v).replace(/^data:[^;]+;base64,/, ''), 'base64') : null);
+    const hfSave = async (name, buf) => {
+      const dir = path.join(ROOT, 'diffusion', 'outputs');
+      await fsp.mkdir(dir, { recursive: true });
+      await fsp.writeFile(path.join(dir, name), buf);
+      return { name, url: `/api/diffusion/view/${name}` };
+    };
+
     if (req.method === 'GET' && p === '/api/diffusion/capabilities') {
       const kcfg = settings.providers?.kaggle || {};
       const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
@@ -1997,6 +2064,7 @@ const server = http.createServer(async (req, res) => {
         caps.video = (cv.length > 0 || dm.length > 0) && vae.length > 0;
         caps.note = caps.video ? 'Video models loaded' : `Only image checkpoint(s) present (${ckpts.join(', ')}). Video weights (clip_vision + SVD/LTX VAE) not yet baked into this kernel — see notebook update.`;
       }
+      if (hfSpace) { caps.video = true; caps.note = 'Video: Wan 2.2 on Hugging Face ZeroGPU'; }
       return json(res, 200, caps);
     }
 
@@ -2004,6 +2072,18 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       const prompt = (b.prompt || '').trim();
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      if (hfSpace) {
+        try {
+          const wanted = Number(b.frames) / Number(b.fps);
+          const out = await hfClient().generate({
+            image: hfRef(b.firstImage || b.refImages?.[0]), prompt, negative: String(b.negative || ''),
+            ratio: (Number(b.width) || 1) / (Number(b.height) || 1),
+            seconds: Math.min(Math.max(wanted || 5, 2), 5), steps: Math.min(Math.max(Number(b.steps) || 30, 10), 50),
+          });
+          const f = await hfSave(`kizzy_video_${Date.now()}.mp4`, out.video);
+          return json(res, 200, { ok: true, video: f.name, url: f.url, engine: 'wan2.2-zerogpu', seed: out.seed });
+        } catch (e) { return json(res, 502, { ok: false, error: String(e.message || e) }); }
+      }
       const kcfg = settings.providers?.kaggle || {};
       const base = (kcfg.comfyuiUrl || '').replace(/\/$/, '');
       if (!base) return json(res, 400, { ok: false, error: 'no ComfyUI URL' });
@@ -2124,6 +2204,42 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       const prompt = (b.prompt || '').trim();
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      if (hfSpace) {
+        /* Long clips = 5 s parts, each starting from the previous part's last frame. */
+        const secs = Math.min(Math.max(Number(b.seconds) || 10, 5), 300);
+        if (secs > 30) return json(res, 400, { ok: false, error: 'ZeroGPU clips are limited to 30 s here, to protect your daily quota.' });
+        const count = Math.ceil(secs / 5);
+        const job = {
+          id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`,
+          status: 'rendering', total: count * 121, done: 0, segments: [], segmentsTotal: count,
+          estimateHours: Math.round(count * 3 / 60 * 100) / 100, stitched: null, error: null,
+        };
+        LONG_JOBS.set(job.id, job);
+        (async () => {
+          try {
+            const client = hfClient();
+            let image = hfRef(b.firstImage || b.refImages?.[0]);
+            const parts = [];
+            for (let i = 0; i < count; i++) {
+              const out = await client.generate({
+                image, prompt, negative: String(b.negative || ''),
+                ratio: (Number(b.width) || 1) / (Number(b.height) || 1),
+                seconds: 5, steps: Math.min(Math.max(Number(b.steps) || 30, 10), 50),
+              });
+              image = out.lastFrame;
+              parts.push(out.video);
+              job.segments.push(await hfSave(`kizzy_long_${job.id}_part${String(i + 1).padStart(2, '0')}.mp4`, out.video));
+              job.done += 121;
+            }
+            if (parts.length > 1) {
+              try { job.stitched = await hfSave(`kizzy_stitched_${job.id}.mp4`, await client.stitch(parts)); }
+              catch (e) { job.stitchError = String(e.message || e); }
+            }
+            job.status = 'done';
+          } catch (e) { job.status = 'error'; job.error = String(e.message || e); }
+        })();
+        return json(res, 202, { ok: true, job: job.id, frames: job.total, seconds: secs, segments: count, estimateHours: job.estimateHours });
+      }
       const seconds = Math.min(Math.max(Number(b.seconds) || 10, 10), 300);
       const fps = Math.min(Math.max(Number(b.fps) || 6, 1), 12);
       const width = Math.min(Math.max(Number(b.width) || 512, 256), 1024);
@@ -2796,6 +2912,43 @@ if (req.method === 'POST' && p === '/api/experts') {
     }
 
     /* ── Kizzy Neocortex — private long-term memory layer ───── */
+    if (p.startsWith('/api/live/')) {
+      try {
+        const act = p.slice('/api/live/'.length);
+        if (req.method === 'GET' && act === 'status') return json(res, 200, { ok: true, ...(await live.status()) });
+        if (req.method === 'POST' && act === 'prewarm') return json(res, 200, { ok: true, ...live.prewarm(await body(req), liveStart) });
+        if (req.method === 'GET' && act === 'prewarm') return json(res, 200, { ok: true, ...live.warmState() });
+        if (req.method === 'POST' && act === 'wake') return json(res, 200, { ok: true, ...(await live.wake()) });
+        if (req.method === 'POST' && act === 'pause') return json(res, 200, { ok: true, ...(await live.pause()) });
+        if (req.method === 'GET' && act === 'voices') return json(res, 200, { ok: true, ...(await live.gallery()) });
+        if (req.method === 'POST' && act === 'voices') return json(res, 200, { ok: true, ...(await live.add(await body(req))) });
+        if (req.method === 'POST' && act === 'voices/update') return json(res, 200, { ok: true, ...(await live.update(await body(req))) });
+        if (req.method === 'GET' && act === 'voices/audio') {
+          const buf = await fsp.readFile(live.audioPath(String(url.searchParams.get('id'))));
+          res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': buf.length });
+          return res.end(buf);
+        }
+        return json(res, 404, { ok: false, error: 'unknown live route' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p === '/api/neocortex/sources' && req.method === 'GET') {
+      const node = url.searchParams.get('node');
+      return json(res, 200, { ok: true, sources: sourceStore(DATA, ROOT).list().filter((x) => !node || x.node === node) });
+    }
+    if (p === '/api/neocortex/ingest' && req.method === 'POST') {
+      const node = url.searchParams.get('node');
+      if (!NC_NODES.includes(node)) return json(res, 400, { ok: false, error: 'unknown node' });
+      try {
+        const store = sourceStore(DATA, ROOT);
+        const link = url.searchParams.get('url');
+        const source = link ? await store.addUrl(node, link) : await store.addFile(node, url.searchParams.get('name') || 'upload', req);
+        return json(res, 200, { ok: true, source });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p === '/api/neocortex/sources/delete' && req.method === 'POST') {
+      const b = await body(req);
+      return json(res, 200, { ok: await sourceStore(DATA, ROOT).remove(String(b.id || '')) });
+    }
     if (p === '/api/neocortex' && req.method === 'GET') {
       try {
         const d = JSON.parse(fs.readFileSync(path.join(DATA, 'neocortex.json'), 'utf8'));
@@ -3304,7 +3457,9 @@ if (req.method === 'POST' && p === '/api/experts') {
           return res.end();
         }
 
-        const system = systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem) + systemExtra;
+        const system = usesLocalMemory(b.expert, b.model)
+          ? liteSystem(path.join(DATA, 'neocortex.json'), b.expert, settings?.kizzySkills) + systemExtra
+          : systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem, b.model) + systemExtra;
 
         // Model catalog routing: heavy Kaggle models only kick in when selected.
         const selected = catalogById(b.model);
@@ -3365,7 +3520,20 @@ if (req.method === 'POST' && p === '/api/experts') {
           }
         }
 
-        await streamChatWithFallback(withPersona(b.messages || [], system), chatOpts, (ev) => send(ev));
+        let turns = b.messages || [];
+        if (usesLocalMemory(b.expert, b.model)) {
+          const said = [...turns].reverse().find((m) => m.role === 'user')?.content;
+          const saved = captureMemory(path.join(DATA, 'neocortex.json'), said);
+          if (saved) rebuildNeocortexInjection(saved);
+          /* Passages from ingested sources ride on the newest message, so the long memory stays cached. */
+          const found = sourceStore(DATA, ROOT).recall(said);
+          if (found) turns = turns.map((m, i) => (i === turns.length - 1 && m.role === 'user'
+            ? { ...m, content: `${m.content}\n\n(Things you have studied that may be relevant. Use only if they fit:\n${found})` } : m));
+          turns = [...exampleTurns(path.join(ROOT, 'skills')).slice(0, 4), ...turns.slice(-6)];
+          chatOpts.maxTokens = b.expert === 'task' ? 220 : 110;
+        }
+        await streamChatWithFallback(withPersona(turns, system), chatOpts, (ev) => send(ev));
+        keepLocalModelLoaded(chatOpts.cfg);
         send({ type: 'end' });
       } catch (e) {
         send({ type: 'error', message: String(e.message || e) });
@@ -3463,9 +3631,33 @@ if (req.method === 'POST' && p === '/api/experts') {
 /* ────────────────────────── WebSocket upgrade for voice chat ────── */
 const { WebSocketServer } = await import('ws');
 const wss = new WebSocketServer({ noServer: true });
+const liveWss = new WebSocketServer({ noServer: true });
+const live = liveVoice({ dataDir: DATA, fallbackToken: () => settings.providers?.huggingface?.apiKey || '' });
+
+/* What the GPU needs to be her: the same Neocortex, skills and examples as the local text chat. */
+function liveStart(msg, voice) {
+  const expert = ['kizzy', 'task', 'tj'].includes(msg.expert) ? msg.expert : 'kizzy';
+  let system = systemTextFor(expert, null, '', 'local/phi-4-mini-heretic');
+  system += '\n\nThis is a live voice call. Everything you write is spoken aloud.';
+  if (voice?.vernacular) system += `\nHOW YOU SOUND IN THIS VOICE:\n${voice.vernacular}`;
+  const history = (Array.isArray(msg.history) ? msg.history : [])
+    .filter((m) => ['user', 'assistant'].includes(m.role)).slice(-12)
+    .map((m) => ({ role: m.role, content: String(m.content).slice(0, 1000) }));
+  return { system, history: [...exampleTurns(path.join(ROOT, 'skills')), ...history] };
+}
+function liveHeard(text) {
+  const saved = captureMemory(path.join(DATA, 'neocortex.json'), text);
+  if (saved) rebuildNeocortexInjection(saved);
+}
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+  if (url.pathname === '/api/voice/live') {
+    /* Browsers do not apply same-origin rules to WebSockets, so check it here. */
+    if (![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return socket.destroy();
+    liveWss.handleUpgrade(req, socket, head, (ws) => live.bridge(ws, liveStart, liveHeard));
+    return;
+  }
   if (url.pathname === '/api/voice/stream') {
     wss.handleUpgrade(req, socket, head, (ws) => {
       ws.expert = url.searchParams.get('expert') || 'tj';

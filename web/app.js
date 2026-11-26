@@ -22,7 +22,7 @@ const S = {
   expert: 'kizzy',
   experts: [],
   skills: [],
-  selectedModel: 'local/default',
+  selectedModel: 'local/phi-4-mini-heretic',
   modelCatalog: [],
   kagglePower: { running: false, status: '' },
   projectId: 'default',
@@ -1554,7 +1554,7 @@ async function refreshKagglePower() {
 
 /* Default model per mode — Task/Work/Research/Write pin to OpenCode Go (Go sub). */
 const MODE_MODEL = {
-  task: 'local/qwen2.5-3b-abliterated',   // local Qwen coder leads (offline, no rate limits)
+  task: 'local/phi-4-mini-heretic',   // local Qwen coder leads (offline, no rate limits)
   work: 'opencode-go2/deepseek-v4-pro',
   research: 'opencode-go2/deepseek-v4-pro',
   write: 'opencode-go2/glm-5.3',
@@ -1667,17 +1667,8 @@ async function speak(text, voiceOverride) {
     audioEl = new Audio(URL.createObjectURL(blob));
     await audioEl.play();
   } catch (e) {
-    // fallback: browser speech synthesis
-    try {
-      const u = new SpeechSynthesisUtterance(text);
-      const v = speechSynthesis.getVoices().find((x) => /female|samantha|zira|aria|jenny|google uk english female/i.test(x.name));
-      if (v) u.voice = v;
-      u.rate = 1.0; u.pitch = 1.05;
-      speechSynthesis.speak(u);
-      toast('Kokoro unavailable — using Chrome voice', '');
-    } catch {
-      toast('Voice failed: ' + e.message, 'err');
-    }
+    // No browser voice fallback: stay silent and say why.
+    toast('Her voice is not running: ' + e.message, 'err');
   }
 }
 
@@ -2733,6 +2724,7 @@ function wireVoiceFeatures() {
 }
 
 async function vcStart() {
+  if (window.KizzyLive) return window.KizzyLive.start();
   if (vc.active) return;
   vc.expert = $('#vcExpert').value;
   vc.handsFree = $('#vcHandsFree').checked;
@@ -2802,6 +2794,7 @@ async function vcStart() {
 }
 
 function vcStop() {
+  if (window.KizzyLive) return window.KizzyLive.stop();
   if (!vc.active) return;
   vc.active = false;
   vc.handsFree = false;
@@ -3461,6 +3454,7 @@ function renderNCCanvas(targetId = 'ncCanvas') {
             list.innerHTML = renderNCSectionContent(p.key);
             c.appendChild(list);
           }
+          ncIngestPanel(c, p.key);
         }
       } else {
         openNCSection(p.key);
@@ -3477,6 +3471,55 @@ function openNCSection(key) {
   if (canvasWrap) canvasWrap.style.display = 'none';
   document.querySelectorAll('[data-nc-section]').forEach((el) => el.style.display = el.dataset.ncSection === key ? '' : 'none');
   renderNCSectionLists();
+  ncIngestPanel(form, key);
+}
+
+/* Upload + "Your Context Ref" tools, the same for every Neocortex node. */
+function ncIngestPanel(host, key) {
+  if (!host) return;
+  host.querySelector(':scope > .nc-ingest')?.remove();
+  const box = document.createElement('div');
+  box.className = 'admin-section nc-ingest';
+  box.innerHTML = `<div class="admin-sect-title">FEED THIS NODE</div>
+    <div class="admin-hint">Ebooks, documents and web pages are read. Audio, video and images are saved but not yet transcribed.</div>
+    <input type="file" class="nc-in-file" multiple accept=".pdf,.epub,.docx,.txt,.md,.srt,.vtt,.html,audio/*,video/*,image/*"/>
+    <label class="admin-hint" style="display:block;margin-top:10px">YOUR CONTEXT REF</label>
+    <div style="display:flex;gap:8px"><input type="url" class="admin-big nc-in-url" style="flex:1" placeholder="https://…"/><button class="admin-btn nc-in-go">Ingest</button></div>
+    <div class="admin-hint nc-in-status"></div>
+    <div class="nc-list nc-in-list"></div>`;
+  host.appendChild(box);
+  const status = box.querySelector('.nc-in-status');
+  const listEl = box.querySelector('.nc-in-list');
+  const refresh = async () => {
+    const d = await api(`/api/neocortex/sources?node=${key}`);
+    listEl.innerHTML = (d.sources || []).map((x) => `<div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(x.name)} · ${esc(x.note)}</span><button class="admin-btn ghost" data-src="${esc(x.id)}">✕</button></div>`).join('');
+  };
+  const send = async (query, body, what) => {
+    status.textContent = `Reading ${what}…`;
+    try {
+      const r = await (await fetch(`/api/neocortex/ingest?node=${key}&${query}`, { method: 'POST', body })).json();
+      status.textContent = r.ok ? `${r.source.name}: ${r.source.note}` : `Could not ingest: ${r.error}`;
+    } catch (e) { status.textContent = `Could not ingest: ${e.message}`; }
+    await refresh();
+  };
+  box.querySelector('.nc-in-file').addEventListener('change', async (e) => {
+    for (const f of Array.from(e.target.files || [])) await send(`name=${encodeURIComponent(f.name)}`, f, f.name);
+    e.target.value = '';
+  });
+  box.querySelector('.nc-in-go').addEventListener('click', async () => {
+    const input = box.querySelector('.nc-in-url');
+    const link = input.value.trim();
+    if (!link) return;
+    await send(`url=${encodeURIComponent(link)}`, null, link);
+    input.value = '';
+  });
+  listEl.addEventListener('click', async (e) => {
+    const id = e.target.dataset?.src;
+    if (!id || !window.confirm('Remove this source from her memory?')) return;
+    await api('/api/neocortex/sources/delete', { method: 'POST', body: { id } });
+    await refresh();
+  });
+  refresh();
 }
 
 function fillNCForm() {

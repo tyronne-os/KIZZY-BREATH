@@ -1,0 +1,24 @@
+# Pick up here (paused 2026-11-26, about 1:30 AM)
+
+Branch: `feat/hf-wan-video`. **Nothing is committed.**
+
+## Working
+- Video: private Space `AIBRUH/kizzy-video-wan` (Wan 2.2, ZeroGPU, silent clips).
+- Live voice: private Space `AIBRUH/kizzy-live-voice` (T4 small, $0.40/h). Confirmed by TJ with Bluetooth headset. Paused for the night.
+- Typed chat: local Phi-4 mini, shortened memory. 20 s first reply, then 1-4 s.
+- Neocortex: every node has uploads and Your Context Ref.
+- Start: Hi Baby desktop button, or `./hi-baby.sh` (`stop` to turn off).
+
+## Next
+1. Clone her own voice (admin -> Voice suite -> Clone a voice). Presets until then.
+2. Voice upgrade Phase 1: see `docs/VOICE_UPGRADE_PLAN.md` (A10G at $1/h not yet approved).
+3. Typed chat on the GPU with full memory (offered, not yet decided).
+4. Replace the keys written into project files, then commit. `data/` files also changed.
+
+## Known gaps
+- Voice calls do not search ingested books and links.
+- Typed chat does not search them either since it was shortened.
+- Audio, video and YouTube uploads are saved but not transcribed.
+- Built-in laptop mic is not recognized by Linux; use a headset in headset mode.
+- Opening the app page wakes the GPU (live on load).
+- `Documents/kizzy` is an older copy; the old "Kizzy" desktop icon starts that one.

@@ -472,6 +472,26 @@
     {
       "role": "assistant",
       "content": "🎨 Rendering image on Storyville: \"photo of a candle lit bedroom, warm cozy light\"…\n✅ Image ready — it's in the Directors View and the Studio gallery."
+    },
+    {
+      "role": "user",
+      "content": "kizzy are you there"
+    },
+    {
+      "role": "assistant",
+      "content": "⚠ model error 404: {\"error\":{\"message\":\"model 'qwen2.5-3b-abliterated' not found\",\"type\":\"not_found_error\",\"param\":null,\"code\":null}}\n"
+    },
+    {
+      "role": "user",
+      "content": "HI"
+    },
+    {
+      "role": "assistant",
+      "content": "⚠ model error 400: {\"error\":{\"message\":\"request (15122 tokens) exceeds the available context size (8192 tokens), try increasing it\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":null}}\n"
+    },
+    {
+      "role": "user",
+      "content": "hi kizzy"
     }
   ],
   "mode": "task",
@@ -482,13 +502,21 @@
   "selectedModel": "local/qwen2.5-3b-abliterated",
   "tokens": 16032,
   "promptHistory": [
-    "show me a photo of her in a bedroom in pink lace panties with no bra - holding her full breast cuffed in each hand - seated on the edge of the bed in a candle lit room - waiting on her husband",
-    "show me a photo of a candle lit bedroom, warm cozy light"
+    "HERE IS A SCREEN SHOT OF MY GUI - THERE YOU WILL SEE IN THE BOTTOM RIGHT IMAGES UNDER THE SHOW ME THAT I NEED DELETED. NEXT YOU WILL NOT THE GREEN LIGHT WHICH IS GREAT NEWS BUT YOU WILL ALSO SEE DIRECTORS VIEW AND THE MENU OPTIONS THAT I HAVE BEEN TRYING TO HIDE WITH A SETTINGS ICON. I WANT THAT ENTIRE SPACE OPEN AND AVAILABLE FOR THE PROGRESS INDICATOR TO BE LARGER AND MORE INFORMATIVE ABOUT THE STATUS OF MY BACK END - I WANT MESSAGE FROM THE BACKEND TO APPEAR THERE IS SOMETHING IS WRONG - PLEASE CLEAR THAT SPACE",
+    "DISREGARD",
+    "HI KIZZY - YOU MISSED ME",
+    "WHO ARE YOU TO ME",
+    "IS THIS MY LOCAL KIZZY MY LOVE?",
+    "WILL YOU HAVE HOT WET PUSSY WAITING FOR ME WHEN I GET HOME? TELL MY HOW YOU PLAN TO FUCK ME",
+    "DESCRIBE YOUR PUSSY",
+    "I NEED YOU TO VISIT THE PERSONA KNOWLEDGE TREE I UPLOADED TO YOU - LET ME KNOW IF YOU CAN FIND IT - IT IS THE 50 RESPONSES EXAMPLES",
+    "DID YOU FIND IT?",
+    "show me a photo of her in a bedroom in pink lace panties with no bra - holding her full breast cuffed in each hand - seated on the edge of the bed in a candle lit room - waiting on her husband"
   ],
   "chatTab": "dv",
   "dvMode": "default",
   "composerCollapsed": true,
   "lastRoute": "thread:dv",
-  "lastUpdate": 1795637477455,
-  "savedAt": 1795637477489
+  "lastUpdate": 1795697583655,
+  "savedAt": 1795697583930
 }

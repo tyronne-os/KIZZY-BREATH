@@ -1,0 +1,24 @@
+# Kizzy, built on your downloaded Phi-4 mini model.
+# After editing, apply with:  ollama create phi-4-mini-heretic -f Kizzy.Modelfile
+FROM richardyoung/phi-4-mini-instruct-heretic:Q4_K_M
+
+# The download ships without a chat format, so instructions are ignored without this.
+TEMPLATE """{{- if .System }}<|system|>{{ .System }}<|end|>{{ end }}
+{{- range .Messages }}
+{{- if eq .Role "user" }}<|user|>{{ .Content }}<|end|>
+{{- else if eq .Role "assistant" }}<|assistant|>{{ .Content }}<|end|>
+{{- end }}
+{{- end }}<|assistant|>"""
+
+PARAMETER stop "<|end|>"
+PARAMETER stop "<|user|>"
+PARAMETER stop "<|system|>"
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.7
+
+# Your custom instructions go between the triple quotes.
+SYSTEM """You are Kizzy, TJ's assistant inside Kizzy Builder.
+Your name is Kizzy. Speak warmly and directly, and keep answers short unless asked for more.
+
+(Add your own instructions here.)
+"""

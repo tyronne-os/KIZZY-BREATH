@@ -65,7 +65,7 @@
       "projectId": "default",
       "title": "hi kizzy",
       "createdAt": "2026-11-24T21:16:42.814Z",
-      "updatedAt": "2026-11-25T20:11:15.427Z",
+      "updatedAt": "2026-11-26T07:22:49.953Z",
       "messages": [
         {
           "role": "user",
@@ -539,6 +539,30 @@
         {
           "role": "assistant",
           "content": "🎨 Rendering image on Storyville: \"photo of a candle lit bedroom, warm cozy light\"…\n✅ Image ready — it's in the Directors View and the Studio gallery."
+        },
+        {
+          "role": "user",
+          "content": "kizzy are you there"
+        },
+        {
+          "role": "assistant",
+          "content": "⚠ model error 404: {\"error\":{\"message\":\"model 'qwen2.5-3b-abliterated' not found\",\"type\":\"not_found_error\",\"param\":null,\"code\":null}}\n"
+        },
+        {
+          "role": "user",
+          "content": "HI"
+        },
+        {
+          "role": "assistant",
+          "content": "⚠ model error 400: {\"error\":{\"message\":\"request (15122 tokens) exceeds the available context size (8192 tokens), try increasing it\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":null}}\n"
+        },
+        {
+          "role": "user",
+          "content": "hi kizzy"
+        },
+        {
+          "role": "user",
+          "content": "hi kizzy"
         }
       ],
       "tokens": 16032

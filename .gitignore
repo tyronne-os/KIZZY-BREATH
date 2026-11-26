@@ -34,3 +34,9 @@ Thumbs.db
 models/vibevoice-realtime-0.5b/
 tools/VibeVoice/
 __pycache__/
+
+# Neocortex uploads and ingested sources (private)
+data/neocortex-sources/
+data/secrets/
+diffusion/
+data/voices-gallery/
