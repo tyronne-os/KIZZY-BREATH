@@ -43,3 +43,4 @@ data/voices-gallery/
 
 # Dependencies: rebuild with npm ci
 node_modules/
+models/qwen2.5-3b-abliterated
