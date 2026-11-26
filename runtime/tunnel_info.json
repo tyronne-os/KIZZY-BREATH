@@ -4,7 +4,7 @@
   "model": "huihui_ai/qwen2.5-abliterate:3b",
   "started_at": 1795650097.4898684,
   "tunnel_method": "cloudflared",
-  "last_heartbeat": 1795650759.2419074,
-  "idle_minutes": 11.0,
-  "ts": 1795650759.2422662
+  "last_heartbeat": 1795651360.1488535,
+  "idle_minutes": 21.0,
+  "ts": 1795651360.1492417
 }
