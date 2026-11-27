@@ -265,7 +265,7 @@
       await loadModelCatalog();
       await loadProviders();
       if (r.warning) light('checking', `⚠ SAVED, but ${r.warning}`);
-      else light('good', `✔ SAVED: ${p.label} key is healthy · ${r.count} models in your model menu`);
+      else light('good', p.media ? `✔ SAVED: ${p.label} key is healthy · ${r.credits.toLocaleString()} credits` : `✔ SAVED: ${p.label} key is healthy · ${r.count} models in your model menu`);
       return true;
     } catch (e) {
       light('bad', `✖ NOT saved: ${p.label}: ${e.message}`);
@@ -311,7 +311,7 @@
     $id('kcProvList').replaceChildren(...matches().map((p) => {
       const wrap = el('div', '', 'kc-prov-row');
       const head = el('button', '', 'kc-repo'); head.type = 'button';
-      head.append(el('b', p.label), el('span', p.connected ? `● ${p.count} models` : 'add key'), el('small', p.hint));
+      head.append(el('b', p.label), el('span', p.connected ? (p.media ? `● ${(p.credits ?? 0).toLocaleString()} credits` : `● ${p.count} models`) : 'add key'), el('small', p.hint));
       head.onclick = () => { openId = openId === p.id ? null : p.id; drawProviders(); };
       wrap.append(head);
       if (openId === p.id) {

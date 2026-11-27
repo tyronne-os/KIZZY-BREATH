@@ -172,6 +172,13 @@
               <option value="max">Max · 40 steps</option>
               <option value="seedance">Seedance · 50 steps · Karras</option>
             </select>
+            <label class="ckSelect" id="cFlagshipWrap" title="Beryl Vanity FLAGSHIP: Kandinsky 6 Pro, 1080p with synced audio, 5 s, paid H200 job (~$0.50). Off: Wan 2.2 14B Standard, free, needs a reference image." style="display:inline-flex;align-items:center;gap:6px;color:#e8c26a;font-weight:700;letter-spacing:.5px;cursor:pointer">
+              <input type="checkbox" id="cFlagship" checked /> 💎 FLAGSHIP
+            </label>
+            <select id="cFilmMode" class="ckSelect" title="Clips longer than 5 s are built from 5 s shots. Chain: each shot continues from the last frame (continuous action, renders one after another). Cut: every shot starts from your reference (same look, all shots render at once). Separate paragraphs in the prompt = one shot each.">
+              <option value="chain" selected>Chain shots</option>
+              <option value="cut">Cut shots · parallel</option>
+            </select>
             <details class="kc-pop kc-length" id="kcLength">
   <summary title="Clip length, scenes and frame rate">⏱ Length</summary>
   <div class="kc-sheet"><span class="vidOnly vidRow" id="cVidWrap" style="display:none">
@@ -179,9 +186,9 @@
                 <label class="sceneSlot" id="slotFirst"><input type="file" accept="image/*" hidden data-scene="first"/><img alt="" style="display:none"/><span>＋ First</span></label>
                 <label class="sceneSlot" id="slotLast"><input type="file" accept="image/*" hidden data-scene="last"/><img alt="" style="display:none"/><span>＋ Last</span></label>
               </span>
-              <label class="ckLen" title="Clip length: 10 s to 5 min. Long clips render in the background as parts.">
-                <span id="cDurLabel">Length 10 s</span>
-                <input type="range" id="cDur" min="10" max="300" step="5" value="10" />
+              <label class="ckLen" title="Clip length: 5 s to 5 min. Over 5 s renders as 5 s shots, stitched.">
+                <span id="cDurLabel">Length 5 s</span>
+                <input type="range" id="cDur" min="5" max="300" step="5" value="5" />
               </label>
               <span class="lenChips" id="lenChips">
                 <button type="button" class="lenChip on" data-sec="10">10s</button>

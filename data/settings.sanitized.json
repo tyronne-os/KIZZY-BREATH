@@ -70,6 +70,10 @@
     "hfVideo": {
       "label": "Wan 2.2 on ZeroGPU",
       "spaceUrl": "https://aibruh-kizzy-video-wan.hf.space"
+    },
+    "hfImage": {
+      "label": "FLUX.1-schnell on ZeroGPU",
+      "spaceUrl": "https://aibruh-storyville-images.hf.space"
     }
   },
   "voice": {

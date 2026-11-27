@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="rating" content="adult">
+<title>Lulu White · Mahogany Hall</title>
+<meta name="description" content="AI companions with a New Orleans soul. Preview and waitlist. Adults only.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="locked">
+
+<div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="gate-card">
+    <p class="eyebrow">Adults only</p>
+    <h2 id="gateTitle">Are you 18 or older?</h2>
+    <p>Mahogany Hall is made for adults. You will always be told whether you are meeting an AI character or a person.</p>
+    <div class="row">
+      <button class="btn" id="enter">Yes, I am 18 or older</button>
+      <a class="btn ghost" href="https://www.google.com" rel="noreferrer">No, take me out</a>
+    </div>
+  </div>
+</div>
+
+<main id="page" inert>
+  <header class="hero" id="hero">
+    <video id="walk" muted playsinline preload="auto" poster="media/hero.jpg" aria-label="Lulu, in a beaded orange gown, comes down the mahogany staircase"></video>
+    <video id="listen" muted playsinline preload="auto" aria-hidden="true" hidden></video>
+    <audio id="music" loop preload="auto"></audio>
+    <div class="hero-controls" id="controls" hidden>
+      <button type="button" class="chip" id="sound">Sound on</button>
+      <button type="button" class="chip" id="skip">Skip</button>
+    </div>
+    <div class="hero-name">
+      <p class="eyebrow">Storyville · New Orleans</p>
+      <h1>Lulu White<span>Mahogany Hall</span></h1>
+    </div>
+    <div class="hero-call">
+      <p class="lead">Someone who listens, remembers, and is glad you came back.</p>
+      <a class="btn" href="#waitlist">Join the waitlist</a>
+      <p class="fine">Lulu is an AI character.</p>
+    </div>
+  </header>
+
+  <section class="choose" aria-label="Choose your door">
+    <div class="doors">
+      <a class="door" href="#waitlist" data-door="parlor">
+        <h2>Lulu's Parlor</h2>
+        <p>A members' salon of subscriptions and fresh content. Every woman in the Parlor is an AI creation, imagined from a prompt.</p>
+        <span class="soon">Join the Parlor list</span>
+      </a>
+      <a class="door" href="#waitlist" data-door="soulmates">
+        <h2>Lulu's Soul Mates</h2>
+        <p>For those who want something more: attention, memory, and the feeling of being loved again. You will always be told whether you are talking with AI or a person.</p>
+        <span class="soon">Join the Soul Mates list</span>
+      </a>
+    </div>
+  </section>
+
+  <section aria-labelledby="galleryTitle">
+    <h2 id="galleryTitle">The portfolio</h2>
+    <div class="gallery" id="gallery"></div>
+  </section>
+
+  <section id="waitlist" aria-labelledby="waitTitle">
+    <h2 id="waitTitle">Be first through the door</h2>
+    <form id="form" novalidate>
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="email" required>
+      <fieldset>
+        <legend>What brings you here?</legend>
+        <label><input type="radio" name="door" value="parlor" checked> Lulu's Parlor</label>
+        <label><input type="radio" name="door" value="soulmates"> Lulu's Soul Mates</label>
+      </fieldset>
+      <button class="btn" type="submit">Join the waitlist</button>
+      <p class="fine">We use your email only to tell you about Mahogany Hall.</p>
+      <p id="status" role="status"></p>
+    </form>
+  </section>
+
+  <footer>
+    <p>Companions here are not therapists or a crisis service. If you are in crisis in the US, call or text <a href="tel:988">988</a>.</p>
+    <p>For adults 18 and over.</p>
+  </footer>
+</main>
+
+<script src="config.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

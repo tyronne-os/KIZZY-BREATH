@@ -1,0 +1,14 @@
+# Beryl Vanity v1.0.0: every version pinned to what was tested on 2026-11-26 (Space runs Python 3.10).
+gradio @ https://gradio-pypi-previews.s3.amazonaws.com/b1fdb5e6632b02f6e56c11b2c0a40615d3894b3f/gradio-6.1.0-py3-none-any.whl#sha256=6589131971ea4f38e0c016105df659dd24a36a46ad3b44ebb660fc1215e2507a
+diffusers==0.41.0
+transformers==5.20.2
+accelerate==1.15.0
+safetensors==0.8.0
+sentencepiece==0.2.3
+peft==0.21.3
+ftfy==6.3.1
+imageio-ffmpeg==0.8.1
+opencv-python==5.1.0.95
+huggingface_hub==1.33.0
+torch==2.11.0
+torchao==0.17.0

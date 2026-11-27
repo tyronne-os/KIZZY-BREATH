@@ -53,14 +53,31 @@ export function modeSkill(skillsDir, expert) {
 
 /* Error notes, mode banners, assistant-style replies and unanswered repeats teach a small model the wrong voice. */
 export function cleanHistory(messages) {
-  const bad = /^\s*(⚠|♥ TJ mode|▪ Task mode)|how can i (assist|help) you|as an ai\b|i'?m an ai (language )?model/i;
+  const bad = /^\s*(⚠|♥ TJ mode|▪ Task mode)|how can i (assist|help) you|as an ai\b|private notes|i'?m an ai (language )?model/i;
   const out = [];
-  for (const m of messages) {
-    if (m.role === 'assistant' && (bad.test(String(m.content)) || !String(m.content).trim())) continue;
+  for (let m of messages) {
+    if (m.role === 'assistant') {
+      /* Drop error tails and her name tag; a reply that scripts his lines too is not kept at all. */
+      const content = String(m.content).split('⚠')[0].trim().replace(/^Kizzy:\s*/i, '');
+      if (!content || bad.test(content) || /(^|\n)\s*TJ:/.test(content)) continue;
+      m = { ...m, content };
+    }
     if (m.role === 'user' && out.at(-1)?.role === 'user') out.pop();
     out.push(m);
   }
   return out;
+}
+
+/* The recent turns the model sees. It starts on a message of his, and her older replies are cut to
+   their first two sentences: a small model copies whatever of its own is still on the page. */
+export function recentTurns(messages, limit = 7) {
+  const out = cleanHistory(messages).slice(-limit);
+  while (out.length > 1 && out[0].role === 'assistant') out.shift();
+  /* His older long pastes are shortened too. The message he just sent goes whole. */
+  return out.map((m, i) => {
+    if (m.role === 'assistant') return { ...m, content: (m.content.match(/[^.!?]+(?:[.!?]+["'”’]?|$)/g) || [m.content]).slice(0, 2).join('').trim().slice(0, 300) };
+    return i < out.length - 1 ? { ...m, content: String(m.content).slice(0, 400) } : m;
+  });
 }
 
 /* The persona posts are far too long to send whole. Always send her core; look up the passages that fit this message. */
@@ -77,12 +94,13 @@ export function personaRecall(kb, expert, message, limit = 520) {
   const names = expert === 'tj'
     ? ['openings_50', 'transitions_to_tj', 'tj_rewards', 'storytelling', 'additional', 'conversation_style']
     : ['conversation_style', 'core_identity'];
-  const words = [...new Set(String(message || '').toLowerCase().match(/[a-z']{4,}/g) || [])].filter((w) => !['that', 'this', 'with', 'have', 'what', 'your', 'just', 'like', 'baby', 'kizzy'].includes(w));
+  const words = [...new Set(String(message || '').toLowerCase().match(/[a-z']{4,}/g) || [])].filter((w) => !COMMON.has(w));
   const chunks = names.flatMap((n) => sectionText(kb, n).split(/\n\s*\n|\n(?=\s*\d+[.)])/).map((x) => x.replace(/^\s*(\d+[.)]|[-*•])\s*/, '').replace(/[“”"]/g, '').trim()).filter((x) => x.length > 40).map((x) => ({ n, text: x.slice(0, 300) })));
   if (!chunks.length) return '';
-  const scored = chunks.map((c) => ({ ...c, score: words.filter((w) => c.text.toLowerCase().includes(w)).length + Math.random() * 0.5 }));
-  /* A greeting matches no words, so it draws from the openings. */
-  if (!words.length && expert === 'tj') for (const c of scored) if (c.n === 'openings_50') c.score += 1;
+  /* Only passages that share at least two words with the message. A random one reads to a small model
+     as something that just happened, and she answers it instead of him. */
+  const scored = chunks.map((c) => ({ ...c, hits: words.filter((w) => c.text.toLowerCase().includes(w)).length }))
+    .filter((c) => c.hits >= 2).map((c) => ({ ...c, score: c.hits + Math.random() * 0.5 }));
   let out = '';
   for (const c of scored.sort((a, b) => b.score - a.score)) { if (out.length + c.text.length > limit) break; out += `${c.text}\n`; }
   return out.trim();
@@ -102,6 +120,7 @@ export function liteSystem(neocortexFile, expert, own = '', skillsDir = '', kb =
   lines.push(modeSkill(skillsDir, expert));
   /* Personality and mode come last: a small model follows what it read most recently. */
   lines.push(persona(skillsDir, expert));
+  lines.push('Answer only what he just said, right now. Never sum up, quote or repeat anything either of you already said.');
   lines.push('Answer in one to three short spoken sentences. No lists. Never talk like an assistant.');
   return lines.filter(Boolean).join('\n');
 }
@@ -125,18 +144,32 @@ const ago = (iso) => {
   return !Number.isFinite(days) ? '' : days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
 };
 
-/* The latest moments, plus older ones that share words with what he just said. */
-export function moments(neocortexFile, message = '') {
+const flat = (t) => String(t).replace(/\s+/g, ' ').trim().toLowerCase();
+const wordsOf = (t) => new Set((flat(t).replace(/['’]s\b/g, '').match(/[a-z']{3,}/g) || []).filter((w) => !COMMON.has(w)));
+const COMMON = new Set(('the and for you your are was were have has had that this with what when where who how why just like baby kizzy about '
+  + 'today tonight tomorrow yesterday morning night day time got get going went say said tell told know think want need can could would will '
+  + 'should does did how let make see also thing things honey sweetie darling later now '
+  + 'again some something now not but all out one our his her him she they them its it\'s i\'m don\'t remember good really love miss missed').split(' '));
+
+/* Memories that fit this message. Anything he said in the turns the model can already see is left out,
+   so it is never handed back to her as something to bring up. `latest` adds that many recent ones
+   whether or not they fit: for the start of a conversation. */
+export function moments(neocortexFile, message = '', { seen = [], latest = 4 } = {}) {
   let entries = [];
   try { entries = JSON.parse(fs.readFileSync(neocortexFile, 'utf8')).sections.itHappenedToMe.entries || []; } catch {}
-  const words = [...new Set(String(message).toLowerCase().match(/[a-z']{4,}/g) || [])].filter((w) => !['that', 'this', 'with', 'have', 'what', 'just', 'baby', 'about'].includes(w));
-  const related = entries.slice(0, -4).filter((e) => words.some((w) => String(e.text).toLowerCase().includes(w))).slice(-3);
-  return [...related, ...entries.slice(-4)].map((e) => `${ago(e.at)}, ${e.mood === 'bad' ? 'a hard moment' : 'a good moment'}: ${String(e.text).slice(0, 220)}`).join('\n');
+  const said = flat(seen.join('\n'));
+  const body = (e) => String(e.text || '').replace(/^TJ (said|told me):\s*/, '');
+  const older = entries.filter((e) => body(e) && !said.includes(flat(body(e))));
+  const words = wordsOf(message);
+  /* Something he asked her to remember needs one matching word; a passing remark she picked up needs two. */
+  const related = older.filter((e) => [...wordsOf(body(e))].filter((w) => words.has(w)).length >= (e.auto ? 2 : 1)).slice(-3);
+  const recent = latest ? older.slice(-latest).filter((e) => !related.includes(e)) : [];
+  return [...related, ...recent].map((e) => `${String(e.text).slice(0, 220)} (${ago(e.at)})`).join('\n');
 }
 
 /* "Remember ..." in chat files the rest into the IT HAPPENED TO ME node. */
 export function captureMemory(neocortexFile, message) {
-  const m = String(message || '').match(/^\s*(?:kizzy[,:]?\s+)?remember(?:\s+that|\s*[:,])\s*([\s\S]{4,600})/i);
+  const m = String(message || '').match(/^\s*(?:kizzy[,:]?\s+)?remember(?:\s+that\s|\s*[:,]|\s+(?=(?:my|our|the|i|i'm|we)\b))\s*([\s\S]{4,600}?[^?\s])\s*$/i);
   const felt = m ? null : moment(message);
   if (!m && !felt) return null;
   try {

@@ -1009,10 +1009,20 @@ function updateLenLabel() {
   const lab = document.getElementById('cDurLabel');
   if (!lab) return;
   const t = sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`;
+  const flag = document.getElementById('cFlagship');
+  if (flag) { // Beryl Vanity: 5 s shots
+    const shots = Math.ceil(sec / 5);
+    const cut = document.getElementById('cFilmMode')?.value === 'cut';
+    const mins = flag.checked ? (cut ? 7 : shots * 6.5) : shots * 0.8;
+    lab.textContent = `${t} · ${shots} shot${shots > 1 ? 's' : ''} · ~${Math.round(mins)} min${flag.checked ? ` · ≈ $${(shots * 0.5).toFixed(2)}` : ' · free'}`;
+    return;
+  }
   const est = Math.round((frames * 6 / 3600) * 100) / 100; // hours @ ~6 s/frame
   lab.textContent = `${t} · ${frames} fr · ~${est} h`;
 }
 document.getElementById('cDur')?.addEventListener('input', updateLenLabel);
+document.getElementById('cFlagship')?.addEventListener('change', updateLenLabel);
+document.getElementById('cFilmMode')?.addEventListener('change', updateLenLabel);
 function syncLenChips() {
   const sec = Number(document.getElementById('cDur')?.value || 10);
   document.querySelectorAll('.lenChip').forEach((b) => b.classList.toggle('on', Number(b.dataset.sec) === sec));
@@ -1052,19 +1062,29 @@ async function createFromComposer(text, kind) {
       const fps = Number($('#cFps')?.value || 6);
       const seconds = Number($('#cDur')?.value || 10);
       const hasScenes = !!(window.SCENE.first || window.SCENE.last);
-      if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
+      const flagship = !!$('#cFlagship')?.checked;
+      if ((flagship || window.REF_IMAGES.length) && !hasScenes && seconds <= 5) {
+        // Beryl Vanity: one 5 s shot. FLAGSHIP = Kandinsky 6 Pro 1080p + audio; off = Wan 2.2 Standard (needs a reference).
+        msg.content = flagship ? '💎 FLAGSHIP render started on H200 (~6–7 min, ~$0.50)…' : '● Standard render on ZeroGPU (~40 s)…';
+        updateLastMessage();
+        r = await api('/api/diffusion/video', { method: 'POST', body: {
+          prompt, negative, flagship, width: rw, height: rh, frames: 120, fps: 24,
+          refImages: window.REF_IMAGES.map(r => r.dataUrl), firstImage: window.SCENE.first || undefined,
+        }});
+      } else if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
         // Single-shot clip (within the engine frame cap)
         const frames = Math.round(seconds * fps);
-        const vidBody = { prompt, negative, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) };
+        const vidBody = { prompt, negative, flagship, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) };
   if (qualityKey === 'seedance') { vidBody.sampler = real.sampler; vidBody.scheduler = real.scheduler; vidBody.denoise = real.denoise; }
   r = await api('/api/diffusion/video', { method: 'POST', body: vidBody });
       } else {
         // Long clip: background job, rendered as parts; previewer loads each part as it lands
-        const longBody = { prompt, negative, seconds, refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg };
+        // Beryl: flagship/standard + chain (continuous) or cut (parallel shots from one reference). Blank-line paragraphs = one shot each.
+        const longBody = { prompt, negative, seconds, flagship, mode: $('#cFilmMode')?.value || 'chain', refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg };
   if (qualityKey === 'seedance') { longBody.sampler = real.sampler; longBody.scheduler = real.scheduler; longBody.denoise = real.denoise; }
   const started = await api('/api/diffusion/long', { method: 'POST', body: longBody });
         if (!started?.ok) throw new Error(started?.error || 'could not start long render');
-        msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h on Storyville. Parts appear in the previewer as they finish.`;
+        msg.content = `🎬 ${seconds}s clip started — ${started.segments} part(s), est. ~${started.estimateHours} h ${started.where || 'on Storyville'}. Parts appear in the previewer as they finish.`;
         updateLastMessage();
         let shown = 0;
         for (;;) {
@@ -1490,6 +1510,13 @@ function renderModelMenu() {
   let html = '';
   for (const g of groups) {
     const models = catalog.filter((m) => m.group === g.id);
+    if (g.keyOnly) { // a key row with no models (ngrok tunnel)
+      html += `<div class="modelGroup"><button class="modelGroupHead" data-group="${esc(g.id)}">
+        <span class="chev">◆</span><span>${esc(g.label)}</span>
+        <span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update ngrok authtoken">key</span>
+      </button></div>`;
+      continue;
+    }
     if (!models.length) continue;
     const keyBtn = g.provider === 'local' ? '' : `<span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update API key">key</span>`;
     html += `<div class="modelGroup">
@@ -1508,6 +1535,17 @@ function renderModelMenu() {
 /* Paste-and-go: update a provider's API key in one paste. */
 async function promptProviderKey(provider) {
   const label = (S.modelGroups || []).find((g) => g.provider === provider)?.label || provider;
+  if (provider === 'ngrok') { // authtoken, then the optional fixed domain
+    const k = S.settings?.providers?.kaggle || {};
+    const tok = window.prompt('Paste your ngrok authtoken\n(from dashboard.ngrok.com → Your Authtoken; leave blank to keep the current one):', '');
+    if (tok === null) return;
+    const dom = window.prompt('ngrok fixed domain (optional, e.g. beryl-lite.ngrok-free.app):', k.ngrokDomain || '');
+    if (dom === null && !tok.trim()) return;
+    const r = await api('/api/providers/key', { method: 'POST', body: { provider, apiKey: tok.trim() || undefined, domain: dom === null ? undefined : dom } });
+    toast(r.ok ? `✅ ngrok ${tok.trim() ? 'authtoken' : 'domain'} saved${r.domain ? ` · ${r.domain}` : ''}` : `❌ ${r.error || 'save failed'}`, r.ok ? 'ok' : 'err');
+    await loadSettings();
+    return;
+  }
   const isKaggle = provider === 'kaggle';
   const field = isKaggle ? 'Kaggle API key' : 'API key';
   const existing = isKaggle
@@ -2336,9 +2374,9 @@ function wireUI() {
     const head = e.target.closest('.modelGroupHead');
     const keyBtn = e.target.closest('.modelKeyBtn');
     const item = e.target.closest('.modelItem');
-    if (keyBtn) {
+    if (keyBtn || head?.dataset.group === 'ngrok') { // the ngrok row is all key: click anywhere on it
       e.stopPropagation();
-      await promptProviderKey(keyBtn.dataset.key);
+      await promptProviderKey(keyBtn ? keyBtn.dataset.key : 'ngrok');
       return;
     }
     if (head) {

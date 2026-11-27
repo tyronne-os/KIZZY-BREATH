@@ -17,6 +17,8 @@ export const PROVIDERS = {
   'nvidia-enterprise': { label: 'NVIDIA Enterprise', aliases: 'nvidia ai enterprise exclusive', models: 'https://integrate.api.nvidia.com/v1/models', chat: 'https://integrate.api.nvidia.com/v1/chat/completions', hint: 'Your Enterprise key (and endpoint, if you were given one)', editable: true },
   'opencode-go': { label: 'OpenCode Go', aliases: 'opencode go subscription', models: 'https://opencode.ai/inference/go/v1/models', chat: 'https://opencode.ai/inference/go/openai/v1/chat/completions', hint: 'Key from your OpenCode console', editable: false },
   'opencode-zen': { label: 'OpenCode Zen', aliases: 'opencode zen console pay as you go', models: 'https://opencode.ai/inference/v1/models', chat: 'https://opencode.ai/inference/openai/v1/chat/completions', hint: 'Key from your OpenCode console', editable: false, skip: /^(claude|gpt|gemini|grok|muse|qwen3\.8-flash|qwen3\.6-plus|qwen3\.5-plus)/i },
+  /* media: makes video and pictures, so it adds no chat models; the key is proved by reading the credit balance. */
+  runway: { label: 'Runway', aliases: 'runway runwayml runway dev video veo', media: true, balance: 'https://api.dev.runwayml.com/v1/organization', hint: 'API key from dev.runwayml.com', editable: false },
   anthropic: { label: 'Claude (Anthropic API)', aliases: 'claude anthropic opus sonnet haiku', hint: 'API key from platform.claude.com. Billed per use, separate from Claude Pro', editable: false },
 };
 
@@ -33,8 +35,20 @@ const COSTS = {
   'nvidia-enterprise': 'Covered by your NVIDIA Enterprise agreement; check its terms',
   'opencode-go': 'Your OpenCode Go subscription, with usage limits',
   'opencode-zen': 'Pay per use',
+  runway: 'Prepaid API credits at $0.01 each. Runway bans nudity and sexual content and can close accounts for it',
   anthropic: 'Pay per use, separate from Claude Pro (Opus 5.5: $4 in / $20 out per million tokens)',
 };
+
+/* Reads the balance, which costs nothing and refuses a bad key. */
+async function runwayCredits(key) {
+  const r = await fetch(PROVIDERS.runway.balance, { headers: { authorization: `Bearer ${key}`, 'x-runway-version': '2024-11-06' }, signal: AbortSignal.timeout(30000) });
+  if (r.status === 401 || r.status === 403) throw new Error('that key was refused');
+  if (!r.ok) throw new Error(`Runway answered ${r.status}`);
+  const n = (await r.json()).creditBalance;
+  if (!Number.isFinite(n)) throw new Error('Runway did not report a credit balance');
+  return n;
+}
+const noCredits = (n) => (n > 0 ? '' : 'the account has no API credits, so nothing will generate');
 
 /* A dated record of what happened to each key. It never holds the keys themselves. */
 function note(d, id, event) { d._log = [...(d._log || []), { at: new Date().toISOString(), id, event }].slice(-60); }
@@ -65,13 +79,20 @@ export async function check(id) {
   let error = '';
   let working = null;
   let warning = '';
+  let credits = null;
   try {
-    const models = await fetchModels(id, saved.key, saved.base);
-    if (id !== 'anthropic') warning = (await proveKey(id, saved.key, saved.base, models)) || '';
-    working = warning ? null : await usable(id, saved.key, saved.base, models);
+    if (PROVIDERS[id]?.media) {
+      credits = await runwayCredits(saved.key);
+      warning = noCredits(credits);
+    } else {
+      const models = await fetchModels(id, saved.key, saved.base);
+      if (id !== 'anthropic') warning = (await proveKey(id, saved.key, saved.base, models)) || '';
+      working = warning ? null : await usable(id, saved.key, saved.base, models);
+    }
   } catch (e) { ok = false; error = String(e.message || e).replaceAll(saved.key, '…').slice(0, 200); }
   const d = load();
   if (d[id] && working) d[id].models = working;
+  if (d[id] && credits !== null) d[id].credits = credits;
   if (d[id]) { d[id].health = { ok, at: new Date().toISOString(), error, warning }; note(d, id, ok ? 'health check passed' : 'health check failed'); store(d); }
   return { id, healthy: ok, error, warning };
 }
@@ -87,7 +108,7 @@ export function setExpiry(id, date) {
 
 export function list() {
   const d = load();
-  return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, aliases: p.aliases, hint: p.hint, editable: p.editable, connected: !!d[id], count: d[id]?.models?.length || 0, cost: COSTS[id], addedAt: d[id]?.addedAt || '', expires: d[id]?.expires || '', health: d[id]?.health || null }));
+  return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, aliases: p.aliases, hint: p.hint, editable: p.editable, connected: !!d[id], count: d[id]?.models?.length || 0, media: !!p.media, credits: d[id]?.credits ?? null, cost: COSTS[id], addedAt: d[id]?.addedAt || '', expires: d[id]?.expires || '', health: d[id]?.health || null }));
 }
 
 function endpoints(id, base) {
@@ -147,6 +168,18 @@ export async function connect(id, key, base) {
   if (!PROVIDERS[id]) throw new Error('unknown provider');
   key = String(key || '').trim();
   if (key.length < 8 || /\s/.test(key)) throw new Error('that does not look like a key');
+  if (PROVIDERS[id].media) {
+    let credits;
+    try { credits = await runwayCredits(key); }
+    catch (e) { throw new Error(String(e.message || e).replaceAll(key, '…')); }
+    const d = load();
+    const now = new Date().toISOString();
+    const warning = noCredits(credits);
+    d[id] = { key, base: '', models: [], credits, addedAt: now, expires: d[id]?.expires || '', health: { ok: true, at: now, error: '', warning } };
+    note(d, id, 'key saved and passed its check');
+    store(d);
+    return { id, count: 0, credits, warning };
+  }
   let models;
   try { models = await fetchModels(id, key, base); }
   catch (e) {
@@ -171,7 +204,7 @@ export function catalog() {
   const groups = [];
   const models = [];
   for (const [id, saved] of Object.entries(d)) {
-    if (!PROVIDERS[id]) continue;
+    if (!PROVIDERS[id] || PROVIDERS[id].media) continue;
     groups.push({ id: `prov-${id}`, label: PROVIDERS[id].label, provider: 'local' });
     for (const m of saved.models) models.push({ id: `prov/${id}/${m}`, label: m, group: `prov-${id}`, kind: 'chat', provider: 'byo', heavy: false });
   }

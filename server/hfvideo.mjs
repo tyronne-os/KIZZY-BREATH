@@ -1,4 +1,4 @@
-/* Client for the private Wan 2.2 Space (hf-space/). Talks to Gradio's HTTP API. */
+/* Client for the private ZeroGPU Spaces: video (hf-space/) and images (image-space/). */
 const FILE = (path) => ({ path, meta: { _type: 'gradio.FileData' } });
 
 export function hfVideoClient(spaceUrl, token) {
@@ -43,6 +43,19 @@ export function hfVideoClient(spaceUrl, token) {
       const ref = image ? FILE(await upload(image, 'reference.png')) : null;
       const [video, last, used] = await call('generate', [ref, prompt, negative, ratio, seconds, steps, seed]);
       return { video: await download(video), lastFrame: await download(last), seed: used };
+    },
+    /* Beryl Vanity Space. flagship=true → Kandinsky 6 Pro job (paid, 1080p + audio); false → Wan 2.2 on ZeroGPU (needs image).
+       ratio is '16:9' | '9:16' | '1:1'. Returns { video: Buffer, lastFrame: Buffer, seed }. */
+    async beryl({ image, prompt, flagship = true, ratio = '16:9', seconds = 5, seed = -1, negative = '', steps = 6,
+                  audio = true, upscale = true, grain = 4 }) {
+      const ref = image ? FILE(await upload(image, 'reference.png')) : null;
+      const [video, last, used] = await call('beryl', [ref, prompt, flagship, ratio, seconds, seed, negative, steps, audio, upscale, grain]);
+      return { video: await download(video), lastFrame: await download(last), seed: used };
+    },
+    /* Returns { picture: Buffer, seed, gpuSeconds }. */
+    async image({ prompt, width = 1024, height = 1024, steps = 4, seed = -1 }) {
+      const [picture, used, took] = await call('generate', [prompt, width, height, steps, seed]);
+      return { picture: await download(picture), seed: used, gpuSeconds: took };
     },
     async stitch(videos) {
       const refs = [];

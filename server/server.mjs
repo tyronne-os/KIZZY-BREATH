@@ -10,7 +10,7 @@ import * as byo from './providers.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
-import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, cleanHistory, personaRecall, moments } from './local-memory.mjs';
+import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -1134,6 +1134,8 @@ const MODEL_GROUPS = [
   { id: 'nvidia-enterprise', label: 'NVIDIA Enterprise', provider: 'nvidia-enterprise' },
   { id: 'opencode', label: 'OpenCode', provider: 'opencode-go2' },
   { id: 'huggingface', label: 'Hugging Face', provider: 'huggingface' },
+  /* No models of its own: a key row for the Kaggle tunnel (Beryl Lite / Lulu). Saved as providers.kaggle.ngrokToken. */
+  { id: 'ngrok', label: 'ngrok Tunnel', provider: 'ngrok', keyOnly: true },
 ];
 
 const MODEL_CATALOG = [
@@ -1567,15 +1569,17 @@ async function withRecall(messages, expert) {
   const last = messages.at(-1);
   if (last?.role !== 'user') return messages;
   const found = personaRecall(PERSONA_KB, expert, last.content);
-  const felt = ['kizzy', 'task', 'tj'].includes(expert) ? moments(path.join(DATA, 'neocortex.json'), last.content) : '';
+  /* A memory is only handed to her when it fits what he just said. */
+  const felt = ['kizzy', 'task', 'tj'].includes(expert)
+    ? moments(path.join(DATA, 'neocortex.json'), last.content, { seen: messages.map((m) => m.content), latest: 0 }) : '';
   const studied = await sourceStore(DATA, ROOT).search(last.content).catch(() => '');
   const notes = [
     studied && `Something you have read that connects. Let it inform you in your own words; never copy it:\n${studied}`,
-    felt && `What you remember about how he has been (bring one up only if it truly fits):\n${felt}`,
+    felt && `You already know this; use it only if it answers him:\n${felt}`,
     found && `How you sound with him, for tone only. Never quote, list or mention this:\n${found}`,
   ].filter(Boolean).join('\n\n');
   if (!notes) return messages;
-  return [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n(Private notes.\n${notes}\n)` }];
+  return [...messages.slice(0, -1), { ...last, content: `${last.content}\n\n(For you only, never read this out. ${notes})` }];
 }
 
 /* Self-repair: old chats, modes and presets may still name a local model that is not installed.
@@ -1755,9 +1759,8 @@ async function runAgent(req, res, messages, opts) {
   if (lite) {
     const saved = captureMemory(path.join(DATA, 'neocortex.json'), lastUserAgent);
     if (saved) rebuildNeocortexInjection(saved);
-    messages = [...exampleTurns(path.join(ROOT, 'skills'), opts.expert).slice(0, 8), ...cleanHistory(messages).slice(-6)];
     opts = { ...opts, maxTokens: opts.expert === 'task' ? 220 : 170, temperature: opts.expert === 'task' ? 0.45 : 0.8 };
-    messages = await withRecall(messages, opts.expert);
+    messages = [...exampleTurns(path.join(ROOT, 'skills'), opts.expert).slice(0, 8), ...await withRecall(recentTurns(messages), opts.expert)];
   }
   const convo = [
     { role: 'system', content: lite
@@ -1845,6 +1848,18 @@ const server = http.createServer(async (req, res) => {
   const p = url.pathname;
 
   try {
+    /* DNS-rebinding guard: a hostile site that points its own domain at 127.0.0.1 still sends its
+       domain in Host. Only loopback names reach Kizzy (add others in KIZZY_ALLOWED_HOSTS, comma-separated). */
+    const hostName = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+    const okHosts = ['127.0.0.1', 'localhost', '[::1]', ...String(process.env.KIZZY_ALLOWED_HOSTS || '').toLowerCase().split(',').map((h) => h.trim()).filter(Boolean)];
+    if (!okHosts.includes(hostName)) {
+      console.warn(`[SECURITY] blocked request with Host "${hostName}" to ${p}`);
+      return json(res, 403, { ok: false, error: 'host not allowed' });
+    }
+    /* Modern browsers label cross-site requests; refuse those for anything that changes state. */
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers['sec-fetch-site'] === 'cross-site') {
+      return json(res, 403, { ok: false, error: 'cross-site request blocked' });
+    }
     /* Loopback-only CSRF guard: a local page from another origin cannot drive
        Kizzy's mutating APIs. CLI/curl calls with no Origin still work. */
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
@@ -1978,11 +1993,84 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: !!comfyuiUrl, url: comfyuiUrl });
     }
 
+    /* ── Hugging Face ZeroGPU: private Spaces for video (Wan 2.2) and images (FLUX) ── */
+    const hfSpace = settings.providers?.hfVideo?.spaceUrl;
+    const hfImageSpace = settings.providers?.hfImage?.spaceUrl;
+    const berylSpace = settings.providers?.beryl?.spaceUrl;
+    /* Beryl input gate: clean prompt text, and reference images must really be PNG/JPEG/WebP of sane size. */
+    const berylPrompt = (v, max = 4000) => String(v || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
+    const berylImage = (buf) => {
+      if (!buf) return null;
+      if (buf.length > 12 * 1024 * 1024) throw new Error('reference image is over 12 MB');
+      const png = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const jpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      const webp = buf.slice(0, 4).toString('latin1') === 'RIFF' && buf.slice(8, 12).toString('latin1') === 'WEBP';
+      if (!png && !jpg && !webp) throw new Error('reference must be a PNG, JPEG or WebP image');
+      return buf;
+    };
+    /* Runs beryl-vanity/flagship_local.py: uploads the reference, starts the H200 job, waits, downloads the clip. */
+    const berylFlagship = async (reqBody) => {
+      const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'beryl-'));
+      const body = { ...reqBody, out_dir: path.join(ROOT, 'diffusion', 'outputs', 'beryl'), image: undefined };
+      if (reqBody.image) { body.image = path.join(tmp, 'reference.png'); await fsp.writeFile(body.image, reqBody.image); }
+      const stdout = await new Promise((resolve, reject) => {
+        const child = spawn('python3', [path.join(ROOT, 'beryl-vanity', 'flagship_local.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+        let out = '';
+        child.stdout.on('data', (d) => { out += d; });
+        child.stderr.on('data', (d) => console.log(`[beryl] ${String(d).trim()}`));
+        child.on('error', reject);
+        child.on('close', () => resolve(out));
+        child.stdin.end(JSON.stringify(body));
+      });
+      fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+      const result = JSON.parse(stdout.trim().split('\n').pop() || '{}');
+      if (!result.ok) throw new Error(result.error || 'flagship render failed');
+      return result;
+    };
+    /* Join shots into one film (re-encoded so shots with and without audio, or different sizes, line up). */
+    const berylStitch = async (files) => {
+      const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'beryl-film-'));
+      const list = path.join(tmp, 'list.txt');
+      const out = path.join(tmp, 'film.mp4');
+      await fsp.writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
+      await new Promise((resolve, reject) => {
+        const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-c:v', 'libx264', '-crf', '15',
+          '-preset', 'medium', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', out]);
+        let err = '';
+        ff.stderr.on('data', (d) => { err += d; });
+        ff.on('error', reject);
+        ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg stitch failed: ${err.slice(-300)}`))));
+      });
+      const buf = await fsp.readFile(out);
+      fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+      return buf;
+    };
+    const hfClient = (spaceUrl = hfSpace) => {
+      /* Prefer the `hf auth login` token so no key has to live inside the project. */
+      let token = '';
+      try { token = execFileSync('cat', [path.join(process.env.HOME || '', '.cache/huggingface/token')]).toString().trim(); } catch {}
+      return hfVideoClient(spaceUrl, token || settings.providers?.huggingface?.apiKey || '');
+    };
     /* ── KIZZY SHOW ME · diffusion image generation via Kaggle ComfyUI ── */
     if (req.method === 'POST' && p === '/api/diffusion/generate') {
       const b = await body(req);
       const prompt = (b.prompt || '').trim();
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+
+      if (hfImageSpace) {
+        try {
+          const width = Math.min(Math.max(Number(b.width) || 1024, 256), 1344);
+          const height = Math.min(Math.max(Number(b.height) || 1024, 256), 1344);
+          /* schnell is a 4-step model: more steps from the quality menu only burn quota. */
+          const out = await hfClient(hfImageSpace).image({ prompt, width, height, steps: 4 });
+          const name = `kizzy_showme_${Date.now()}.png`;
+          const outDir = path.join(ROOT, 'diffusion', 'outputs');
+          await fsp.mkdir(outDir, { recursive: true });
+          await fsp.writeFile(path.join(outDir, name), out.picture);
+          return json(res, 200, { ok: true, image: name, url: `/api/diffusion/view/${name}`, prompt, width, height,
+            engine: 'flux-schnell-zerogpu', seed: out.seed, gpuSeconds: out.gpuSeconds });
+        } catch (e) { return json(res, 502, { ok: false, error: String(e.message || e) }); }
+      }
 
       const kaggleCfg = settings.providers?.kaggle || {};
       let comfyuiUrl = (kaggleCfg.comfyuiUrl || '').replace(/\/$/, '');
@@ -2047,14 +2135,6 @@ const server = http.createServer(async (req, res) => {
 
     /* Storyville production-suite capability check — what models are actually
        loaded on the Kaggle ComfyUI right now (not just catalog entries). */
-    /* ── Hugging Face ZeroGPU (Wan 2.2): used for video whenever a Space URL is set ── */
-    const hfSpace = settings.providers?.hfVideo?.spaceUrl;
-    const hfClient = () => {
-      /* Prefer the `hf auth login` token so no key has to live inside the project. */
-      let token = '';
-      try { token = execFileSync('cat', [path.join(process.env.HOME || '', '.cache/huggingface/token')]).toString().trim(); } catch {}
-      return hfVideoClient(hfSpace, token || settings.providers?.huggingface?.apiKey || '');
-    };
     const hfRef = (v) => (v ? Buffer.from(String(v).replace(/^data:[^;]+;base64,/, ''), 'base64') : null);
     const hfSave = async (name, buf) => {
       const dir = path.join(ROOT, 'diffusion', 'outputs');
@@ -2085,13 +2165,40 @@ const server = http.createServer(async (req, res) => {
         caps.note = caps.video ? 'Video models loaded' : `Only image checkpoint(s) present (${ckpts.join(', ')}). Video weights (clip_vision + SVD/LTX VAE) not yet baked into this kernel — see notebook update.`;
       }
       if (hfSpace) { caps.video = true; caps.note = 'Video: Wan 2.2 on Hugging Face ZeroGPU'; }
+      if (berylSpace) { caps.video = true; caps.note = 'Video: Beryl Vanity (Flagship Kandinsky 6 Pro / Standard Wan 2.2 14B)'; }
       return json(res, 200, caps);
     }
 
     if (req.method === 'POST' && p === '/api/diffusion/video') {
       const b = await body(req);
-      const prompt = (b.prompt || '').trim();
+      const prompt = berylPrompt(b.prompt);
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      if (berylSpace) {
+        /* Beryl Vanity: FLAGSHIP (Kandinsky 6 Pro, paid job) unless the caller turns it off and gives an image. */
+        try {
+          const image = berylImage(hfRef(b.firstImage || b.refImages?.[0]));
+          if (b.flagship === false && !image) return json(res, 400, { ok: false, error: 'Standard (Wan 2.2) animates a reference image: add one, or turn FLAGSHIP on.' });
+          const flagship = b.flagship === undefined ? (settings.providers?.beryl?.flagshipDefault ?? true) || !image : !!b.flagship;
+          const r = (Number(b.width) || 16) / (Number(b.height) || 9);
+          const ratio = r > 1.2 ? '16:9' : (r < 0.83 ? '9:16' : '1:1');
+          if (flagship) {
+            /* FLAGSHIP launches from this machine with the `hf auth login` token: one login covers everything. */
+            const out = await berylFlagship({ prompt, image, ratio, seed: Number(b.seed ?? -1), audio: b.audio !== false,
+                                              upscale: b.upscale !== false, enhance: !!b.enhance });
+            const f = await hfSave(`beryl_flagship_${Date.now()}.mp4`, await fsp.readFile(out.video));
+            return json(res, 200, { ok: true, video: f.name, url: f.url, engine: 'beryl-flagship-kandinsky6-pro',
+                                    seed: out.meta.seed, costUsd: out.meta.cost_usd_est, job: out.meta.job });
+          }
+          const out = await hfClient(berylSpace).beryl({
+            image, prompt, flagship, ratio,
+            seconds: Math.min(Math.max(Number(b.frames) / Number(b.fps) || 5, 1), 5), seed: Number(b.seed ?? -1),
+            negative: String(b.negative || ''), steps: Math.min(Math.max(Number(b.steps) || 6, 4), 8),
+            audio: b.audio !== false, upscale: b.upscale !== false,
+          });
+          const f = await hfSave(`beryl_${flagship ? 'flagship' : 'standard'}_${Date.now()}.mp4`, out.video);
+          return json(res, 200, { ok: true, video: f.name, url: f.url, engine: flagship ? 'beryl-flagship-kandinsky6-pro' : 'beryl-standard-wan2.2-14b', seed: out.seed });
+        } catch (e) { return json(res, 502, { ok: false, error: String(e.message || e) }); }
+      }
       if (hfSpace) {
         try {
           const wanted = Number(b.frames) / Number(b.fps);
@@ -2222,8 +2329,74 @@ const server = http.createServer(async (req, res) => {
        stays flat (a single 5-min WebP would not fit in RAM). Previewer plays parts in order. */
     if (req.method === 'POST' && p === '/api/diffusion/long') {
       const b = await body(req);
-      const prompt = (b.prompt || '').trim();
+      const prompt = berylPrompt(b.prompt, 24 * 4000);
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      if (berylSpace) {
+        /* Beryl long-form: a film is a run of 5 s shots, stitched locally with their audio.
+           chain = each shot starts from the previous shot's last frame (continuous action, one after another);
+           cut   = every shot starts from the same reference (consistent identity, all shots render in parallel). */
+        const flagship = b.flagship !== false;
+        let firstImage;
+        try { firstImage = berylImage(hfRef(b.firstImage || b.refImages?.[0])); }
+        catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+        if (!flagship && !firstImage) return json(res, 400, { ok: false, error: 'Standard (Wan 2.2) long clips need a reference image, or turn FLAGSHIP on.' });
+        const maxShots = flagship ? 24 : 6; // 2 min flagship (~$12) · 30 s Standard (protects the free daily quota)
+        const beats = Array.isArray(b.shots) && b.shots.length ? b.shots : prompt.split(/\n\s*\n/);
+        let shots = beats.map((s) => berylPrompt(s)).filter(Boolean);
+        if (shots.length <= 1) shots = Array(Math.ceil(Math.min(Math.max(Number(b.seconds) || 10, 5), 300) / 5)).fill(prompt);
+        if (shots.length > maxShots) return json(res, 400, { ok: false, error: `${flagship ? 'Flagship' : 'Standard'} films are capped at ${maxShots} shots (${maxShots * 5} s) per render.` });
+        const mode = b.mode === 'cut' ? 'cut' : 'chain';
+        const r = (Number(b.width) || 16) / (Number(b.height) || 9);
+        const ratio = r > 1.2 ? '16:9' : (r < 0.83 ? '9:16' : '1:1');
+        const seed = Number(b.seed) >= 0 ? Number(b.seed) : Math.floor(Math.random() * 2e9);
+        const shotMin = flagship ? 6.5 : 0.8;
+        const job = {
+          id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`,
+          status: 'rendering', engine: flagship ? 'beryl-flagship' : 'beryl-standard', mode,
+          total: shots.length * 121, done: 0, segments: [], segmentsTotal: shots.length,
+          estimateHours: Math.round((mode === 'cut' && flagship ? shotMin + 1 : shots.length * shotMin) / 60 * 100) / 100,
+          costUsd: flagship ? Math.round(shots.length * 0.5 * 100) / 100 : 0, stitched: null, error: null,
+        };
+        LONG_JOBS.set(job.id, job);
+        const renderShot = async (i, image) => {
+          if (flagship) {
+            const out = await berylFlagship({ prompt: shots[i], image, ratio, seed: seed + i, audio: b.audio !== false, upscale: b.upscale !== false });
+            return { video: await fsp.readFile(out.video), lastFrame: await fsp.readFile(out.last_frame) };
+          }
+          return hfClient(berylSpace).beryl({ image, prompt: shots[i], flagship: false, ratio, seconds: 5, seed: seed + i,
+                                              negative: String(b.negative || ''), steps: 6 });
+        };
+        const keep = async (i, video) => {
+          const f = await hfSave(`beryl_film_${job.id}_shot${String(i + 1).padStart(2, '0')}.mp4`, video);
+          job.segments.push(f); job.done += 121; // completion order, so the previewer never sees a gap
+          return path.join(ROOT, 'diffusion', 'outputs', f.name);
+        };
+        (async () => {
+          try {
+            const files = [];
+            if (mode === 'chain') {
+              let image = firstImage;
+              for (let i = 0; i < shots.length; i++) {
+                const out = await renderShot(i, image);
+                files[i] = await keep(i, out.video);
+                image = out.lastFrame;
+              }
+            } else {
+              let next = 0;
+              const worker = async () => { while (next < shots.length) { const i = next++; files[i] = await keep(i, (await renderShot(i, firstImage)).video); } };
+              await Promise.all(Array.from({ length: Math.min(flagship ? 6 : 1, shots.length) }, worker));
+            }
+            if (files.length > 1) {
+              try { job.stitched = await hfSave(`beryl_film_${job.id}.mp4`, await berylStitch(files)); }
+              catch (e) { job.stitchError = String(e.message || e); }
+            } else job.stitched = job.segments[0];
+            job.status = 'done';
+          } catch (e) { job.status = 'error'; job.error = String(e.message || e); }
+        })();
+        return json(res, 202, { ok: true, job: job.id, frames: job.total, seconds: shots.length * 5, segments: shots.length,
+                                estimateHours: job.estimateHours, costUsd: job.costUsd, mode, engine: job.engine,
+                                where: flagship ? `on Beryl Flagship (H200, ≈ $${job.costUsd})` : 'on Beryl Standard (ZeroGPU, free)' });
+      }
       if (hfSpace) {
         /* Long clips = 5 s parts, each starting from the previous part's last frame. */
         const secs = Math.min(Math.max(Number(b.seconds) || 10, 5), 300);
@@ -2602,6 +2775,14 @@ const server = http.createServer(async (req, res) => {
       if (!provider) return json(res, 400, { ok: false, error: 'provider required' });
       if (provider === 'local') return json(res, 200, { ok: false, error: 'Local provider runs offline — no key needed' });
       const prov = settings.providers || (settings.providers = {});
+      if (provider === 'ngrok') {
+        /* Same field the Kaggle tunnel code already reads (providers.kaggle.ngrokToken), plus the optional fixed domain. */
+        if (!prov.kaggle) prov.kaggle = {};
+        if (apiKey !== undefined && String(apiKey).trim()) prov.kaggle.ngrokToken = String(apiKey).trim();
+        if (b.domain !== undefined) prov.kaggle.ngrokDomain = String(b.domain).trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+        writeSettings(settings);
+        return json(res, 200, { ok: true, provider, hasKey: !!prov.kaggle.ngrokToken, domain: prov.kaggle.ngrokDomain || '' });
+      }
       if (!prov[provider]) prov[provider] = { label: provider };
       if (apiKey !== undefined) {
         // Kaggle uses a dedicated CLI key field; everyone else uses apiKey.
@@ -3618,10 +3799,9 @@ if (req.method === 'POST' && p === '/api/experts') {
           const said = [...turns].reverse().find((m) => m.role === 'user')?.content;
           const saved = captureMemory(path.join(DATA, 'neocortex.json'), said);
           if (saved) rebuildNeocortexInjection(saved);
-          turns = [...exampleTurns(path.join(ROOT, 'skills'), b.expert).slice(0, 8), ...cleanHistory(turns).slice(-6)];
           chatOpts.temperature = b.expert === 'task' ? 0.45 : 0.8;
           chatOpts.maxTokens = b.expert === 'task' ? 220 : 170;
-          turns = await withRecall(turns, b.expert);
+          turns = [...exampleTurns(path.join(ROOT, 'skills'), b.expert).slice(0, 8), ...await withRecall(recentTurns(turns), b.expert)];
         }
         await streamChatWithFallback(withPersona(turns, system), chatOpts, (ev) => send(ev));
         keepLocalModelLoaded(chatOpts.cfg);
@@ -3735,7 +3915,7 @@ function liveStart(msg, voice) {
     .filter((m) => ['user', 'assistant'].includes(m.role)).slice(-12)
     .filter((m) => !/how can i (assist|help) you/i.test(String(m.content)))
     .map((m) => ({ role: m.role, content: String(m.content).slice(0, 1000) }));
-  const felt = moments(path.join(DATA, 'neocortex.json'));
+  const felt = moments(path.join(DATA, 'neocortex.json'), '', { seen: history.map((m) => m.content) });
   if (felt) system += `\n\nHOW HE HAS BEEN LATELY (remember, do not recite):\n${felt}`;
   system += `\n\n${persona(path.join(ROOT, 'skills'), expert)}`;
   return { system, history: [...exampleTurns(path.join(ROOT, 'skills'), expert), ...history] };
@@ -3746,6 +3926,10 @@ function liveHeard(text) {
 }
 
 server.on('upgrade', (req, socket, head) => {
+  /* Every WebSocket: loopback Host only, and a browser Origin (when sent) must be Kizzy itself. */
+  const wsHost = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(wsHost)) return socket.destroy();
+  if (req.headers.origin && ![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return socket.destroy();
   const url = new URL(req.url, `http://${req.headers.host}`);
   if (url.pathname === '/api/voice/live') {
     /* Browsers do not apply same-origin rules to WebSockets, so check it here. */

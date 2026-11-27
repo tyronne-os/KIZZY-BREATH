@@ -16,7 +16,22 @@
     "itHappenedToMe": {
       "title": "IT HAPPENED TO ME",
       "subtitle": "Memory ledger — good and bad, both shape her inner dialogue",
-      "entries": []
+      "entries": [
+        {
+          "text": "TJ said: HI SWEETY - MISSED YOU TODAY",
+          "mood": "bad",
+          "auto": true,
+          "id": "mem_1795705931524",
+          "at": "2026-11-26T15:12:11.524Z"
+        },
+        {
+          "text": "TJ said: Great - now i need you in the moment and not reflecting - and replies shorter please - most of what you are saying to me should be in your inner thoughts -",
+          "mood": "good",
+          "auto": true,
+          "id": "mem_1795729383863",
+          "at": "2026-11-26T21:43:03.863Z"
+        }
+      ]
     },
     "howISound": {
       "title": "HOW I SOUND",

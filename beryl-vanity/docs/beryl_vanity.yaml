@@ -1,0 +1,83 @@
+# Beryl Vanity: runtime config
+# One file controls everything. To grow, change `tier:` and nothing else.
+# Prices are Hugging Face Jobs list prices checked 2026-11-26 (billed per minute).
+
+name: beryl-vanity
+version: 0.1.0
+tier: spark            # spark | studio | flagship
+
+tiers:
+  spark:               # ≤ $1.25/hr build target
+    flavor: l4x1       # 1x L4 24 GB (Ada SM89, FP8), 8 vCPU, 30 GB RAM, 400 GB disk, $0.80/hr
+    av_model: k6_lite
+    i2v_model: wan_i2v_gguf
+    dtype_linear: fp8_weight_only      # TorchAO Float8WeightOnlyConfig on DiT linears
+    attention: sage2                    # fallback: sdpa
+    offload: model                      # enable_model_cpu_offload
+    skin_pass: false                    # not enough RAM to hold Wan low-noise next to Kandinsky
+  studio:              # next step up
+    flavor: l40sx1     # 1x L40S 48 GB (Ada), 62 GB RAM, $1.80/hr
+    av_model: k6_pro_fp8_prequant       # Pro pre-quantized once on a100-large, saved to your repo
+    i2v_model: wan_i2v_fp8
+    dtype_linear: fp8_dynamic
+    attention: sage2
+    offload: group_block_stream
+    skin_pass: true
+  flagship:            # often the CHEAPEST per clip: it finishes much faster
+    flavor: rtx-pro-6000   # 96 GB Blackwell, 256 GB RAM, $2.75/hr
+    av_model: k6_fast_nvfp4
+    i2v_model: wan_i2v_fp8
+    dtype_linear: nvfp4
+    attention: sage3
+    offload: none
+    skin_pass: true
+
+models:   # every entry is pinned to a SHA in lockfile.json at Phase 0
+  k6_lite:        {repo: kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers, license: mit, steps: 10, guidance: 1.0}
+  k6_pro:         {repo: kandinskylab/Kandinsky-6.0-Pro-distill-5s-Diffusers,  license: mit, steps: 10, guidance: 1.0}
+  k6_fast_nvfp4:  {repo: kandinskylab/FastKandinsky-6.0-Pro-NVPF4-QAD,         license: mit, steps: 8,  guidance: 1.0}
+  k6_vsr:         {repo: kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers, license: mit, steps: 2}   # ALWAYS pass 2
+  wan_i2v_base:   {repo: Wan-AI/Wan2.2-I2V-A14B-Diffusers, license: apache-2.0}      # VAE, umT5, image encoder, configs
+  wan_i2v_gguf:   {repo: jayn7/WAN2.2-I2V_A14B-DISTILL-LIGHTX2V-4STEP-GGUF, quant: Q6_K, license: verify-apache-2.0}
+  wan_i2v_fp8:    {repo: lightx2v/Wan2.2-Distill-Models, files: "*scaled_fp8_e4m3_lightx2v_4step_1030*", license: apache-2.0}
+
+render:
+  av:                       # Route A: sound + picture, ≤ 5 s
+    height: 480
+    width: 864
+    num_frames: 121         # 5 s @ 24 fps
+    fps: 24
+    nag: {scale: 5.0, tau: 2.5, alpha: 0.25}   # starting point, sweep in bench
+    negative: "plastic skin, waxy face, airbrushed, CGI render, doll eyes, static pose, flicker, warped hands, gibberish text"
+  i2v:                      # Route C: photoreal human from an image
+    height: 480
+    width: 848              # multiple of 16, near 16:9
+    num_frames: 81          # 5 s @ 16 fps (Wan native)
+    steps: 4                # 2 high-noise + 2 low-noise, experts NOT merged
+    guidance: 1.0
+    shift: 5.0
+    nag: {scale: 5.0, tau: 2.5, alpha: 0.25}
+  vsr:
+    resolution_scale: 2.25  # 480p -> 1080p
+    num_inference_steps: 2
+    attention_backend: flex # required by the SR model card
+    final_size: [1920, 1080]  # center-crop / scale after SR
+  finish:
+    interpolate_to_fps: 24  # RIFE, Wan route only
+    grain: {strength: 5, temporal: true}   # ffmpeg noise=alls=5:allf=t
+    encode: {codec: libx265, pix_fmt: yuv420p10le, crf: 16, preset: slow}
+    audio: {codec: aac, bitrate: 256k}
+
+modes:
+  draft:  {vsr: false, finish: false, steps_scale: 0.5}   # approve a seed cheaply
+  final:  {vsr: true,  finish: true}
+
+budget:
+  max_hourly_flavor_usd: 1.25
+  build_gpu_cap_usd: 3.00          # cancel all jobs and stop once spent
+  job_timeout: 20m
+
+storage:
+  work_bucket: hf://buckets/AIBRUH/beryl-vanity-work      # outputs, bench results, inductor cache
+  release_repo: AIBRUH/beryl-vanity                         # private model repo: code + config + lockfile
+  inductor_cache_dir: /work/inductor_cache                  # persist torch.compile across jobs
