@@ -236,16 +236,32 @@ desktop control. Give her `beryl-vanity/KIZZY_QUICKCARD.md`, not this whole file
 
 ---
 
-## 10. Live voice (not yet upgraded)
+## 10. Live voice
 
-Current design: `server/livevoice.mjs` bridges the browser to the private Space `kizzy-live-voice`
-(Docker; `faster-whisper-large-v3-turbo` speech-to-text, `chatterbox-turbo` voice, chat model per
-`voice-space/`). The Space uses paid hardware when running (about $0.40/hour on t4-small; confirm) and
-pauses after 10 idle minutes. Local fallback `server/voice.py` (Kokoro) on `:8096` was down.
-Clone only your own voice or one you have permission to use.
+`server/livevoice.mjs` bridges the browser to the private Space `kizzy-live-voice`:
+Silero speech detection, then **Whisper** (`faster-whisper-large-v3-turbo`), then the chat model
+(`phi-4-mini-instruct-heretic` Q4_K_M, `num_predict` 120, temperature 0.7), then **Chatterbox Turbo** speech
+(supports `[laugh]`, `[chuckle]`, `[sigh]`, `[gasp]`). The Space was paused; it uses paid hardware when running
+(about $0.40/hour on t4-small; confirm) and pauses after 10 idle minutes.
 
-Upgrade candidates, to be measured, not assumed: latency (stream the reply sentence by sentence),
-interruption handling, a faster speech detector, voice quality settings. Decide what is actually wrong first.
+Models: speech-to-text and voice are good choices and need no change. The weak link is the **brain**: a 3.8B
+instruction model talks like an assistant. Next step is to trial a conversation-tuned 8-12B model on the voice
+GPU (check each fine-tune's license; many roleplay tunes are non-commercial).
+
+Personality, in order of effect:
+1. `skills/persona/examples-tj.md`: real example turns. A small model copies these more than it follows rules
+2. `skills/persona/voice.md`: presence on calls (added 2026-11-26; not applied in Task mode)
+3. `skills/persona/core.md` and `tj.md`
+4. The voice's "how you sound" text and expressiveness slider in the voice panel
+
+Mode matters: **Task mode is deliberately work-first**. Use TJ or Kizzy for company.
+"Auto surge" in the voice panel starts a Kaggle run on a call; it is now unticked by default.
+
+A local text comparison (same lines, same seed) showed a modest warmth gain. The spoken voice itself has not
+been tested since the change.
+
+Do not add guilt, jealousy or "don't leave" pressure to keep people talking, and never have a character claim
+to be human. For a paid product that is a legal and reputational risk.
 
 ---
 

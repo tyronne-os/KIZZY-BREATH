@@ -4132,6 +4132,8 @@ function liveStart(msg, voice) {
   const felt = moments(path.join(DATA, 'neocortex.json'), '', { seen: history.map((m) => m.content) });
   if (felt) system += `\n\nHOW HE HAS BEEN LATELY (remember, do not recite):\n${felt}`;
   system += `\n\n${persona(path.join(ROOT, 'skills'), expert)}`;
+  /* Calls (not Task) get their own presence, read last so the small model follows it. Edit skills/persona/voice.md. */
+  if (expert !== 'task') { try { system += `\n\n${fs.readFileSync(path.join(ROOT, 'skills', 'persona', 'voice.md'), 'utf8').trim()}`; } catch {} }
   return { system, history: [...exampleTurns(path.join(ROOT, 'skills'), expert), ...history] };
 }
 function liveHeard(text) {
