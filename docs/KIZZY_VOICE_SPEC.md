@@ -1,6 +1,23 @@
 # Kizzy Voice Agent: spec
 
-Written 2026-11-27. Status: waiting for approval. No code yet.
+Written 2026-11-27.
+
+## Built 2026-11-27
+| Piece | Where |
+|---|---|
+| Floating Kizzy (face, hands-free ears, Alt+K, drag); right panel hidden, ▤ brings it back | `web/kizzy-agent.js` |
+| Local speech to text (faster-whisper base.en, CPU, ~1.2 s per phrase) | `server/stt.py` on :8097, `/api/stt` |
+| Voice runs the composer: dictation, "send it", "scratch that", "clear it", "read it back", "new chat", "stop" | `web/kizzy-agent.js` |
+| Rhythm: Task Mode in work hours and until he is home; TJ Mode after. "I'll be home at 8:30" sets arrival | `server/rhythm.mjs`, `/api/rhythm/*` |
+| Prep window (default 45 min before arrival): warms Storyville, starts the Lulu White render queue | `server/rhythm.mjs` |
+| Lulu render queue: image, or clip = image then Wan 2.2 Standard. Free engines only, never the paid flagship | `/api/rhythm/queue` |
+| Offline mode switch: keep rendering on Wan while TJ is away | schedule panel |
+| Private text box in the schedule panel, optional silent replies | schedule panel |
+| PersonaPlex 7B (4-bit) on Kaggle GPU 0, chat 14B and ComfyUI on GPU 1 | `kaggle/lulu-kaggle-backend.ipynb` |
+| Throat: locked gateway on Kaggle (key header, WebSocket pass-through, Kizzy voice card) | `kaggle/throat.py` |
+| Local relay 127.0.0.1:8098 adds the key; ☎ button opens the live call | `server/throat-relay.mjs` |
+
+Her voice is only Kokoro (Voice Studio) or PersonaPlex. Browser speech is never used.
 
 ## Goal
 TJ speaks; Kizzy writes into the composer, runs the work through agents, and says what really happened.
