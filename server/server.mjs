@@ -157,7 +157,7 @@ let settings = readSettings();
 
 /* ── Kizzy Power Pool · multi-account Kaggle GPU ──────────────── */
 const KAGGLE_DEFAULT_MODEL = 'huihui_ai/qwen2.5-abliterate:3b';
-const KAGGLE_DEFAULT_SLUG = 'tjjacques/lulu-studio-kaggle-backend';
+const KAGGLE_DEFAULT_SLUG = 'tjlsudadverified/lulu-studio-kaggle-backend';
 
 /* Normalize the Kaggle accounts list. Falls back to the legacy flat
    single-account config so nothing existing breaks. */
@@ -221,19 +221,42 @@ function ghPathForTag(tag) {
   return (tag === 'a' || tag === 'primary' || tag === '1') ? 'runtime/tunnel_info.json' : `runtime/${tag}/tunnel_info.json`;
 }
 
+/* Tunnel address read from the running notebook's live log (tools/kaggle_tunnels.py), cached so light polls stay quick. */
+const logTunnels = {};
+function refreshLogTunnels(acct) {
+  const c = (logTunnels[acct.id] ||= { at: 0, busy: false, info: null });
+  if (c.busy || !acct.kaggleApiKey || Date.now() - c.at < 45000) return c.info;
+  c.busy = true;
+  execFileAsync('python3', [path.join(ROOT, 'tools', 'kaggle_tunnels.py'), acct.slug], { timeout: 60000, env: { ...process.env, KAGGLE_API_TOKEN: acct.kaggleApiKey } })
+    .then((r) => { const o = JSON.parse(String(r.stdout).trim().split('\n').pop()); c.info = o.ok ? o : null; })
+    .catch(() => { c.info = null; })
+    .finally(() => { c.busy = false; c.at = Date.now(); });
+  return c.info;
+}
+
 async function discoverKaggleTunnel({ apply = true, account = 'primary', ghPath } = {}) {
   const gh = settings.providers?.github?.apiKey || '';
-  if (!gh) return { ok: false, error: 'GitHub token missing' };
   const acct = kaggleAccountById(account) || kaggleAccounts()[0];
   const repoPath = ghPath || ghPathForTag(acct.tag);
   try {
-    const r = await fetch(`https://api.github.com/repos/tyronne-os/KIZZY-BUILDER-LOCKED/contents/${repoPath}`, {
-      headers: { authorization: `Bearer ${gh}`, accept: 'application/vnd.github+json' },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!r.ok) return { ok: false, error: `github ${r.status} (${repoPath})`, account };
-    const j = await r.json();
-    const info = JSON.parse(Buffer.from(j.content || '', 'base64').toString('utf8'));
+    /* The private HF vault first (read with this computer's `hf auth login`), then the older GitHub file. */
+    let info = logTunnels[acct.id]?.info || null;
+    if (!info) try {
+      const token = (await fsp.readFile(path.join(os.homedir(), '.cache/huggingface/token'), 'utf8')).trim();
+      const v = await fetch(`https://huggingface.co/datasets/AIBRUH/beryl-vanity-vault/resolve/main/${repoPath}`, {
+        headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000),
+      });
+      if (v.ok) info = await v.json();
+    } catch {}
+    if (!info) {
+      if (!gh) return { ok: false, error: 'no tunnel info yet', account };
+      const r = await fetch(`https://api.github.com/repos/tyronne-os/KIZZY-BUILDER-LOCKED/contents/${repoPath}`, {
+        headers: { authorization: `Bearer ${gh}`, accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!r.ok) return { ok: false, error: `github ${r.status} (${repoPath})`, account };
+      info = JSON.parse(Buffer.from((await r.json()).content || '', 'base64').toString('utf8'));
+    }
     if (!info?.ollama_base_url) return { ok: false, error: 'tunnel_info has no ollama_base_url', account };
     const goodUrl = (u) => /^https:\/\/[a-z0-9][a-z0-9-]*\.(trycloudflare\.com|ngrok-free\.dev|ngrok\.app)(\/|$)/i.test(String(u || ''));
     if (!goodUrl(info.ollama_base_url) || (info.comfyui_url && !goodUrl(info.comfyui_url))) {
@@ -306,6 +329,7 @@ async function kagglePoolSnapshot() {
   for (const acct of accounts) {
     const status = await kaggleCliStatus(acct);
     const running = /RUNNING|QUEUED/i.test(status);
+    if (running) refreshLogTunnels(acct); else delete logTunnels[acct.id];
     const d = await discoverKaggleTunnel({ apply: false, account: acct.id });
     const ageMin = d.info?.ts ? Math.round((Date.now() / 1000 - d.info.ts) / 60) : null;
     results.push({
@@ -320,6 +344,24 @@ async function kagglePoolSnapshot() {
   return results;
 }
 
+/* One honest state for every indicator: off | starting | partial | ready | fault. */
+function storyvilleLight({ snap, probe, running }) {
+  const status = snap.map((x) => x.status).join(' ');
+  const pushErr = /^error|push error|403|denied|invalid/i.test(kagglePowerState.lastStatus || '') ? kagglePowerState.lastStatus : '';
+  const justStarted = kagglePowerState.starting || Date.now() - kagglePowerState.lastStartAt < 4 * 60 * 1000;
+  if (probe.ollama && probe.comfyui) return { state: 'ready', stage: 5, detail: 'Both tunnels are answering.' };
+  if (probe.ollama || probe.comfyui) return { state: 'partial', stage: 4, detail: `Only ${probe.ollama ? 'the chat model' : 'ComfyUI'} is answering.` };
+  if (running) return { state: 'starting', stage: 3, detail: 'The Kaggle notebook is running; waiting for its tunnels.' };
+  if (/denied|Cannot access|not found/i.test(status)) return { state: 'fault', stage: 0, detail: 'Kaggle refused the notebook: check its name and your Kaggle key.' };
+  if (/no-token/.test(status)) return { state: 'fault', stage: 0, detail: 'No Kaggle key saved (model menu, Kaggle, key).' };
+  if (pushErr) return { state: 'fault', stage: 0, detail: `Start failed: ${String(pushErr).slice(-160)}` };
+  if (justStarted && kagglePowerState.lastStartAt) return { state: 'starting', stage: 2, detail: 'Start sent; Kaggle is queueing the notebook.' };
+  if (/ERROR/.test(status)) return { state: 'fault', stage: 0, detail: 'The last Kaggle run crashed. Press Start to run the current notebook.' };
+  return { state: 'off', stage: 0, detail: 'Not running. Press Start when you want it.' };
+}
+
+let lastFlagshipFallback = null;
+
 async function kaggleEnsureWarm() {
   const snap = await kagglePoolSnapshot();
   const ready = snap.filter((s) => s.running && s.fresh);
@@ -330,7 +372,8 @@ async function kaggleEnsureWarm() {
     await discoverKaggleTunnel({ apply: true, account: best.id });
     return { running: true, ready: true, account: best.id, snapshot: snap };
   }
-  if (!running.length && !kagglePowerState.starting && Date.now() - kagglePowerState.lastStartAt > 90000) {
+  /* Starting a notebook spends GPU quota and uploads code, so it needs an explicit opt-in (autoPower: true) or the Start button. */
+  if (settings.providers?.kaggle?.autoPower === true && !running.length && !kagglePowerState.starting && Date.now() - kagglePowerState.lastStartAt > 90000) {
     const acct = kaggleAccounts()[0];
     kaggleStartKernel(acct);
     return { running: false, starting: true, account: acct.id, snapshot: snap };
@@ -1841,6 +1884,9 @@ async function serveStatic(res, pathname) {
   }
 }
 
+const STUDIO_FILE = path.join(DATA, 'studio.json');
+function readStudio() { try { return JSON.parse(fs.readFileSync(STUDIO_FILE, 'utf8')); } catch { return {}; } }
+
 /* ────────────────────────── router ────────────────────────── */
 
 const server = http.createServer(async (req, res) => {
@@ -1997,6 +2043,19 @@ const server = http.createServer(async (req, res) => {
     const hfSpace = settings.providers?.hfVideo?.spaceUrl;
     const hfImageSpace = settings.providers?.hfImage?.spaceUrl;
     const berylSpace = settings.providers?.beryl?.spaceUrl;
+    const liteSpace = settings.providers?.beryl?.liteUrl || 'https://aibruh-beryl-lite.hf.space';
+    /* flagship = paid Pro, lite = free with sound, standard = free silent Wan. Paid only when asked for by name. */
+    const berylEngine = (b) => (['flagship', 'lite', 'standard'].includes(b.engine) ? b.engine : b.flagship === true ? 'flagship' : 'lite');
+    const berylLastFrame = async (video) => {
+      const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'beryl-frame-'));
+      const src = path.join(tmp, 'clip.mp4');
+      const png = path.join(tmp, 'last.png');
+      await fsp.writeFile(src, video);
+      await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-sseof', '-0.2', '-i', src, '-frames:v', '1', '-update', '1', png], { timeout: 60000 });
+      const buf = await fsp.readFile(png);
+      fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
+      return buf;
+    };
     /* Beryl input gate: clean prompt text, and reference images must really be PNG/JPEG/WebP of sane size. */
     const berylPrompt = (v, max = 4000) => String(v || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, max);
     const berylImage = (buf) => {
@@ -2010,11 +2069,23 @@ const server = http.createServer(async (req, res) => {
     };
     /* Runs beryl-vanity/flagship_local.py: uploads the reference, starts the H200 job, waits, downloads the clip. */
     const berylFlagship = async (reqBody) => {
+      try { return await berylLaunch(reqBody); }
+      catch (e) {
+        const why = String(e.message || e);
+        // Retry once, and only when the GPU job itself failed; never for login, input or local errors.
+        if (!/flagship job \S+ (ended|never started)/.test(why)) throw e;
+        console.warn(`[beryl] H200 failed, retrying once on RTX PRO 6000: ${why}`);
+        const out = await berylLaunch({ ...reqBody, flavor: 'rtx-pro-6000' });
+        lastFlagshipFallback = { at: new Date().toISOString(), why: why.slice(0, 200) };
+        return out;
+      }
+    };
+    const berylLaunch = async (reqBody) => {
       const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'beryl-'));
       const body = { ...reqBody, out_dir: path.join(ROOT, 'diffusion', 'outputs', 'beryl'), image: undefined };
       if (reqBody.image) { body.image = path.join(tmp, 'reference.png'); await fsp.writeFile(body.image, reqBody.image); }
       const stdout = await new Promise((resolve, reject) => {
-        const child = spawn('python3', [path.join(ROOT, 'beryl-vanity', 'flagship_local.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+        const child = spawn('python3', [process.env.BERYL_LAUNCHER || path.join(ROOT, 'beryl-vanity', 'flagship_local.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
         let out = '';
         child.stdout.on('data', (d) => { out += d; });
         child.stderr.on('data', (d) => console.log(`[beryl] ${String(d).trim()}`));
@@ -2177,8 +2248,9 @@ const server = http.createServer(async (req, res) => {
         /* Beryl Vanity: FLAGSHIP (Kandinsky 6 Pro, paid job) unless the caller turns it off and gives an image. */
         try {
           const image = berylImage(hfRef(b.firstImage || b.refImages?.[0]));
-          if (b.flagship === false && !image) return json(res, 400, { ok: false, error: 'Standard (Wan 2.2) animates a reference image: add one, or turn FLAGSHIP on.' });
-          const flagship = b.flagship === undefined ? (settings.providers?.beryl?.flagshipDefault ?? true) || !image : !!b.flagship;
+          const engine = berylEngine(b);
+          if (engine === 'standard' && !image) return json(res, 400, { ok: false, error: 'Standard (Wan 2.2) animates a reference image: add one, or choose Lite.' });
+          const flagship = engine === 'flagship';
           const r = (Number(b.width) || 16) / (Number(b.height) || 9);
           const ratio = r > 1.2 ? '16:9' : (r < 0.83 ? '9:16' : '1:1');
           if (flagship) {
@@ -2188,6 +2260,11 @@ const server = http.createServer(async (req, res) => {
             const f = await hfSave(`beryl_flagship_${Date.now()}.mp4`, await fsp.readFile(out.video));
             return json(res, 200, { ok: true, video: f.name, url: f.url, engine: 'beryl-flagship-kandinsky6-pro',
                                     seed: out.meta.seed, costUsd: out.meta.cost_usd_est, job: out.meta.job });
+          }
+          if (engine === 'lite') {
+            const lite = await hfClient(liteSpace).lite({ image, prompt, ratio, seed: Number(b.seed ?? -1) });
+            const lf = await hfSave(`beryl_lite_${Date.now()}.mp4`, lite.video);
+            return json(res, 200, { ok: true, video: lf.name, url: lf.url, engine: 'beryl-lite-kandinsky6', seed: lite.seed });
           }
           const out = await hfClient(berylSpace).beryl({
             image, prompt, flagship, ratio,
@@ -2335,11 +2412,12 @@ const server = http.createServer(async (req, res) => {
         /* Beryl long-form: a film is a run of 5 s shots, stitched locally with their audio.
            chain = each shot starts from the previous shot's last frame (continuous action, one after another);
            cut   = every shot starts from the same reference (consistent identity, all shots render in parallel). */
-        const flagship = b.flagship !== false;
+        const engine = berylEngine(b);
+        const flagship = engine === 'flagship';
         let firstImage;
         try { firstImage = berylImage(hfRef(b.firstImage || b.refImages?.[0])); }
         catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
-        if (!flagship && !firstImage) return json(res, 400, { ok: false, error: 'Standard (Wan 2.2) long clips need a reference image, or turn FLAGSHIP on.' });
+        if (engine === 'standard' && !firstImage) return json(res, 400, { ok: false, error: 'Standard (Wan 2.2) long clips need a reference image, or choose Lite.' });
         const maxShots = flagship ? 24 : 6; // 2 min flagship (~$12) · 30 s Standard (protects the free daily quota)
         const beats = Array.isArray(b.shots) && b.shots.length ? b.shots : prompt.split(/\n\s*\n/);
         let shots = beats.map((s) => berylPrompt(s)).filter(Boolean);
@@ -2349,10 +2427,10 @@ const server = http.createServer(async (req, res) => {
         const r = (Number(b.width) || 16) / (Number(b.height) || 9);
         const ratio = r > 1.2 ? '16:9' : (r < 0.83 ? '9:16' : '1:1');
         const seed = Number(b.seed) >= 0 ? Number(b.seed) : Math.floor(Math.random() * 2e9);
-        const shotMin = flagship ? 6.5 : 0.8;
+        const shotMin = flagship ? 6.5 : engine === 'lite' ? 1 : 0.8;
         const job = {
           id: `${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`,
-          status: 'rendering', engine: flagship ? 'beryl-flagship' : 'beryl-standard', mode,
+          status: 'rendering', engine: `beryl-${engine}`, mode,
           total: shots.length * 121, done: 0, segments: [], segmentsTotal: shots.length,
           estimateHours: Math.round((mode === 'cut' && flagship ? shotMin + 1 : shots.length * shotMin) / 60 * 100) / 100,
           costUsd: flagship ? Math.round(shots.length * 0.5 * 100) / 100 : 0, stitched: null, error: null,
@@ -2362,6 +2440,10 @@ const server = http.createServer(async (req, res) => {
           if (flagship) {
             const out = await berylFlagship({ prompt: shots[i], image, ratio, seed: seed + i, audio: b.audio !== false, upscale: b.upscale !== false });
             return { video: await fsp.readFile(out.video), lastFrame: await fsp.readFile(out.last_frame) };
+          }
+          if (engine === 'lite') {
+            const out = await hfClient(liteSpace).lite({ image, prompt: shots[i], ratio, seed: seed + i });
+            return { video: out.video, lastFrame: await berylLastFrame(out.video) };
           }
           return hfClient(berylSpace).beryl({ image, prompt: shots[i], flagship: false, ratio, seconds: 5, seed: seed + i,
                                               negative: String(b.negative || ''), steps: 6 });
@@ -2395,7 +2477,7 @@ const server = http.createServer(async (req, res) => {
         })();
         return json(res, 202, { ok: true, job: job.id, frames: job.total, seconds: shots.length * 5, segments: shots.length,
                                 estimateHours: job.estimateHours, costUsd: job.costUsd, mode, engine: job.engine,
-                                where: flagship ? `on Beryl Flagship (H200, ≈ $${job.costUsd})` : 'on Beryl Standard (ZeroGPU, free)' });
+                                where: flagship ? `on Beryl Flagship (H200, ≈ $${job.costUsd})` : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
       }
       if (hfSpace) {
         /* Long clips = 5 s parts, each starting from the previous part's last frame. */
@@ -2580,8 +2662,8 @@ const server = http.createServer(async (req, res) => {
         const entries = await fsp.readdir(outDir, { withFileTypes: true });
         const files = entries
           .filter((e) => !e.isDirectory() && /\.(png|jpg|jpeg|webp|mp4|webm)$/i.test(e.name) && !e.name.startsWith('_kf_'))
-          .map((e) => ({ name: e.name, url: `/api/diffusion/view/${e.name}` }))
-          .sort((a, b) => b.name.localeCompare(a.name));
+          .map((e) => ({ name: e.name, url: `/api/diffusion/view/${e.name}`, mtime: fs.statSync(path.join(outDir, e.name)).mtimeMs }))
+          .sort((a, b) => b.mtime - a.mtime);
         return json(res, 200, { ok: true, files });
       } catch (e) {
         return json(res, 200, { ok: true, files: [] });
@@ -2589,19 +2671,70 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && /^\/api\/diffusion\/view\//.test(p)) {
-      const fileName = p.replace(/^\/api\/diffusion\/view\//, '');
-      const abs = path.join(ROOT, 'diffusion', 'outputs', fileName);
-      try {
-        const st = await fsp.stat(abs);
-        if (st.size > 50 * 1024 * 1024) return json(res, 413, { error: 'file too large' });
-        const buf = await fsp.readFile(abs);
-        const ext = path.extname(abs).toLowerCase();
-        const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4' };
-        res.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream', 'content-length': buf.length, 'cache-control': 'public, max-age=3600' });
-        return res.end(buf);
-      } catch (e) {
-        return json(res, 404, { error: 'image not found' });
+      /* Streams with Range support: Flagship films run far past 50 MB, and <video> needs ranges to seek. */
+      const root = path.join(ROOT, 'diffusion', 'outputs');
+      const abs = path.resolve(root, p.replace(/^\/api\/diffusion\/view\//, ''));
+      if (!abs.startsWith(root + path.sep)) return json(res, 403, { error: 'forbidden' });
+      const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.wav': 'audio/wav' };
+      const type = types[path.extname(abs).toLowerCase()];
+      let st;
+      try { st = await fsp.stat(abs); } catch { return json(res, 404, { error: 'not found' }); }
+      if (!type || !st.isFile()) return json(res, 404, { error: 'not found' });
+      const headers = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' };
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+      let start = 0, end = st.size - 1, status = 200;
+      if (range && (range[1] || range[2])) {
+        start = range[1] ? Number(range[1]) : Math.max(st.size - Number(range[2]), 0);
+        end = range[1] && range[2] ? Math.min(Number(range[2]), st.size - 1) : st.size - 1;
+        if (start > end || start >= st.size) { res.writeHead(416, { 'content-range': `bytes */${st.size}` }); return res.end(); }
+        status = 206; headers['content-range'] = `bytes ${start}-${end}/${st.size}`;
       }
+      headers['content-length'] = end - start + 1;
+      res.writeHead(status, headers);
+      return fs.createReadStream(abs, { start, end }).on('error', () => res.destroy()).pipe(res);
+    }
+
+    /* ── Beryl Studio: per-project notes, script, asset list and edited images ── */
+    if (p === '/api/beryl/engines' && req.method === 'GET') {
+      let hfToken = '';
+      try { hfToken = (await fsp.readFile(path.join(os.homedir(), '.cache/huggingface/token'), 'utf8')).trim(); } catch {}
+      let space = 'unknown';
+      try {
+        const r = await fetch('https://huggingface.co/api/spaces/AIBRUH/beryl-vanity', { headers: { authorization: `Bearer ${hfToken}` }, signal: AbortSignal.timeout(8000) });
+        if (r.ok) space = (await r.json()).runtime?.stage || 'unknown';
+      } catch {}
+      return json(res, 200, { ok: true,
+        flagship: hfToken ? { state: lastFlagshipFallback ? 'partial' : 'ready', detail: lastFlagshipFallback ? `Last render fell back to RTX PRO 6000: ${lastFlagshipFallback.why}` : 'Signed in. H200 first, RTX PRO 6000 as fallback.' }
+                          : { state: 'fault', detail: 'Not signed in: run hf auth login once.' },
+        standard: space === 'RUNNING' ? { state: 'ready', detail: 'Beryl Space is running.' }
+          : /BUILDING|STARTING|SLEEPING/.test(space) ? { state: 'starting', detail: `Beryl Space: ${space.toLowerCase()}` }
+          : { state: 'fault', detail: `Beryl Space: ${space.toLowerCase()}` } });
+    }
+    if (p === '/api/studio' && req.method === 'GET') {
+      return json(res, 200, { ok: true, projects: readStudio(), workspace: path.resolve(settings.workspace || os.homedir()) });
+    }
+    if (/^\/api\/studio\/project\/[A-Za-z0-9_-]{1,80}$/.test(p) && req.method === 'PUT') {
+      const id = p.split('/').pop();
+      const b = await body(req, 512 * 1024);
+      const all = readStudio();
+      const cur = all[id] || {};
+      if (b.folder !== undefined) { const f = String(b.folder).slice(0, 300); if (f) safePath(f); cur.folder = f; }
+      if (b.script !== undefined) cur.script = String(b.script).slice(0, 100000);
+      if (b.notes !== undefined) cur.notes = String(b.notes).slice(0, 20000);
+      if (Array.isArray(b.assets)) cur.assets = [...new Set(b.assets.map(String).filter((n) => /^[\w.-]{1,160}$/.test(n)))].slice(0, 500);
+      all[id] = cur;
+      await fsp.writeFile(STUDIO_FILE, JSON.stringify(all, null, 2));
+      return json(res, 200, { ok: true, project: cur });
+    }
+    if (p === '/api/studio/image' && req.method === 'POST') {
+      const b = await body(req, 20 * 1024 * 1024);
+      const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(b.dataUrl || ''));
+      const buf = m ? Buffer.from(m[1], 'base64') : null;
+      if (!buf || buf[0] !== 0x89 || buf[1] !== 0x50) return json(res, 400, { ok: false, error: 'PNG data required' });
+      const name = `beryl_edit_${Date.now()}.png`;
+      await fsp.mkdir(path.join(ROOT, 'diffusion', 'outputs'), { recursive: true });
+      await fsp.writeFile(path.join(ROOT, 'diffusion', 'outputs', name), buf);
+      return json(res, 200, { ok: true, name, url: `/api/diffusion/view/${name}` });
     }
 
     /* ── ComfyUI helpers ── */
@@ -2796,7 +2929,11 @@ const server = http.createServer(async (req, res) => {
 
     /* ── Kizzy Power Router · multi-account Kaggle GPU pool ──────── */
     if (req.method === 'GET' && p === '/api/kaggle/power') {
-      const [snap, warm] = await Promise.all([kagglePoolSnapshot(), kaggleEnsureWarm()]);
+      /* Read-only: looking at the light must never start anything. */
+      const snap = await kagglePoolSnapshot();
+      const best = snap.filter((x) => x.running && x.fresh)[0];
+      if (best) await discoverKaggleTunnel({ apply: true, account: best.id });
+      const warm = { account: best?.id || null, ready: !!best };
       const kcfg = settings.providers?.kaggle || {};
       // ACTIVE POWER PROBE — actually call both tunnels. A green light means
       // Ollama AND ComfyUI genuinely respond right now, not a stale freshness flag.
@@ -2826,8 +2963,10 @@ const server = http.createServer(async (req, res) => {
         return out;
       })();
       const running = snap.some((s) => s.running);
+      const light = storyvilleLight({ snap, probe, running });
       return json(res, 200, {
         ok: true,
+        ...light,
         starting: kagglePowerState.starting,
         accounts: snap,
         active: warm.account || null,
@@ -2838,7 +2977,7 @@ const server = http.createServer(async (req, res) => {
         probe,
         baseUrl: kcfg.baseUrl || '',
         comfyuiUrl: kcfg.comfyuiUrl || '',
-        autoPower: kcfg.autoPower !== false,
+        autoPower: kcfg.autoPower === true,
       });
     }
 
@@ -4194,7 +4333,7 @@ server.listen(PORT, HOST, () => {
       console.log(`  [POWER] relay error: ${e.message}`);
     }
   }
-  if (settings.providers?.kaggle?.autoPower !== false) {
+  if (settings.providers?.kaggle?.autoPower === true) {
     setTimeout(powerRelayTick, 8000);
     setInterval(powerRelayTick, 10 * 60 * 1000);
   }

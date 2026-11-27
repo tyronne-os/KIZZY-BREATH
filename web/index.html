@@ -172,9 +172,11 @@
               <option value="max">Max · 40 steps</option>
               <option value="seedance">Seedance · 50 steps · Karras</option>
             </select>
-            <label class="ckSelect" id="cFlagshipWrap" title="Beryl Vanity FLAGSHIP: Kandinsky 6 Pro, 1080p with synced audio, 5 s, paid H200 job (~$0.50). Off: Wan 2.2 14B Standard, free, needs a reference image." style="display:inline-flex;align-items:center;gap:6px;color:#e8c26a;font-weight:700;letter-spacing:.5px;cursor:pointer">
-              <input type="checkbox" id="cFlagship" checked /> 💎 FLAGSHIP
-            </label>
+            <select id="cEngine" class="ckSelect" title="Lite: free, with sound, text or image. Standard: free, silent, needs an image. Flagship: PAID H200, about $0.50 per 5 s." style="color:#e8c26a;font-weight:700">
+              <option value="lite" selected>◆ Lite · free · sound</option>
+              <option value="standard">● Standard · free · silent</option>
+              <option value="flagship">💎 Flagship · PAID</option>
+            </select>
             <select id="cFilmMode" class="ckSelect" title="Clips longer than 5 s are built from 5 s shots. Chain: each shot continues from the last frame (continuous action, renders one after another). Cut: every shot starts from your reference (same look, all shots render at once). Separate paragraphs in the prompt = one shot each.">
               <option value="chain" selected>Chain shots</option>
               <option value="cut">Cut shots · parallel</option>
@@ -421,7 +423,11 @@
             <button class="btn ghost" id="storyvilleStart" title="Start Storyville">Start</button>
             <button class="btn ghost" id="storyvilleStop" title="Stop Storyville" style="display:none;">Stop</button>
           </div>
+          <button class="btn ghost" id="openBeryl" title="Beryl Vanity Studio in the preview: video, script, image edit, assets, code" style="margin-left:8px;white-space:nowrap;color:#f0cf7a;border-color:rgba(214,168,75,.45)">◆ BERYL</button>
+          <span class="beryl-light" id="berylFlagLight" tabindex="0" title="Beryl Flagship"><span class="kaggle-light kaggle-light-red"></span>FLAGSHIP</span>
+          <span class="beryl-light" id="berylStdLight" tabindex="0" title="Beryl Standard"><span class="kaggle-light kaggle-light-red"></span>STANDARD</span>
           <button class="btn ghost" id="openKizzyStudio" title="Open Kizzy Studio — image & video creation" style="margin-left:12px">✦ STUDIO</button>
+          
           <button class="iconbtn dvSettings" id="dvSettings" title="Director View settings & multi-view modes">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" fill="currentColor"/><path d="M3 12a9 9 0 1 0 9-9 9.7 9.7 0 0 0-9 9m9-7a7 7 0 1 0-7 7 7.7 7.7 0 0 0 7-7m-6 0a7 7 0 1 1 7-7 7.7 7.7 0 0 1-7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -1267,5 +1273,6 @@
 <script src="/app.js"></script>
 <script src="/composer.js"></script>
 <script src="/livevoice.js"></script>
+<script src="stage.js"></script>
 </body>
 </html>

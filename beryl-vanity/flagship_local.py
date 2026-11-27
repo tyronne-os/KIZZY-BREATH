@@ -66,6 +66,10 @@ def main():
         log(f"{stage.lower()} {(time.time() - started) / 60:.1f} min")
         if stage in DONE or stage in FAILED:
             break
+        # No GPU after 10 minutes: cancel (queued time is not billed) so the caller can try another card.
+        if stage in ("SCHEDULING", "PENDING", "QUEUED") and time.time() - started > 600:
+            api.cancel_job(job_id=job.id)
+            raise RuntimeError(f"flagship job {job.id} never started on {flavor}")
         time.sleep(10)
     if stage in FAILED:
         raise RuntimeError(f"flagship job {job.id} ended {stage}; logs: hf jobs logs {job.id}")

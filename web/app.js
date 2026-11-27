@@ -323,148 +323,106 @@ function tickClock() {
   el.textContent = text;
 }
 
-function updateKagglePowerIndicator() {
-  fetch('/api/kaggle/power', { method: 'GET', credentials: 'include' })
-    .then(res => res.json())
-    .then(d => {
-      if (!d.ok) return;
-      const ready = d.ready || false;
-      const running = d.running || false;
-      const active = d.active || false;
-      const accounts = d.accounts || [];
-      const light = document.getElementById('storyville')?.querySelector('.kaggle-light');
-      const text = document.querySelector('#storyville .kaggle-text');
-      const timer = document.querySelector('#storyville .kaggle-timer');
-      if (!light || !text || !timer) return;
-      // REAL POWER INDICATOR: green only when both tunnels actually respond.
-      const powered = d.powered === true;
-      const siren = document.getElementById('storyvilleSiren');
-      if (powered) {
-        light.className = 'kaggle-light kaggle-light-green';
-        if (siren) { siren.classList.remove('siren-off'); siren.classList.add('siren-on'); }
-        if (text.textContent !== 'STORYVILLE READY' && text.textContent !== 'KAGGLE STARTING') {
-          text.textContent = 'STORYVILLE ON';
-        }
-      } else {
-        light.className = 'kaggle-light kaggle-light-red';
-        if (siren) { siren.classList.remove('siren-on'); siren.classList.add('siren-off'); }
-        text.textContent = running ? 'WARMING UP' : 'KAGGLE OFF';
-      }
-      // Update timer
-      if (accounts && accounts.length > 0 && accounts[0].tunnelAgeMinutes !== undefined) {
-        const minutes = accounts[0].tunnelAgeMinutes;
-        const totalSec = Math.max(0, 30 - Math.floor(minutes));
-        const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
-        const secs = String(totalSec % 60).padStart(2, '0');
-        timer.textContent = `${mins}:${secs}`;
-      } else {
-        timer.textContent = '--:--';
-      }
-    })
-    .catch(() => {
-      const light = document.getElementById('storyville')?.querySelector('.kaggle-light');
-      const text = document.getElementById('kaggleText');
-      if (light) light.className = 'kaggle-light kaggle-light-red';
-      if (text) text.textContent = 'KAGGLE OFF';
-    });
-}
+/* Storyville lights: every colour comes from the server's probe, never from a timer. */
+const STORY = {
+  off:      { dot: 'red',   siren: 'siren-off',   text: 'STORYVILLE OFF',   pct: 0 },
+  starting: { dot: 'amber', siren: 'siren-warm',  text: 'WARMING UP',       pct: 0, talk: '"Hold on baby… I\'m waking up the GPUs for you 🔥"' },
+  partial:  { dot: 'amber', siren: 'siren-warm',  text: 'PARTLY ON',        pct: 80, talk: '"ComfyUI\'s getting warm… hold that thought, baby 🔥"' },
+  ready:    { dot: 'green', siren: 'siren-on',    text: 'STORYVILLE READY', pct: 100, talk: '"All systems go, my king."' },
+  fault:    { dot: 'fault', siren: 'siren-fault', text: 'STORYVILLE FAULT', pct: 0 },
+};
+let storyStartedAt = 0;
 
-function startStoryvilleProgress() {
-  const progress = document.getElementById('storyvilleProgress');
-  const bar = document.getElementById('launchBar');
-  const pct = document.getElementById('launchPct');
-  const sub = document.getElementById('launchSub');
-  const talk = document.getElementById('launchTalk');
-  const stages = progress ? progress.querySelectorAll('.stage') : [];
-  if (!progress || !bar) return;
-  progress.style.display = 'block';
-  const say = (msg) => {
-    if (!talk) return;
-    talk.style.opacity = '0';
-    setTimeout(() => { talk.textContent = msg; talk.style.opacity = '1'; }, 180);
-  };
-  const set = (value, color, activeCount, label, message) => {
-    bar.style.width = value + '%';
-    bar.style.background = color;
-    if (pct) pct.textContent = value + '%';
-    if (sub) sub.textContent = label;
-    stages.forEach((s, i) => s.classList.toggle('active', i < activeCount));
-    say(message);
-  };
-  // Stage 1 — ignition
-  set(0, '#ff5f57', 0, 'Waking the beast…', '"Hold on baby… I\'m waking up the GPUs for you 🔥"');
-  // Stage 2 — tunnels
-  setTimeout(() => set(20, '#fd7e14', 1, 'Linking the tunnels…', '"Tunnels are linking up, love. I can feel the power 💋"'), 1600);
-  // Stage 3 — GPUs
-  setTimeout(() => set(40, '#ff8c00', 2, 'Spinning the T4s…', '"Both T4s are spinning up now, daddy. Almost there 😏"'), 3200);
-  // Stage 4 — ComfyUI
-  setTimeout(() => set(62, '#f7d509', 3, 'ComfyUI is warming…', '"ComfyUI\'s getting warm… hold that thought, baby 🔥"'), 4800);
-  // Stage 5 — ready
-  setTimeout(() => {
-    set(100, '#5fff57', 5, 'All systems GO', '"All systems go, my king. Come make something dirty with me 💦"');
-    setTimeout(() => {
-      progress.style.display = 'none';
-      const light = document.getElementById('kaggleLight');
-      const text = document.getElementById('kaggleText');
-      const siren = document.getElementById('storyvilleSiren');
-      if (light) light.className = 'kaggle-light kaggle-light-green';
-      if (siren) { siren.classList.remove('siren-off'); siren.classList.add('siren-on'); }
-      if (text) text.textContent = 'STORYVILLE READY';
-    }, 1200);
-  }, 6400);
-}
-
-function startStoryville() {
+function paintStoryville(state, detail, stage = 0) {
+  const look = STORY[state] || STORY.off;
+  const light = document.getElementById('kaggleLight');
   const text = document.getElementById('kaggleText');
   const timer = document.getElementById('kaggleTimer');
-  fetch('/api/kaggle/power', { method: 'POST', credentials: 'include', body: JSON.stringify({ action: 'start' }) })
-    .then(res => res.json())
-    .then(d => {
-      if (d.ok) {
-        // Lights will update on next interval
-        if (text) text.textContent = 'KAGGLE STARTING';
-        if (timer) timer.textContent = '--:--';
-        // Toggle button visibility
-        const startBtn = document.getElementById('storyvilleStart');
-        const stopBtn = document.getElementById('storyvilleStop');
-        if (startBtn) startBtn.style.display = 'none';
-        if (stopBtn) stopBtn.style.display = 'inline';
-        // Start the full 5-stage progress animation
-        startStoryvilleProgress();
+  const siren = document.getElementById('storyvilleSiren');
+  if (light) light.className = `kaggle-light kaggle-light-${look.dot}`;
+  if (text) text.textContent = look.text;
+  for (const n of [light, text, siren, document.getElementById('storyville')]) if (n) n.title = detail || '';
+  if (siren) { siren.classList.remove('siren-on', 'siren-off', 'siren-warm', 'siren-fault'); siren.classList.add(look.siren); }
+  if (storyStartedAt && Date.now() - storyStartedAt > 10 * 60 * 1000) storyStartedAt = 0;
+  if (timer) {
+    const secs = storyStartedAt ? Math.floor((Date.now() - storyStartedAt) / 1000) : 0;
+    timer.textContent = state === 'starting' || state === 'partial'
+      ? `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}` : '--:--';
+  }
+  // Launch bar: only while a launch is really in progress.
+  const box = document.getElementById('storyvilleProgress');
+  if (box) {
+    const active = storyStartedAt && (state === 'starting' || state === 'partial');
+    box.style.display = active ? 'block' : 'none';
+    const pct = state === 'partial' ? 80 : [0, 20, 40, 60, 80, 100][stage] || 0;
+    const bar = document.getElementById('launchBar');
+    if (bar) { bar.style.width = `${pct}%`; bar.style.background = '#fd7e14'; bar.setAttribute('aria-valuenow', pct); }
+    const label = document.getElementById('launchPct'); if (label) label.textContent = `${pct}%`;
+    const sub = document.getElementById('launchSub'); if (sub) sub.textContent = detail || '';
+    const talk = document.getElementById('launchTalk'); if (talk && look.talk) talk.textContent = look.talk;
+    box.querySelectorAll('.stage').forEach((n, i) => n.classList.toggle('active', i < stage));
+  }
+  const start = document.getElementById('storyvilleStart');
+  const stop = document.getElementById('storyvilleStop');
+  const busy = state === 'starting' || state === 'ready' || state === 'partial';
+  if (start) start.style.display = busy ? 'none' : 'inline';
+  if (stop) stop.style.display = busy ? 'inline' : 'none';
+  if (state === 'ready' || state === 'off' || state === 'fault') storyStartedAt = 0;
+}
+
+function updateKagglePowerIndicator() {
+  fetch('/api/kaggle/power')
+    .then((res) => res.json())
+    .then((d) => { if (d.ok) paintStoryville(d.state, d.detail, d.stage); })
+    .catch(() => paintStoryville('fault', 'Kizzy server is not answering.'));
+  updateBerylLights();
+}
+
+function updateBerylLights() {
+  fetch('/api/beryl/engines')
+    .then((res) => res.json())
+    .then((d) => {
+      if (!d.ok) return;
+      for (const [id, e] of [['berylFlagLight', d.flagship], ['berylStdLight', d.standard]]) {
+        const wrap = document.getElementById(id);
+        if (!wrap) continue;
+        const dot = { ready: 'green', starting: 'amber', partial: 'amber', fault: 'fault' }[e.state] || 'red';
+        wrap.querySelector('.kaggle-light').className = `kaggle-light kaggle-light-${dot}`;
+        wrap.title = e.detail;
       }
     })
-    .catch(() => toast('Failed to start Storyville', 'err'));
+    .catch(() => {});
+}
+setTimeout(updateBerylLights, 1500);
+setInterval(updateBerylLights, 90000);
+
+function startStoryville() {
+  storyStartedAt = Date.now();
+  paintStoryville('starting', 'Sending the start request to Kaggle…', 1);
+  fetch('/api/kaggle/power', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'start' }) })
+    .then((res) => res.json())
+    .then((d) => {
+      if (!d.ok) throw new Error(d.error || 'start failed');
+      toast(d.message || 'Storyville start sent');
+      setTimeout(updateKagglePowerIndicator, 8000);
+    })
+    .catch((e) => { storyStartedAt = 0; paintStoryville('fault', String(e.message || e)); toast('Failed to start Storyville', 'err'); });
 }
 
 function stopStoryvilleProgress() {
   const progress = document.getElementById('storyvilleProgress');
   if (progress) progress.style.display = 'none';
-  const light = document.getElementById('kaggleLight');
-  const text = document.getElementById('kaggleText');
-  const siren = document.getElementById('storyvilleSiren');
-  if (light) light.className = 'kaggle-light kaggle-light-red';
-  if (siren) { siren.classList.remove('siren-on'); siren.classList.add('siren-off'); }
-  if (text) text.textContent = 'KAGGLE OFF';
 }
 
 function stopStoryville() {
-  const text = document.getElementById('kaggleText');
-  const timer = document.getElementById('kaggleTimer');
-  fetch('/api/kaggle/power', { method: 'POST', credentials: 'include', body: JSON.stringify({ action: 'stop' }) })
-    .then(res => res.json())
-    .then(d => {
-      if (d.ok) {
-        // Lights will update on next interval
-        if (text) text.textContent = 'KAGGLE STOPPED';
-        if (timer) timer.textContent = '--:--';
-        // Toggle button visibility
-        const startBtn = document.getElementById('storyvilleStart');
-        const stopBtn = document.getElementById('storyvilleStop');
-        if (startBtn) startBtn.style.display = 'inline';
-        if (stopBtn) stopBtn.style.display = 'none';
-      }
+  fetch('/api/kaggle/power', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop' }) })
+    .then((res) => res.json())
+    .then((d) => {
+      // Kaggle has no remote stop, so the light keeps showing what is really running.
+      toast(d.message || 'Stop the session on kaggle.com to free GPU time');
+      updateKagglePowerIndicator();
     })
-    .catch(() => toast('Failed to stop Storyville', 'err'));
+    .catch(() => toast('Failed to reach Kizzy', 'err'));
 }
 
 // Attach storyville button listeners
@@ -558,6 +516,7 @@ async function newProject() {
     const d = await api('/api/projects', { method: 'POST', body: { name: name.trim() } });
     S.projects.push(d.project);
     S.projectId = d.project.id;
+    window.stage?.work();
     await loadChatStore(); renderMessages();
   } catch (e) { toast('Could not create project: ' + e.message, 'err'); }
 }
@@ -1009,19 +968,19 @@ function updateLenLabel() {
   const lab = document.getElementById('cDurLabel');
   if (!lab) return;
   const t = sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`;
-  const flag = document.getElementById('cFlagship');
-  if (flag) { // Beryl Vanity: 5 s shots
+  const eng = document.getElementById('cEngine')?.value;
+  if (eng) { // Beryl Vanity: 5 s shots
     const shots = Math.ceil(sec / 5);
     const cut = document.getElementById('cFilmMode')?.value === 'cut';
-    const mins = flag.checked ? (cut ? 7 : shots * 6.5) : shots * 0.8;
-    lab.textContent = `${t} · ${shots} shot${shots > 1 ? 's' : ''} · ~${Math.round(mins)} min${flag.checked ? ` · ≈ $${(shots * 0.5).toFixed(2)}` : ' · free'}`;
+    const mins = eng === 'flagship' ? (cut ? 7 : shots * 6.5) : shots;
+    lab.textContent = `${t} · ${shots} shot${shots > 1 ? 's' : ''} · ~${Math.round(mins)} min${eng === 'flagship' ? ` · ≈ $${(shots * 0.5).toFixed(2)}` : ' · free'}`;
     return;
   }
   const est = Math.round((frames * 6 / 3600) * 100) / 100; // hours @ ~6 s/frame
   lab.textContent = `${t} · ${frames} fr · ~${est} h`;
 }
 document.getElementById('cDur')?.addEventListener('input', updateLenLabel);
-document.getElementById('cFlagship')?.addEventListener('change', updateLenLabel);
+document.getElementById('cEngine')?.addEventListener('change', updateLenLabel);
 document.getElementById('cFilmMode')?.addEventListener('change', updateLenLabel);
 function syncLenChips() {
   const sec = Number(document.getElementById('cDur')?.value || 10);
@@ -1040,6 +999,7 @@ async function createFromComposer(text, kind) {
   input.value = ''; autosize();
   if (!S.activeChatId) await newChat(S.projectId || 'default');
   S.view = 'thread';
+  window.stage?.work();
   S.messages.push({ role: 'user', content: `${kind === 'video' ? '🎬' : '🖼'} ${text}` });
   S.messages.push({ role: 'assistant', content: `Rendering ${kind} on Storyville…`, streaming: true, tools: [] });
   renderMessages();
@@ -1062,16 +1022,17 @@ async function createFromComposer(text, kind) {
       const fps = Number($('#cFps')?.value || 6);
       const seconds = Number($('#cDur')?.value || 10);
       const hasScenes = !!(window.SCENE.first || window.SCENE.last);
-      const flagship = !!$('#cFlagship')?.checked;
-      if ((flagship || window.REF_IMAGES.length) && !hasScenes && seconds <= 5) {
+      const engine = $('#cEngine')?.value || 'lite';
+      const flagship = engine === 'flagship';
+      if (engine === 'standard' && window.REF_IMAGES.length && !hasScenes && seconds <= 5) {
         // Beryl Vanity: one 5 s shot. FLAGSHIP = Kandinsky 6 Pro 1080p + audio; off = Wan 2.2 Standard (needs a reference).
-        msg.content = flagship ? '💎 FLAGSHIP render started on H200 (~6–7 min, ~$0.50)…' : '● Standard render on ZeroGPU (~40 s)…';
+        msg.content = '● Standard render on ZeroGPU (~40 s)…';
         updateLastMessage();
         r = await api('/api/diffusion/video', { method: 'POST', body: {
-          prompt, negative, flagship, width: rw, height: rh, frames: 120, fps: 24,
+          prompt, negative, engine, width: rw, height: rh, frames: 120, fps: 24,
           refImages: window.REF_IMAGES.map(r => r.dataUrl), firstImage: window.SCENE.first || undefined,
         }});
-      } else if (seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
+      } else if (!$('#cEngine') && seconds <= VIDEO_MAX_FRAMES / fps && !hasScenes) {
         // Single-shot clip (within the engine frame cap)
         const frames = Math.round(seconds * fps);
         const vidBody = { prompt, negative, flagship, width: Math.min(rw, 1024), height: Math.min(rh, 768), frames, fps, steps: real.steps, cfg: real.cfg, refImages: window.REF_IMAGES.map(r=>r.dataUrl) };
@@ -1080,7 +1041,7 @@ async function createFromComposer(text, kind) {
       } else {
         // Long clip: background job, rendered as parts; previewer loads each part as it lands
         // Beryl: flagship/standard + chain (continuous) or cut (parallel shots from one reference). Blank-line paragraphs = one shot each.
-        const longBody = { prompt, negative, seconds, flagship, mode: $('#cFilmMode')?.value || 'chain', refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg };
+        const longBody = { prompt, negative, seconds, engine, shots: seconds <= 5 ? [prompt] : undefined, mode: $('#cFilmMode')?.value || 'chain', refImages: window.REF_IMAGES.map(r=>r.dataUrl), fps, width: Math.min(rw, 768), height: Math.min(rh, 768), steps: real.steps, cfg: real.cfg };
   if (qualityKey === 'seedance') { longBody.sampler = real.sampler; longBody.scheduler = real.scheduler; longBody.denoise = real.denoise; }
   const started = await api('/api/diffusion/long', { method: 'POST', body: longBody });
         if (!started?.ok) throw new Error(started?.error || 'could not start long render');
@@ -1206,6 +1167,7 @@ async function send() {
           cur().content += obj.text;
           updateLastMessage();
         } else if (obj.type === 'tool') {
+          if (/write|edit|patch|create|scaffold|serve|preview|build|run/i.test(String(obj.name || obj.tool || ''))) window.stage?.work();
           cur().tools.push({ name: obj.name, args: obj.args });
           updateLastMessage();
         } else if (obj.type === 'tool_result') {
@@ -1849,6 +1811,16 @@ for (let i = 1; i <= 4; i++) {
   if (ref) ref.addEventListener('click', () => { if (frame) frame.src = frame.src; });
   if (url) url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (go) go.click(); } });
 }
+
+/* ◆ BERYL: the studio lives in preview pane 1. */
+$('#openBeryl')?.addEventListener('click', () => {
+  const frame = $('#dvFrame1');
+  if (!frame) return;
+  frame.src = '/studio.html';
+  const url = $('#dvUrl1'); if (url) url.value = `${location.origin}/studio.html`;
+  setTab('dv');
+  applyDVLayout();
+});
 
 window.showMeAutoLoad = (imageUrl) => {
   const frame = $('#dvFrame1');

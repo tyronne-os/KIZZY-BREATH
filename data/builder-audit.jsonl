@@ -27,3 +27,5 @@
 {"at":"2026-11-25T13:11:53.682Z","action":"agent.tool","name":"fs.list","ok":true}
 {"at":"2026-11-25T19:14:02.324Z","action":"agent.tool","name":"computer.screenshot","ok":true}
 {"at":"2026-11-26T13:00:09.413Z","action":"chat.create","id":"chat_mwxk8bpe_63ogdb"}
+{"at":"2026-11-27T01:07:35.097Z","action":"project.create","id":"proj_mwya7sxh_s53vr9","name":"zz-studio-test"}
+{"at":"2026-11-27T01:07:38.075Z","action":"project.delete","id":"proj_mwya7sxh_s53vr9"}

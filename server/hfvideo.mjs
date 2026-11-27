@@ -52,6 +52,12 @@ export function hfVideoClient(spaceUrl, token) {
       const [video, last, used] = await call('beryl', [ref, prompt, flagship, ratio, seconds, seed, negative, steps, audio, upscale, grain]);
       return { video: await download(video), lastFrame: await download(last), seed: used };
     },
+    /* Beryl Lite Space (Kandinsky 6 Lite, free ZeroGPU): text or image -> 5 s video with sound. */
+    async lite({ image, prompt, ratio = '16:9', seed = -1 }) {
+      const ref = image ? FILE(await upload(image, 'reference.png')) : null;
+      const [video, used] = await call('generate', [prompt, ref, ratio, seed]);
+      return { video: await download(video), seed: used };
+    },
     /* Returns { picture: Buffer, seed, gpuSeconds }. */
     async image({ prompt, width = 1024, height = 1024, steps = 4, seed = -1 }) {
       const [picture, used, took] = await call('generate', [prompt, width, height, steps, seed]);

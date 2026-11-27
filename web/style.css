@@ -1104,3 +1104,35 @@ details.kwMenu,details.showMeBar,details.refImagesBar{margin-top:4px}
 .composer.kc .kc-teach{display:flex;flex-direction:column;gap:5px;border-bottom:1px solid var(--line);padding-bottom:9px}
 .composer.kc .kc-teach b{color:var(--gold2);font:600 12px var(--sans)}
 .composer.kc .kc-teach small{font-size:10.5px;color:var(--muted)}
+
+/* Storyville / Beryl light states: red off, amber warming, green ready, blinking red fault. */
+.kaggle-light-amber{background:#ffb020}
+.kaggle-light-fault{background:#ff3b30;animation:lightFault .7s steps(2,start) infinite}
+@keyframes lightFault{50%{opacity:.2}}
+.storyville-siren.siren-warm .siren-glow{background:#ffb020;animation:sirenPulse 1s ease-in-out infinite}
+.storyville-siren.siren-warm .siren-dome{background:linear-gradient(180deg,rgba(255,190,60,.8),rgba(160,95,5,.85));box-shadow:inset 0 0 8px rgba(255,230,170,.6),0 0 10px rgba(255,176,32,.7)}
+.storyville-siren.siren-warm .siren-reflection{background:rgba(255,176,32,.4)}
+.storyville-siren.siren-fault .siren-glow{background:#ff3b30;animation:sirenPulse .6s ease-in-out infinite}
+.storyville-siren.siren-fault .siren-dome{background:linear-gradient(180deg,rgba(255,70,60,.9),rgba(150,10,10,.9));animation:lightFault .7s steps(2,start) infinite}
+.storyville-siren.siren-fault .siren-reflection{background:rgba(255,59,48,.45)}
+.beryl-light{display:inline-flex;align-items:center;gap:5px;margin-left:8px;font-size:10px;letter-spacing:.08em;color:var(--muted);cursor:help}
+@media (prefers-reduced-motion:reduce){.kaggle-light-fault,.storyville-siren *{animation:none!important}}
+
+/* Header controls wrap instead of being cut off. */
+.beryl-light{white-space:nowrap}
+#openBeryl{flex-shrink:0}
+.center-actions{flex-wrap:wrap;row-gap:6px;min-width:0;max-width:100%}
+.panehead.center-head{height:auto;min-height:max-content;padding-top:8px;padding-bottom:8px;flex-shrink:0}
+
+/* ── Stage layout: preview hidden until there is work (stage.js) ─────────── */
+#stageStrip{display:none;justify-content:center;border-bottom:1px solid var(--line);padding:6px 12px;background:var(--bg2)}
+body.stage-idle #stageStrip{display:flex}
+body.stage-idle .center-pane,body.stage-idle #divider{display:none}
+body.stage-idle #chatpane{flex:1 1 55%!important;max-width:none}
+body.stage-idle .voice-pane{flex:1 1 45%!important;width:auto;max-width:none}
+body.stage-work #chatpane{min-width:240px;max-width:40%}
+body.stage-work .voice-pane{width:270px;flex:0 0 270px}
+body.stage-work .center-pane{flex:1 1 auto}
+@media (max-width:900px){
+  body.stage-idle #chatpane,body.stage-idle .voice-pane,body.stage-work .voice-pane{width:100%;flex:1 1 auto!important}
+}
