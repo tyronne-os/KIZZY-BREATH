@@ -30,11 +30,13 @@
       <span class="kzHome" id="kzHome"></span>
       <button class="kzIcon kzCall" id="kzCall" title="Live call: PersonaPlex full-duplex voice (talk over each other, like a phone call)">☎</button>
       <button class="kzIcon" id="kzGear" title="Schedule, home time, Lulu render queue">⚙</button>
+      <button class="kzIcon" id="kzSide" title="Move Kizzy to the other side">⇄</button>
       <button class="kzIcon" id="kzPanel" title="Show or hide the Kizzy Live panel">▤</button>
     </div>
     <div class="kzPop" id="kzPop" hidden></div>`;
   document.body.append(el);
   $q('#kzPop').innerHTML = `
+    <button class="kzClose" id="kzClose" title="Close (Esc)">×</button>
     <div class="kzType">
       <textarea id="kzText" rows="2" placeholder="Type to Kizzy: anything you'd rather not say out loud (Enter sends, Shift+Enter new line)"></textarea>
       <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzSilent" checked /> Reply silently (text only)</label><button id="kzTextSend">Send</button></div>
@@ -43,6 +45,13 @@
   document.body.classList.add('kz-float');
   const pos = JSON.parse(localStorage.getItem('kzPos') || 'null');
   if (pos) { el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
+  const side = (left) => {
+    el.classList.toggle('left', left);
+    localStorage.setItem('kzSide', left ? 'left' : 'right');
+    localStorage.removeItem('kzPos');
+    for (const k of ['left', 'top', 'right', 'bottom']) el.style[k] = '';
+  };
+  if (localStorage.getItem('kzSide') === 'left' && !pos) el.classList.add('left');
 
   const ui = (state, text) => {
     el.dataset.state = state;
@@ -323,7 +332,12 @@
       window.open(d.relay, 'kizzy-live-call', 'width=560,height=820');
     } catch (e) { toast(e.message, 'err'); }
   });
+  const closePop = () => { $q('#kzPop').hidden = true; };
   $q('#kzGear').addEventListener('click', () => { const p = $q('#kzPop'); p.hidden = !p.hidden; if (!p.hidden) renderPop(); });
+  $q('#kzClose').addEventListener('click', closePop);
+  $q('#kzSide').addEventListener('click', () => side(!el.classList.contains('left')));
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$q('#kzPop').hidden) closePop(); });
+  document.addEventListener('pointerdown', (e) => { if (!$q('#kzPop').hidden && !el.contains(e.target)) closePop(); });
   $q('#kzPanel').addEventListener('click', () => document.body.classList.toggle('kz-float'));
   addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggle(); } });
 

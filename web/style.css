@@ -1278,3 +1278,8 @@ body.kz-float #voicepane{display:none!important}
 #kzAgent .kzType textarea{width:100%;box-sizing:border-box;resize:vertical;background:#1d1915;color:#f3e9d8;border:1px solid #4a4034;border-radius:8px;padding:6px 8px;font:inherit}
 #kzAgent .kzType textarea:focus{outline:none;border-color:#d6b06a}
 #kzAgent .kzType .kzRow{justify-content:space-between}
+#kzAgent.left{right:auto;left:22px}
+#kzAgent.left .kzPop{right:auto;left:0}
+#kzAgent .kzPop{padding-top:22px}
+#kzAgent .kzClose{position:absolute;top:4px;right:6px;background:none!important;border:0!important;color:#f3e9d8;font-size:18px;line-height:1;opacity:.6;cursor:pointer;padding:0 4px!important}
+#kzAgent .kzClose:hover{opacity:1}
