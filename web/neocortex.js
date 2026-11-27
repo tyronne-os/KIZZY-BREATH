@@ -48,6 +48,7 @@
       <div><div class="nc2-title">KIZZY NEOCORTEX</div><div class="nc2-sub">TJ MODE · her mind, live · changes reach her on her next reply</div></div>
       <div class="nc2-actions">
         <button class="nc2-btn" id="nc2Reach">What reaches her</button>
+        <button class="nc2-btn" id="nc2Journal">📓 Journal</button>
         <button class="nc2-btn" id="nc2Reset">Reset layout</button>
         <button class="nc2-btn danger" id="nc2Close">Close</button>
       </div>
@@ -135,6 +136,8 @@
 
   /* ── live flows: one dot per real event, slow, in the direction it travelled ── */
   function fire(ev) {
+    /* 'journal' is a virtual node that sits at the bottom-centre of the stage. */
+    if (!N.pos.journal) N.pos.journal = { x: W / 2, y: H - 60 };
     const a = N.pos[ev.from], b = N.pos[ev.to];
     if (!a || !b) return;
     const dot = h('span', { className: `nc2-dot ${tone(ev.emotion)}` });
@@ -412,6 +415,63 @@
     drawNodes();
   }
 
+  /* ── Journal ── */
+  async function openJournal() {
+    const m = q('#nc2Modal', root);
+    m.hidden = false; m.textContent = '';
+    const status = h('div', { className: 'nc2-hint', textContent: 'Loading…' });
+    const entryList = h('div', { className: 'nc2-jlist' });
+    const writeBtn = h('button', { className: 'nc2-btn primary', textContent: '✍  Write this week\'s entry' });
+    const dueNote = h('div', { className: 'nc2-hint' });
+    let writing = false;
+
+    const drawEntries = (entries) => {
+      entryList.textContent = '';
+      if (!entries.length) { entryList.append(h('div', { className: 'nc2-hint nc2-j-empty', textContent: 'No entries yet. Click the button to write the first one.' })); return; }
+      for (const e of entries.slice(0, 8)) {
+        const d = new Date(e.at).toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+        const preview = h('div', { className: 'nc2-jtext', textContent: e.entry?.slice(0, 220) + '…' });
+        const tags = h('div', { className: 'nc2-jtags' });
+        for (const p of (e.placements || [])) tags.append(h('span', { className: `nc2-jtag ${p.emotion}`, textContent: p.tree.replace('innerVoice', 'inner voice') }));
+        const toggle = h('button', { className: 'nc2-jexpand', textContent: '▾ read full entry' });
+        let expanded = false;
+        toggle.onclick = () => { expanded = !expanded; preview.textContent = expanded ? e.entry : (e.entry?.slice(0, 220) + '…'); toggle.textContent = expanded ? '▴ collapse' : '▾ read full entry'; };
+        entryList.append(h('div', { className: 'nc2-jentry' }, h('div', { className: 'nc2-jdate', textContent: d }), tags, preview, toggle));
+      }
+    };
+
+    const load = async () => {
+      const d = await api('/api/neocortex/journal').catch(() => ({ entries: [], due: true }));
+      status.textContent = '';
+      dueNote.textContent = d.due ? '📅  Journal is due — she hasn\'t written this week.' : '✓  Written this week. She can write again anytime.';
+      drawEntries(d.entries || []);
+    };
+
+    writeBtn.onclick = async () => {
+      if (writing) return;
+      writing = true;
+      writeBtn.disabled = true;
+      writeBtn.textContent = 'She is writing… (1–2 min)';
+      status.textContent = 'Her local model is writing the entry, then distributing it across her trees. The dots will move as each piece is filed.';
+      try {
+        const r = await api('/api/neocortex/journal/write', { method: 'POST', body: {} });
+        if (r.ok) {
+          status.textContent = `Filed to ${r.placements?.length || 0} trees. The dots are moving.`;
+          await reload(); await load();
+        } else { status.textContent = `Could not write: ${r.error}`; }
+      } catch (e) { status.textContent = `Error: ${e.message}`; }
+      writeBtn.disabled = false; writeBtn.textContent = '✍  Write another entry'; writing = false;
+    };
+
+    m.append(h('div', { className: 'nc2-mbox nc2-jbox' },
+      h('div', { className: 'nc2-phead' },
+        h('div', { className: 'nc2-ptitle', textContent: '📓 KIZZY\'S JOURNAL' }),
+        h('button', { className: 'nc2-x', textContent: '✕', ariaLabel: 'Close', onclick: () => { m.hidden = true; } })),
+      h('p', { className: 'nc2-hint', textContent: 'Once a week, her local model writes a journal entry in her voice — raw, intimate, unedited. Each entry is then read back and its emotional fragments are distributed to the right trees. The dots move with real meaning.' }),
+      dueNote, writeBtn, status, entryList));
+    await load();
+  }
+
   /* ── "What reaches her": the IV, shown literally ── */
   async function reach() {
     const m = q('#nc2Modal', root);
@@ -457,6 +517,7 @@
   }
   q('#nc2Close', root).onclick = close;
   q('#nc2Reach', root).onclick = reach;
+  q('#nc2Journal', root).onclick = openJournal;
   q('#nc2Reset', root).onclick = () => { localStorage.removeItem('kizzy.nc2.pos'); loadPos(); drawWires(); drawNodes(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !root.hidden) { if (!q('#nc2Modal', root).hidden) q('#nc2Modal', root).hidden = true; else if (N.open) closePanel(); else close(); } });
   window.addEventListener('beforeunload', (e) => { if (N.dirty) { e.preventDefault(); e.returnValue = ''; } });

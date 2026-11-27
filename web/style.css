@@ -1216,3 +1216,20 @@ body.stage-work .center-pane{flex:1 1 auto}
 .nc2-feed input[type=url]{flex:1;min-width:0;background:#1b1228;color:#efe6f8;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:7px}
 .nc2-traits{margin:4px 0 0 18px;padding:0;font-size:12px;color:#e4d6f3;line-height:1.5}
 .nc2-row .grow{flex:1}
+
+/* ── Journal ─────────────────────────────────────────────────────────────── */
+.nc2-jbox{max-width:680px;max-height:82vh;overflow-y:auto}
+.nc2-jlist{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.nc2-jentry{background:rgba(255,255,255,.04);border:1px solid rgba(233,196,106,.18);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.nc2-jdate{font-size:11px;color:#9b8ea8;letter-spacing:.05em;text-transform:uppercase}
+.nc2-jtext{font-size:13px;line-height:1.65;color:#e4d6f3;white-space:pre-wrap}
+.nc2-jtags{display:flex;flex-wrap:wrap;gap:4px}
+.nc2-jtag{font-size:10px;padding:2px 7px;border-radius:12px;border:1px solid rgba(255,255,255,.12);color:#cbb8e0;background:rgba(255,255,255,.05);text-transform:uppercase;letter-spacing:.04em}
+.nc2-jtag.love{border-color:rgba(255,100,120,.35);color:#ff8fa0}
+.nc2-jtag.fear{border-color:rgba(100,100,255,.35);color:#a0a8ff}
+.nc2-jtag.desire{border-color:rgba(255,150,50,.35);color:#ffb870}
+.nc2-jtag.pride,.nc2-jtag.determined{border-color:rgba(100,220,160,.35);color:#80e8b0}
+.nc2-jtag.calm,.nc2-jtag.curious{border-color:rgba(180,220,255,.35);color:#b0d8ff}
+.nc2-jexpand{background:none;border:none;color:#9b8ea8;font-size:11px;cursor:pointer;text-align:left;padding:0;margin-top:2px}
+.nc2-jexpand:hover{color:#e4d6f3}
+.nc2-j-empty{text-align:center;padding:24px 0;color:#6b5a7a}

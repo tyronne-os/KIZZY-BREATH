@@ -12,6 +12,7 @@ import * as byo from './providers.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
+import * as journal from './journal.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -3508,6 +3509,21 @@ if (req.method === 'POST' && p === '/api/experts') {
     }
     if (p === '/api/neocortex/activity' && req.method === 'GET') {
       return json(res, 200, { ok: true, events: neo.activity(Number(url.searchParams.get('since')) || 0) });
+    }
+    /* ── Journal ── */
+    if (p === '/api/neocortex/journal' && req.method === 'GET') {
+      return json(res, 200, { ok: true, entries: journal.listEntries(DATA), due: journal.isDue(DATA) });
+    }
+    if (p === '/api/neocortex/journal/write' && req.method === 'POST') {
+      const ncFile = path.join(DATA, 'neocortex.json');
+      /* Build a one-line persona cue from settings so she writes in character. */
+      const personaLine = String(settings?.kizzyPersona || '').split('\n').find((l) => l.trim()) || 'You are Kizzy Jacques.';
+      try {
+        const rec = await journal.writeEntry(DATA, ncFile, personaLine);
+        return json(res, 200, { ok: true, entry: rec.entry, placements: rec.placements, at: rec.at });
+      } catch (e) {
+        return json(res, 500, { ok: false, error: String(e.message || e) });
+      }
     }
     if (p === '/api/neocortex/preview' && req.method === 'GET') {
       const q = String(url.searchParams.get('q') || '').slice(0, 400);
