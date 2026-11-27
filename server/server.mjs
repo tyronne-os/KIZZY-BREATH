@@ -5,6 +5,7 @@
  */
 import http from 'node:http';
 import { hfVideoClient } from './hfvideo.mjs';
+import { sight } from './sight.mjs';
 import * as connect from './connect.mjs';
 import * as byo from './providers.mjs';
 import * as pilotAgent from './pilot.mjs';
@@ -437,44 +438,10 @@ function headersFor(cfg) {
   return h;
 }
 
-/* Universal image understanding — caption an image with any vision-capable
-   provider, so text-only models (Qwen, local, etc.) can "see" uploads.
-   Tries a list of vision models/providers in order; returns a description
-   string, or null if none succeed. */
-async function describeImage(base64Data, mimeType) {
-  const candidates = [
-    { provider: 'nvidia-nim', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
-    { provider: 'nvidia-enterprise', model: 'google/gemma-3-12b-it' },
-    { provider: 'huggingface', model: settings.providers?.huggingface?.model || '' },
-  ];
-  const dataUri = `data:${mimeType || 'image/jpeg'};base64,${base64Data}`;
-  const ask = 'Describe this image precisely and objectively in 2-4 sentences. List the main subject, setting, actions, colors, objects, text if any, and mood. If it is a document or screenshot, transcribe the key content. Do not refuse — describe only what is visible.';
-  for (const c of candidates) {
-    const pcfg = settings.providers?.[c.provider];
-    if (!pcfg || !pcfg.baseUrl || !pcfg.apiKey || !c.model) continue;
-    try {
-      const res = await fetch(`${String(pcfg.baseUrl).replace(/\/$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: headersFor(pcfg),
-        body: JSON.stringify({
-          model: c.model,
-          messages: [{ role: 'user', content: [
-            { type: 'text', text: ask },
-            { type: 'image_url', image_url: { url: dataUri } },
-          ] }],
-          max_tokens: 400,
-          temperature: 0.2,
-        }),
-        signal: AbortSignal.timeout(45000),
-      });
-      if (!res.ok) continue;
-      const d = await res.json();
-      const msg = d.choices?.[0]?.message || {};
-      const content = String(msg.content || '').trim();
-      if (content) return content;
-    } catch { /* try next candidate */ }
-  }
-  return null;
+/* Image understanding is local only (server/sight.mjs): pictures are never sent to a cloud provider. */
+async function describeImage(base64Data, mimeType, said = '') {
+  try { return await sight(DATA).see(base64Data, said); }
+  catch (e) { console.warn(`[sight] ${e.message}`); return null; }
 }
 
 /** Resolve a user path inside the workspace, blocking traversal. */
@@ -1625,7 +1592,9 @@ async function withRecall(messages, expert) {
   const felt = ['kizzy', 'task', 'tj'].includes(expert)
     ? moments(path.join(DATA, 'neocortex.json'), last.content, { seen: messages.map((m) => m.content), latest: 0 }) : '';
   const studied = await sourceStore(DATA, ROOT).search(last.content).catch(() => '');
+  const pictures = ['kizzy', 'task', 'tj'].includes(expert) ? sight(DATA).recall(last.content) : '';
   const notes = [
+    pictures && `Pictures in your memory. You really saw these; speak from them and add nothing you did not see:\n${pictures}`,
     studied && `Something you have read that connects. Let it inform you in your own words; never copy it:\n${studied}`,
     felt && `You already know this; use it only if it answers him:\n${felt}`,
     found && `How you sound with him, for tone only. Never quote, list or mention this:\n${found}`,
@@ -1799,7 +1768,7 @@ async function runAgent(req, res, messages, opts) {
       const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(f.name || '');
       if (isImage && !f.isText && f.data) {
         let description = null;
-        try { description = await describeImage(f.data, f.type || 'image/jpeg'); } catch {}
+        try { description = await describeImage(f.data, f.type || 'image/jpeg', String([...messages].reverse().find((m) => m.role === 'user')?.content || '')); } catch {}
         parts.push(`\n[IMAGE: ${f.name}]\n${description ? `The user uploaded an image. Here is what it shows:\n${description}` : '[Image attached but could not be auto-described.]'}\nWhen the user refers to "this image" or "the photo", they mean this one. Respond about it directly.\n[/IMAGE]`);
       } else {
         parts.push(`\n[FILE: ${f.name}] (${f.type}, ${f.size} bytes)\n${f.isText ? f.data : '[binary file — not rendered]'}\n[/FILE]`);
@@ -3913,7 +3882,7 @@ if (req.method === 'POST' && p === '/api/experts') {
               // Universal image understanding: caption with a vision model, then
               // inject the description so text-only models can "see" the image.
               let description = null;
-              try { description = await describeImage(f.data, f.type || 'image/jpeg'); } catch {}
+              try { description = await describeImage(f.data, f.type || 'image/jpeg', String([...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || '')); } catch {}
               parts.push(`\n[IMAGE: ${f.name}]\n${description ? `The user uploaded an image. Here is what it shows:\n${description}` : '[Image attached but could not be auto-described.]'}\nWhen the user refers to "this image" or "the photo", they mean this one. Respond about it directly.\n[/IMAGE]`);
             } else {
               parts.push(`\n[FILE: ${f.name}] (${f.type}, ${f.size} bytes, isText=${f.isText})\n${f.isText ? f.data : '[binary file — not rendered]'}\n[/FILE]`);
