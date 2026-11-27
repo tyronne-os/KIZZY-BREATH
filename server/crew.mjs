@@ -17,9 +17,10 @@ const waiting = new Map();
 export const approve = (id, ok) => { const w = waiting.get(id); if (w) { waiting.delete(id); w(!!ok); } return !!w; };
 export const pending = () => [...waiting.keys()];
 
+/* Kimi K3.1 Pro did not answer within 60 s on 2026-11-27, so it is not in the list. */
 const BRAINS = [
-  ['nvidia-enterprise', 'moonshotai/kimi-k3.1-pro'],
-  ['nvidia-nim', 'moonshotai/kimi-k3.1-pro'],
+  ['nvidia-enterprise', 'minimaxai/minimax-m3.1-flash'],
+  ['nvidia-enterprise', 'nvidia/nemotron-3.5-super-vl-120b-a12b'],
   ['nvidia-enterprise', 'z-ai/glm-5.3-flash'],
 ];
 
@@ -84,7 +85,7 @@ export async function crew({ task, workspace, fetchPublic, send, signal }) {
     for (let i = brainAt; i < BRAINS.length; i++) {
       const [id, model] = BRAINS[i];
       try {
-        const out = await byo.complete(id, model, messages, { signal, maxTokens: 6000 });
+        const out = await byo.complete(id, model, messages, { signal: AbortSignal.any([signal, AbortSignal.timeout(150000)]), maxTokens: 6000 });
         if (i !== brainAt) { brainAt = i; send({ type: 'note', text: `switched brain to ${model}` }); }
         return { out, model };
       } catch (e) { if (signal.aborted) throw e; lastErr = e; }

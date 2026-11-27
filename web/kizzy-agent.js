@@ -234,7 +234,9 @@
     const t = text.toLowerCase().replace(/[.!?,]+$/g, '').trim();
     if (!t) return;
     if (/^(stop|hush|quiet|shh+|stop talking|be quiet|hold on|wait)$/.test(t)) {
-      hush(); try { S.abortCtrl?.abort(); } catch {} return ui('listening');
+      hush(); try { S.abortCtrl?.abort(); } catch {}
+      V.run?.abort(); // "stop" always takes her hands off the screen
+      return ui('listening');
     }
     if (/^(brb|be right back|i'?ll be right back|take a break|rest|go rest)$/.test(t)) return setRest(true);
     if (/^(mute|mute yourself|volume off)$/.test(t)) return setMuted(true);
@@ -256,6 +258,8 @@
     }
     if (/^(clear it|clear the box|clear that|start over)$/.test(t)) { put(''); return; }
     if (/^(read it back|read that back|what does it say)$/.test(t)) return say(box()?.value.trim() || 'Nothing in the box yet.');
+    if (K.dictating) return put(text, true); // dictated words are never commands
+    if (await screenVoice(t, text, opts)) return;
     if (await crewVoice(t, text, opts)) return;
     if (await command(t, text, opts)) return;
     if (/^(new chat|start a new chat|fresh chat|clear (the |this )?chat|start (fresh|over)|wipe (the |this )?chat)$/.test(t)) { await newChat(S.projectId || 'default'); return say('New chat. Go.'); }
@@ -273,6 +277,49 @@
     const auto = document.getElementById('autoSpeak'), was = auto?.checked;
     if (auto) auto.checked = false;
     try { await send(); } finally { if (auto) auto.checked = was; }
+  }
+
+  /* ── computer use: "computer, …" or "on my screen, …" or "click …" ── */
+  const V = { run: null, ask: null };
+  async function screenVoice(t, text, opts) {
+    const done = (line) => { if (opts.silent) caption(line, 6000); else say(line); return true; };
+    if (V.ask) {
+      if (/^(confirm|confirmed|do it|go ahead)$/.test(t)) { const id = V.ask; V.ask = null; await post('/api/computer/approve', { id, ok: true }).catch(() => {}); return done('Confirmed.'); }
+      if (/^(no|nope|cancel|don'?t|stop|skip)\b/.test(t)) { const id = V.ask; V.ask = null; await post('/api/computer/approve', { id, ok: false }).catch(() => {}); return done("Okay, I won't."); }
+    }
+    if (V.run && /^(stop|cancel|abort|let go)( (the )?(computer|screen|task))?$/.test(t)) { V.run.abort(); return done('Hands off.'); }
+    const m = text.match(/^(?:computer|on (?:my|the) screen|use (?:my|the) (?:computer|screen)(?: to)?)[,:]?\s+(.+)$/i)
+      || text.match(/^((?:double[- ]?click|right[- ]?click|click|scroll)\b.*)$/i);
+    if (!m) return false;
+    if (V.run) return done('I am still on the last screen task. Say stop to end it.');
+    runScreen(m[1], opts);
+    return true;
+  }
+  async function runScreen(task, opts = {}) {
+    V.run = new AbortController();
+    const speakIt = (line) => (opts.silent ? caption(line, 8000) : say(line));
+    caption('Looking at your screen…', 0); ui('thinking');
+    try {
+      const r = await fetch('/api/computer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task }), signal: V.run.signal });
+      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split('\n'); buf = parts.pop();
+        for (const part of parts) {
+          if (!part) continue;
+          const ev = JSON.parse(part);
+          if (ev.type === 'note') caption(ev.text, 0);
+          if (ev.type === 'step') caption(`${ev.step}. ${ev.say || ev.action + ' ' + ev.target}`, 0);
+          if (ev.type === 'approve') { V.ask = ev.id; caption(`Say "confirm" to ${ev.what}, or "no".`, 0); speakIt(`I need your okay to ${ev.what}. Say confirm, or no.`); }
+          if (ev.type === 'answer') speakIt(ev.text);
+          if (ev.type === 'error') speakIt(`Screen control problem: ${ev.text.slice(0, 120)}`);
+        }
+      }
+    } catch (e) { if (e.name !== 'AbortError') speakIt(`Screen control problem: ${e.message}`); else caption('Stopped.', 3000); }
+    V.run = null; V.ask = null;
+    if (!isSpeaking()) ui(K.on ? 'listening' : 'idle');
   }
 
   /* ── the crew: "build me…" runs a real build, test and review; risky steps wait for "confirm" ── */

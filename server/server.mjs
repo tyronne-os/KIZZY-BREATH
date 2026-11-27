@@ -20,6 +20,7 @@ import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
 import { vultrLive } from './vultr-live.mjs';
+import * as computerAgent from './computer.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
@@ -4364,6 +4365,24 @@ if (req.method === 'POST' && p === '/api/experts') {
       await cdpEnsureTarget();
       const r = await cdpSend('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
       return json(res, 200, { ok: true, result: r.result?.value ?? null });
+    }
+
+    /* Computer use (server/computer.mjs): one spoken task, risky steps wait for "confirm". */
+    if (req.method === 'POST' && p === '/api/computer/approve') {
+      const b = await body(req);
+      return json(res, 200, { ok: computerAgent.approve(String(b.id || ''), b.ok === true) });
+    }
+    if (req.method === 'POST' && p === '/api/computer') {
+      const b = await body(req);
+      const task = String(b.task || '').trim();
+      if (!task) return json(res, 400, { ok: false, error: 'task required' });
+      const stop = new AbortController();
+      res.on('close', () => stop.abort());
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+      const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+      try { await computerAgent.computer({ task, root: ROOT, send, signal: stop.signal }); }
+      catch (e) { send({ type: 'error', text: String(e.message || e) }); }
+      return res.end();
     }
 
     /* /api/gpu, not /api/live: the older voice Space already owns /api/live/*. */
