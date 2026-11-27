@@ -415,15 +415,43 @@
     m = t.match(/^(chat|image|video|code) mode$/);
     if (m) { press(m[1] === 'code' ? '#kcCode' : `.ckind[data-create="${m[1]}"]`); return done(m[1] + ' mode.'); }
     if (t in CHIPS) { document.querySelectorAll('.kc-suggest button')[CHIPS[t]]?.click(); if (t === 'plan my day') await send(); else return done('It is in the box. Say "send it".'); return true; }
+    /* "animate her: she turns and smiles" = Wan 2.2 (free) on a picture you added, else Kizzy's portrait. */
+    m = text.match(/^(?:animate (?:her|it|this|the picture)|(?:make |create )?(?:a )?wan (?:video|clip)(?: of)?)[,:]? (.+)$/i);
+    if (m) { animate(m[1], opts); return true; }
     m = text.match(/^(?:make|create|generate|draw|render)(?: me)? (?:a |an )?(image|picture|photo|video|clip)(?: of| showing| with|:)? (.+)$/i);
     if (m) {
       const kind = /video|clip/i.test(m[1]) ? 'video' : 'image';
+      const engine = document.getElementById('cEngine');
+      if (kind === 'video' && engine?.value === 'flagship') engine.value = 'lite'; // a spoken request never starts a paid render
       press(`.ckind[data-create="${kind}"]`); put(m[2]);
       await send();
       press('.ckind[data-create="chat"]');
       return true;
     }
     return false;
+  }
+
+  async function animate(motion, opts = {}) {
+    const speakIt = (line) => (opts.silent ? caption(line, 6000) : say(line));
+    speakIt('Rendering it on Wan now. Give me a minute.');
+    if (!S.activeChatId) await newChat(S.projectId || 'default');
+    setFlat(false);
+    S.messages.push({ role: 'user', content: `🎬 ${motion}` }, { role: 'assistant', content: 'Rendering on Wan 2.2…', streaming: true, tools: [] });
+    const msg = S.messages[S.messages.length - 1];
+    renderMessages();
+    try {
+      let image = window.REF_IMAGES?.[0]?.dataUrl;
+      if (!image) {
+        const blob = await (await fetch(FACE.task)).blob();
+        image = await new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(blob); });
+      }
+      const r = await post('/api/diffusion/video', { prompt: motion, firstImage: image, engine: 'standard', flagship: false, width: 1, height: 1, frames: 120, fps: 24 });
+      msg.content = `Wan clip ready: ${location.origin}${r.url}`;
+      speakIt('Your clip is ready.');
+      window.open(r.url, '_blank');
+    } catch (e) { msg.content = `⚠ Wan render failed: ${e.message}`; speakIt('The render failed.'); }
+    msg.streaming = false;
+    renderMessages(); saveSession(); persistActiveChat();
   }
 
   /* ── Rhythm: mode, home time, prep ── */
