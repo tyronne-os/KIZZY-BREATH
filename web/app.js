@@ -4,7 +4,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-const S = {
+const S = window.S = {
   settings: null,
   messages: [],
   mode: 'chat',
@@ -1133,6 +1133,8 @@ async function send() {
     expert: S.expert,
     model: (S.selectedModel && S.selectedModel !== 'local/default') ? S.selectedModel : (S.settings?.model || undefined),
     temperature: S.settings?.temperature,
+    projectId: S.projectId || 'default',
+    chatId: S.activeChatId,
   };
 
   try {

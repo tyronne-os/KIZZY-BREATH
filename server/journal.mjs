@@ -10,6 +10,9 @@ import * as neo from './neocortex.mjs';
 
 const OLLAMA = 'http://127.0.0.1:11434';
 const MIN_FREE_MB = 2800; // conservative – we do two passes
+// Neocortex model: always dolphin3 — it has the roleplay/emotional range the journal needs.
+// Falls back to whatever is loaded only when dolphin3 is not installed.
+const NEO_MODEL = 'dolphin3-qwen2.5-3b';
 
 async function freeMB() {
   try {
@@ -36,12 +39,16 @@ async function chat(model, prompt, maxTokens = 400) {
 
 async function loadedModel() {
   try {
+    // Always prefer dolphin3 for Neocortex work. Only fall back to whatever is loaded
+    // when dolphin3 is not installed, so the journal stays emotionally consistent.
+    const tags = await (await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(5000) })).json();
+    const have = (tags.models || []).map((m) => m.name);
+    if (have.some((n) => n.startsWith('dolphin3'))) return NEO_MODEL;
+    // dolphin3 not installed — use whatever is currently hot, then phi, then anything
     const r = await (await fetch(`${OLLAMA}/api/ps`, { signal: AbortSignal.timeout(5000) })).json();
     const busy = (r.models || []).find((m) => !/embed|moondream/i.test(m.name));
     if (busy) return busy.name;
-    const tags = await (await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(5000) })).json();
-    const have = (tags.models || []).map((m) => m.name);
-    return have.find((n) => n.startsWith('dolphin3')) || have.find((n) => n.startsWith('phi-4-mini')) || have[0];
+    return have.find((n) => n.startsWith('phi-4-mini')) || have[0];
   } catch { return null; }
 }
 

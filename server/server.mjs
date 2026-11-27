@@ -899,8 +899,14 @@ Available tools:
 Rules: one tool per message. Wait for the result before the next step. Never invent tool output. The computer bridge is local and offline; use it for GUI tasks. When the task is done, answer in plain prose with no tool block.`;
 
 let modelCache = { at: 0, id: '' };
+const KIZZY_MODEL = 'dolphin3-qwen2.5-3b'; // dolphin3 IS Kizzy — her voice, fused
+
 async function resolveModel(cfg, wanted) {
-  if (wanted) return wanted;
+  // local/default always routes to Kizzy's model
+  if (!wanted || wanted === 'local/default') {
+    if (/:11434(\/|$)/.test(cfg.baseUrl)) return KIZZY_MODEL;
+  }
+  if (wanted && wanted !== 'local/default') return wanted;
   if (cfg.model) return cfg.model;
   if (Date.now() - modelCache.at < 60000 && modelCache.id) return modelCache.id;
   try {
@@ -1111,7 +1117,7 @@ const MODEL_MAP = {
 /* Full catalog IDs for each expert (used to set the default selected model). */
 const EXPERT_MODEL = {
   tj: 'nvidia-enterprise/nvidia/nemotron-3-ultra-550b-a55b',
-  kizzy: 'local/qwen2.5-3b-abliterated',
+  kizzy: 'local/dolphin3-qwen2.5-3b', // dolphin3 IS Kizzy
   task: 'opencode-go2/deepseek-v4-pro',
   work: 'opencode-go2/deepseek-v4-pro',
   research: 'opencode-go2/deepseek-v4-pro',
@@ -1152,12 +1158,13 @@ const MODEL_GROUPS = [
 
 const MODEL_CATALOG = [
   /* 1 · local */
-  { id: 'local/default', label: 'Default (auto)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
+  // dolphin3 IS Kizzy — her voice, fused. local/default routes here.
+  { id: 'local/dolphin3-qwen2.5-3b', label: 'Dolphin3 Qwen2.5 3B (roleplay)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
+  { id: 'local/default', label: 'Kizzy · dolphin3 (default)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/qwen2.5-3b-abliterated', label: 'Qwen2.5 3B Abliterated (uncensored)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/qwen3-1.7b-abliterated', label: 'Qwen3 1.7B Abliterated (local, verified)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/qwen35-4b-uncensored', label: 'Qwen3.5 4B Uncensored (local, verified)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
   { id: 'local/phi-4-mini-heretic', label: 'Phi-4 Mini Heretic (low refusal)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
-  { id: 'local/dolphin3-qwen2.5-3b', label: 'Dolphin3 Qwen2.5 3B (roleplay)', group: 'local', kind: 'chat', provider: 'local', heavy: false },
 
   // Diffusion models (image/video) — GGUF/safetensors from Hugging Face.
   // These run on Storyville (ComfyUI) if weights are present, or local via stable-diffusion.cpp.
@@ -1586,6 +1593,29 @@ function keepLocalModelLoaded(cfg) {
 }
 
 /* Attach what fits this message (moments, persona passages, things she has read) to the message itself. */
+/* A chat inside a project carries that project's purpose, instructions and knowledge, like Claude Projects.
+   The local model has 8K tokens, so knowledge is trimmed harder there. */
+function projectContext(projectId, model) {
+  const proj = chatStore.projects.find((x) => x.id === projectId);
+  if (!proj || proj.id === 'default') return '';
+  const local = !model || /local|ollama|phi|dolphin|qwen|llama/i.test(String(model)) || /:11434/.test(providerCfg().baseUrl || '');
+  let budget = local ? 3500 : 60000;
+  const files = [];
+  for (const f of proj.files || []) {
+    if (budget < 200) break;
+    let text = '';
+    try { text = fs.readFileSync(path.join(DATA, 'projects', proj.id.replace(/[^\w-]/g, ''), `${f.id}.txt`), 'utf8'); } catch { continue; }
+    const cut = text.slice(0, budget);
+    budget -= cut.length;
+    files.push(`[KNOWLEDGE: ${f.name}]\n${cut}${cut.length < text.length ? '\n[…trimmed]' : ''}\n[/KNOWLEDGE]`);
+  }
+  return ['\n\n--- PROJECT ---', `We are working inside the project "${proj.name}".`,
+    proj.description && `What it is for: ${proj.description}`,
+    proj.instructions && `Project instructions (follow these in every chat of this project):\n${proj.instructions.slice(0, local ? 2500 : 20000)}`,
+    files.length && `Project knowledge (use it when it helps; never recite it whole):\n${files.join('\n')}`,
+    '--- END PROJECT ---\n'].filter(Boolean).join('\n');
+}
+
 async function withRecall(messages, expert) {
   const last = messages.at(-1);
   if (last?.role !== 'user') return messages;
@@ -1622,7 +1652,7 @@ async function installedLocalModel(baseUrl, wanted) {
     const have = (d.data || []).map((m) => m.id);
     const same = (a, b) => a === b || a === `${b}:latest`;
     if (have.some((h) => same(h, wanted))) return wanted;
-    const pick = have.find((h) => same(h, 'phi-4-mini-heretic')) || have[0];
+    const pick = have.find((h) => same(h, KIZZY_MODEL)) || have.find((h) => same(h, 'phi-4-mini-heretic')) || have[0];
     if (pick) console.log(`[self-repair] local model '${wanted}' is not installed; using '${pick}'`);
     return pick || wanted;
   } catch { return wanted; }
@@ -2925,7 +2955,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/model-router/route') {
       const b = await body(req);
-      const preferred = b.model || settings.model || 'local/qwen2.5-3b-abliterated';
+      const preferred = b.model || settings.model || `local/${KIZZY_MODEL}`;
       const provider = b.provider || settings.provider || 'local';
       const best = routeModel(preferred, provider);
       return json(res, 200, { ok: true, model: best, provider });
@@ -3941,20 +3971,50 @@ if (req.method === 'POST' && p === '/api/experts') {
       const name = String(b.name || '').trim().slice(0, 80);
       if (!name) return json(res, 400, { ok: false, error: 'project name required' });
       const now = contextStamp().iso;
-      const proj = { id: newId('proj'), name, createdAt: now, updatedAt: now };
+      const proj = { id: newId('proj'), name, description: String(b.description || '').trim().slice(0, 2000),
+        instructions: String(b.instructions || '').trim().slice(0, 20000), files: [], createdAt: now, updatedAt: now };
       chatStore.projects.push(proj);
       saveChatStore();
       builderAudit({ action: 'project.create', id: proj.id, name });
       return json(res, 200, { ok: true, project: proj });
     }
 
+    /* Project knowledge: text files Kizzy can draw on in every chat of the project. Stored privately on disk. */
+    if ((m = p.match(/^\/api\/projects\/([^/]+)\/files(?:\/([^/]+))?$/))) {
+      const proj = chatStore.projects.find((x) => x.id === m[1]);
+      if (!proj) return json(res, 404, { ok: false, error: 'project not found' });
+      const dir = path.join(DATA, 'projects', proj.id.replace(/[^\w-]/g, ''));
+      proj.files ||= [];
+      if (req.method === 'POST' && !m[2]) {
+        const b = await body(req, 8 * 1024 * 1024);
+        const name = String(b.name || 'note.txt').replace(/[\\/\0]/g, '_').slice(0, 120);
+        const text = String(b.text || '').slice(0, 2_000_000);
+        if (!text.trim()) return json(res, 400, { ok: false, error: 'that file has no readable text' });
+        const id = newId('kf');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${id}.txt`), text, { mode: 0o600 });
+        proj.files.push({ id, name, size: text.length, at: contextStamp().iso });
+        proj.updatedAt = contextStamp().iso; saveChatStore();
+        return json(res, 200, { ok: true, project: proj });
+      }
+      if (req.method === 'DELETE' && m[2]) {
+        proj.files = proj.files.filter((f) => f.id !== m[2]);
+        fs.rmSync(path.join(dir, `${m[2].replace(/[^\w-]/g, '')}.txt`), { force: true });
+        proj.updatedAt = contextStamp().iso; saveChatStore();
+        return json(res, 200, { ok: true, project: proj });
+      }
+    }
+
     if ((m = p.match(/^\/api\/projects\/([^/]+)$/))) {
       const proj = chatStore.projects.find((x) => x.id === m[1]);
       if (!proj) return json(res, 404, { ok: false, error: 'project not found' });
+      if (req.method === 'GET') return json(res, 200, { ok: true, project: proj });
       if (req.method === 'PATCH' || req.method === 'PUT') {
         const b = await body(req);
-        const name = String(b.name || '').trim().slice(0, 80);
+        const name = b.name === undefined ? proj.name : String(b.name || '').trim().slice(0, 80);
         if (!name) return json(res, 400, { ok: false, error: 'project name required' });
+        if (b.description !== undefined) proj.description = String(b.description || '').trim().slice(0, 2000);
+        if (b.instructions !== undefined) proj.instructions = String(b.instructions || '').trim().slice(0, 20000);
         proj.name = name;
         proj.updatedAt = contextStamp().iso;
         saveChatStore();
@@ -3962,6 +4022,7 @@ if (req.method === 'POST' && p === '/api/experts') {
       }
       if (req.method === 'DELETE') {
         if (proj.id === 'default') return json(res, 400, { ok: false, error: 'cannot delete General' });
+        fs.rmSync(path.join(DATA, 'projects', proj.id.replace(/[^\w-]/g, '')), { recursive: true, force: true });
         chatStore.projects = chatStore.projects.filter((x) => x.id !== proj.id);
         for (const c of chatStore.chats) if (c.projectId === proj.id) c.projectId = 'default';
         saveChatStore();
@@ -4013,6 +4074,7 @@ if (req.method === 'POST' && p === '/api/experts') {
           }
           systemExtra = '\n\n--- ATTACHED FILES & IMAGES ---\n' + parts.join('\n') + '\n--- END ATTACHED FILES ---\n';
         }
+        systemExtra += projectContext(b.projectId, b.model);
         // Media router: image/video requests in chat go straight to the diffusion
         // backend (never through the LLM, which can invent tool output).
         const lastUserText = [...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || '';
@@ -4088,10 +4150,11 @@ if (req.method === 'POST' && p === '/api/experts') {
               return res.end();
             }
             chatOpts.model = chatOpts.cfg.model;
-          } else if (selected.provider === 'local' && selected.id !== 'local/default') {
-            // Local model selected → route to the LocalAI provider, not the current cloud provider.
+          } else if (selected.provider === 'local') {
+            // Local model (including local/default) → route to Ollama / LocalAI.
+            // local/default resolves to KIZZY_MODEL (dolphin3) — she IS Kizzy.
             const localCfg = settings.providers?.local || {};
-            chatOpts.model = selected.id.replace(/^local\//, '');
+            chatOpts.model = selected.id === 'local/default' ? KIZZY_MODEL : selected.id.replace(/^local\//, '');
             chatOpts.cfg = {
               baseUrl: (localCfg.baseUrl || `${LOCALAI_URL}/v1`).replace(/\/$/, ''),
               apiKey: localCfg.apiKey || '',
@@ -4134,12 +4197,12 @@ if (req.method === 'POST' && p === '/api/experts') {
       // Normalize model routing same as /api/chat so a selected local model
       // goes to LocalAI instead of the current cloud provider (avoids 404s).
       const sel = catalogById(b.model);
-      if (sel && sel.provider === 'local' && sel.id !== 'local/default') {
+      if (sel && sel.provider === 'local') {
         const localCfg = settings.providers?.local || {};
         b.cfg = {
           baseUrl: (localCfg.baseUrl || `${LOCALAI_URL}/v1`).replace(/\/$/, ''),
           apiKey: localCfg.apiKey || '',
-          model: sel.id.replace(/^local\//, ''),
+          model: sel.id === 'local/default' ? KIZZY_MODEL : sel.id.replace(/^local\//, ''),
           provider: 'local',
         };
         b.model = b.cfg.model;

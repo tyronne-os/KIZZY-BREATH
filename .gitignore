@@ -45,3 +45,6 @@ data/voices-gallery/
 node_modules/
 models/qwen2.5-3b-abliterated
 data/media-index.json
+
+# Project knowledge files: private, never committed
+data/projects/
