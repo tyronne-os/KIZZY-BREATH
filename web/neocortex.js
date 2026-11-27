@@ -14,7 +14,7 @@
     { key: 'consciousness', label: 'CONSCIOUSNESS', icon: '✨', region: 'Self-model' },
   ];
   const PRIV = { open: 'Shares freely', asked: 'Only if it comes up', secret: 'Secret: feels it, never tells', off: 'Off: stored, not in her mind' };
-  const POS = { joy: 'pos', love: 'love', desire: 'love', pride: 'pos', calm: 'pos', gratitude: 'pos', curiosity: 'neu', longing: 'love', surprise: 'neu' };
+  const POS = { joy: 'pos', love: 'love', desire: 'love', pride: 'pos', calm: 'pos', gratitude: 'pos', curiosity: 'neu', curious: 'neu', longing: 'love', surprise: 'neu', determined: 'pos', excited: 'pos', playful: 'pos', focused: 'neu' };
   const tone = (e) => POS[e] || (e ? 'neg' : 'neu');
   const N = { data: null, trees: [], emotions: [], open: null, dirty: false, lastEvent: 0, timer: null, pos: {}, scale: 1 };
   const q = (s, r = document) => r.querySelector(s);

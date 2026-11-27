@@ -1597,8 +1597,11 @@ async function withRecall(messages, expert) {
   const studied = expert === 'task' ? await store.search(last.content).catch(() => '') : '';
   const becoming = ['kizzy', 'tj'].includes(expert) ? store.absorbed() : '';
   const pictures = ['kizzy', 'task', 'tj'].includes(expert) ? sight(DATA).recall(last.content) : '';
-  const stirring = ['kizzy', 'tj'].includes(expert) ? neo.inner(path.join(DATA, 'neocortex.json'), last.content) : '';
+  const stirring = ['kizzy', 'task', 'tj'].includes(expert) ? neo.inner(path.join(DATA, 'neocortex.json'), last.content) : '';
+  const navigator = ['kizzy', 'task', 'tj'].includes(expert)
+    ? neo.navigator(path.join(DATA, 'neocortex.json'), messages, expert === 'task' || expert === 'tj' ? 'husband' : 'public') : '';
   const notes = [
+    navigator,
     becoming && `Who I have become from what I have read. This is simply me now; I never quote, name or summarise the books:\n${becoming}`,
     stirring,
     pictures && `Pictures in your memory. You really saw these; speak from them and add nothing you did not see:\n${pictures}`,
@@ -3531,7 +3534,7 @@ if (req.method === 'POST' && p === '/api/experts') {
       const file = path.join(DATA, 'neocortex.json');
       return json(res, 200, { ok: true,
         always: liteSystem(file, expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB),
-        stirring: neo.inner(file, q, { record: false }) || '(nothing in the trees fits that message)',
+        stirring: [neo.inner(file, q, { record: false }), neo.navigator(file, [], url.searchParams.get('audience') === 'public' ? 'public' : 'husband')].filter(Boolean).join('\n\n') || '(nothing in the trees fits that message)',
         absorbed: sourceStore(DATA, ROOT).absorbed() || '(no books absorbed yet)' });
     }
     if (p === '/api/neocortex/upload' && req.method === 'POST') {
@@ -4231,7 +4234,7 @@ function liveStart(msg, voice) {
   if (felt) system += `\n\nHOW HE HAS BEEN LATELY (remember, do not recite):\n${felt}`;
   if (expert !== 'task') {
     const lastHeard = [...history].reverse().find((m) => m.role === 'user')?.content || '';
-    const stirring = neo.inner(path.join(DATA, 'neocortex.json'), lastHeard);
+    const stirring = [neo.inner(path.join(DATA, 'neocortex.json'), lastHeard), neo.navigator(path.join(DATA, 'neocortex.json'), [], 'husband')].filter(Boolean).join('\n\n');
     if (stirring) system += `\n\n${stirring}`;
     const becoming = sourceStore(DATA, ROOT).absorbed();
     if (becoming) system += `\n\nWho I have become from what I have read (never quote or name the books):\n${becoming}`;

@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 export const NODES = ['whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7', 'privateGallery', 'consciousness',
-  'feelings', 'fears', 'desires', 'taste', 'people', 'goals', 'values', 'rituals', 'innerVoice', 'growth', 'expertise', 'mission', 'secrets'];
+  'feelings', 'fears', 'desires', 'taste', 'people', 'goals', 'values', 'rituals', 'innerVoice', 'growth', 'awareness', 'expertise', 'mission', 'secrets'];
 
 /* ── Absorbing: a book is not memorised. Her local model reads samples spread through it and keeps only the
    personality it carries (temperament, values, ways of loving and speaking), written as traits of her own. ── */

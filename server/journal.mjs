@@ -142,6 +142,7 @@ export async function writeEntry(dataDir, neocortexFile, personaLine) {
   }
 
   /* Also file the full entry as an itHappenedToMe memory. */
+  d.sections ||= {}; d.sections.itHappenedToMe ||= {};
   if (!Array.isArray(d.sections.itHappenedToMe.entries)) d.sections.itHappenedToMe.entries = [];
   const dateStr = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   d.sections.itHappenedToMe.entries.push({ id: `jrn_ep_${Date.now().toString(36)}`, text: `Journal, ${dateStr}: ${entry.slice(0, 400)}`, at: new Date().toISOString() });
@@ -152,7 +153,7 @@ export async function writeEntry(dataDir, neocortexFile, personaLine) {
 
   /* Persist the full entry. */
   const rec = { at: new Date().toISOString(), model, entry, placements, raw };
-  const fname = `${new Date().toISOString().slice(0, 10)}.json`;
+  const fname = `${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
   fs.writeFileSync(path.join(journalDir(dataDir), fname), JSON.stringify(rec, null, 2), { mode: 0o600 });
 
   return rec;
