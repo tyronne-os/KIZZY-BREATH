@@ -19,6 +19,7 @@ import * as crewAgent from './crew.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
+import { vultrLive } from './vultr-live.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
@@ -1960,12 +1961,10 @@ function readStudio() { try { return JSON.parse(fs.readFileSync(STUDIO_FILE, 'ut
 
 
 
-/* ── PersonaPlex throat: voice tunnel address from this run's tunnel info; local relay on :8098 ── */
+/* ── Kizzy Live: one Vultr GPU server, up only while used (server/vultr-live.mjs); call relay on :8098 ── */
 var throatUrl = ''; // var: read by the key installer above before this line runs
-async function refreshThroat() {
-  try { const d = await discoverKaggleTunnel({ apply: false }); throatUrl = (d.ok && d.info?.voice_url) || ''; } catch {}
-  return throatUrl;
-}
+let kizzyLiveInst = null;
+const kizzyLive = () => (kizzyLiveInst ||= vultrLive({ dataDir: DATA, root: ROOT }));
 /* ── Kizzy Rhythm wiring ── */
 let rhythmInst = null;
 function rhythmApi() {
@@ -1979,7 +1978,8 @@ function rhythmApi() {
   };
   rhythmInst = kizzyRhythm({
     dataDir: DATA,
-    startStoryville: () => post('/api/kaggle/power', { action: 'start', reason: 'home-prep' }, 60000),
+    /* A paid server never starts by itself: the prep window only renders the free queue. */
+    startStoryville: async () => ({ ok: false, error: 'Kizzy Live bills by the hour, so it waits for you to start it' }),
     /* Free engines only: a still on the image Space, then Wan 2.2 animates it. Never the paid flagship. */
     render: async (q) => {
       const img = await post('/api/diffusion/generate', { prompt: q.prompt, width: 1024, height: 576, project: 'lulu-white' });
@@ -4366,11 +4366,13 @@ if (req.method === 'POST' && p === '/api/experts') {
       return json(res, 200, { ok: true, result: r.result?.value ?? null });
     }
 
-    if (req.method === 'GET' && p === '/api/throat') {
-      await refreshThroat();
-      let health = null;
-      if (throatUrl) { try { health = await (await fetch(`${throatUrl}/throat/health`, { signal: AbortSignal.timeout(8000) })).json(); } catch {} }
-      return json(res, 200, { ok: true, voiceUrl: throatUrl ? 'set' : '', ready: !!health?.personaplex, health, relay: 'http://127.0.0.1:8098/' });
+    /* /api/gpu, not /api/live: the older voice Space already owns /api/live/*. */
+    if (req.method === 'GET' && p === '/api/gpu') return json(res, 200, kizzyLive().status());
+    if (req.method === 'POST' && (p === '/api/gpu/start' || p === '/api/gpu/stop')) {
+      try {
+        const b = await body(req);
+        return json(res, 200, p.endsWith('start') ? await kizzyLive().start(b) : await kizzyLive().stop('you asked'));
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
 
     /* Kizzy Rhythm: Task Mode / TJ Mode by the clock, home time, prep window, Lulu render queue. */
@@ -4680,7 +4682,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
-  if (PORT === 8099) { throatRelay({ voiceUrl: () => throatUrl }); setInterval(refreshThroat, 60000).unref(); refreshThroat(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
+  if (PORT === 8099) { throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);

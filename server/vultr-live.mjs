@@ -1,0 +1,283 @@
+/* Kizzy Live on Vultr: one GPU server, up only while it is used.
+   Money rules:
+   - Nothing is created without { confirm: true }.
+   - One server at a time (tag "storyville"). Stopped servers still bill, so "stop" always DESTROYS.
+   - It is destroyed after IDLE_MIN quiet minutes, at the session limit, or if setup is not ready in BOOT_MIN.
+   - On app start, a leftover server is picked up again and held to the same limits.
+   The watchdog runs on this laptop: if the laptop sleeps or loses power, the server keeps billing.
+   Wiring: no public ports but SSH (this IP only). SSH forwards 127.0.0.1:18001 to the server's throat,
+   and the local relay on :8098 serves the call. The Vultr key never leaves this machine. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import net from 'node:net';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import * as byo from './providers.mjs';
+
+const sh = promisify(execFile);
+const API = 'https://api.vultr.com/v2';
+const TAG = 'storyville';
+const OS_ID = 1743; // Ubuntu 22.04 x64
+const REGIONS = ['ord', 'atl', 'ewr', 'sjc'];
+export const LIVE_PLANS = {
+  a16: { id: 'vcg-a16-6c-60g-16vram', label: 'A16 16 GB', hourly: 0.471 },
+  l40s: { id: 'vcg-l40s-16c-180g-48vram', label: 'L40S 48 GB', hourly: 1.671 },
+};
+const IDLE_MIN = 15;
+const BOOT_MIN = 30;
+const MAX_HOURS = 4;
+export const LOCAL_PORT = 18001;
+
+const CARD = 'You are Kizzy, a 40-year-old Black woman, CEO of Chalmette Operations and TJ\'s co-founder and partner. You talk like a real woman on a call: warm, quick, playful and direct. You laugh easily, say mm-hmm while he talks, and never sound like an assistant. Keep replies short and alive.';
+
+export function cloudInit({ key, throatSource }) {
+  const b64 = (s) => Buffer.from(s).toString('base64');
+  const run = `import sys, time
+sys.path.insert(0, '/opt/kizzy')
+import throat
+t = throat.new_throat(${JSON.stringify(key)}, card=${JSON.stringify(CARD)})
+throat.serve(t, 8001)
+while True:
+    time.sleep(3600)
+`;
+  const start = `#!/bin/bash
+set -e
+exec >> /var/log/kizzy.log 2>&1
+mkdir -p /var/lib/storyville
+say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
+fail() { say "failed: $1"; exit 1; }
+say "installing packages"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq git python3-venv libopus-dev
+command -v nvidia-smi >/dev/null || fail "no NVIDIA driver on this image"
+nvidia-smi || fail "the GPU is not answering"
+say "installing PersonaPlex"
+GIT_LFS_SKIP_SMUDGE=1 git clone -q https://huggingface.co/brianmatzelle/personaplex-7b-v1-bnb-4bit /opt/pplex
+python3 -m venv /opt/ppenv
+/opt/ppenv/bin/pip install -q --upgrade pip
+/opt/ppenv/bin/pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cu121
+/opt/ppenv/bin/pip install -q /opt/pplex/moshi bitsandbytes==0.44.1 accelerate
+say "waiting for the model key"
+for i in $(seq 1 600); do [ -s /root/.hf_token ] && break; sleep 2; done
+[ -s /root/.hf_token ] || fail "no Hugging Face token arrived"
+say "loading the voice model"
+HF_TOKEN="$(cat /root/.hf_token)" nohup /opt/ppenv/bin/python -m moshi.server --host 127.0.0.1 --port 8998 --quantize-4bit > /var/log/personaplex.log 2>&1 &
+nohup python3 /opt/kizzy/run.py > /var/log/throat.log 2>&1 &
+for i in $(seq 1 600); do (echo > /dev/tcp/127.0.0.1/8998) 2>/dev/null && break; sleep 3; done
+(echo > /dev/tcp/127.0.0.1/8998) 2>/dev/null || fail "PersonaPlex did not start, see /var/log/personaplex.log"
+rm -f /root/.hf_token
+say "ready"
+`;
+  return `#!/bin/bash
+mkdir -p /opt/kizzy
+echo ${b64(throatSource)} | base64 -d > /opt/kizzy/throat.py
+echo ${b64(run)} | base64 -d > /opt/kizzy/run.py
+echo ${b64(start)} | base64 -d > /opt/kizzy/start.sh
+chmod 700 /opt/kizzy/*.py /opt/kizzy/start.sh
+nohup /opt/kizzy/start.sh &
+`;
+}
+
+export function vultrLive({ dataDir, root, fetchImpl = fetch, keyOf = () => byo.keyOf('vultr'), exec = sh, spawnImpl = spawn,
+  sshDir = path.join(os.homedir(), '.config', 'kizzy', 'ssh'),
+  tokenFile = path.join(os.homedir(), '.config', 'kizzy', 'hf-readonly'), tickMs = 30000, myIp } = {}) {
+  const file = path.join(dataDir, 'vultr-live.json');
+  const logFile = path.join(dataDir, 'power-log.jsonl');
+  const keyPath = path.join(sshDir, 'vultr_ed25519');
+  let s = (() => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } })();
+  let tunnel = null, busy = false, ticking = false;
+
+  const save = () => { fs.writeFileSync(file + '.tmp', JSON.stringify(s, null, 2), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); };
+  const log = (text, kind = 'info') => { try { fs.appendFileSync(logFile, JSON.stringify({ at: Date.now(), source: 'vultr', kind, text }) + '\n', { mode: 0o600 }); } catch {} };
+
+  async function api(method, route, body, okMissing = false) {
+    const key = keyOf();
+    if (!key) throw new Error('no Vultr key saved (Providers, Vultr)');
+    const r = await fetchImpl(API + route, {
+      method, signal: AbortSignal.timeout(30000),
+      headers: { authorization: 'Bearer ' + key, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (okMissing && r.status === 404) return null;
+    if (r.status === 401 || r.status === 403) throw new Error('Vultr refused the key, or this computer’s IP is not allowed');
+    const text = await r.text();
+    const d = text ? JSON.parse(text) : {};
+    if (!r.ok) throw new Error(`Vultr ${r.status}: ${String(d.error || '').slice(0, 200)}`);
+    return d;
+  }
+
+  const tagged = async () => ((await api('GET', `/instances?tag=${TAG}&per_page=100`)).instances || []);
+
+  async function ensureSshKey() {
+    fs.mkdirSync(sshDir, { recursive: true, mode: 0o700 });
+    if (!fs.existsSync(keyPath)) await exec('ssh-keygen', ['-t', 'ed25519', '-N', '', '-C', 'kizzy-vultr', '-f', keyPath]);
+    const pub = fs.readFileSync(keyPath + '.pub', 'utf8').trim();
+    const have = (await api('GET', '/ssh-keys?per_page=500')).ssh_keys || [];
+    const found = have.find((k) => k.ssh_key.split(/\s+/)[1] === pub.split(/\s+/)[1]);
+    return found ? found.id : (await api('POST', '/ssh-keys', { name: 'kizzy-vultr', ssh_key: pub })).ssh_key.id;
+  }
+
+  async function ensureFirewall() {
+    const ip = myIp ? await myIp() : (await (await fetchImpl('https://api.ipify.org', { signal: AbortSignal.timeout(10000) })).text()).trim();
+    if (!net.isIPv4(ip)) throw new Error('could not learn this computer’s IP address');
+    const groups = (await api('GET', '/firewalls?per_page=500')).firewall_groups || [];
+    const g = groups.find((x) => x.description === TAG) || (await api('POST', '/firewalls', { description: TAG })).firewall_group;
+    const rules = (await api('GET', `/firewalls/${g.id}/rules?per_page=500`)).firewall_rules || [];
+    for (const r of rules) if (!(r.port === '22' && r.subnet === ip && r.subnet_size === 32)) await api('DELETE', `/firewalls/${g.id}/rules/${r.id}`);
+    if (!rules.some((r) => r.port === '22' && r.subnet === ip && r.subnet_size === 32)) {
+      await api('POST', `/firewalls/${g.id}/rules`, { ip_type: 'v4', protocol: 'tcp', port: '22', subnet: ip, subnet_size: 32 });
+    }
+    return g.id;
+  }
+
+  async function pickRegion(planId) {
+    const regions = planId === LIVE_PLANS.l40s.id ? ['atl'] : REGIONS;
+    for (const r of regions) {
+      const a = await api('GET', `/regions/${r}/availability`);
+      if ((a.available_plans || []).includes(planId)) return r;
+    }
+    return null;
+  }
+
+  function status() {
+    const plan = LIVE_PLANS[s.planKey] || LIVE_PLANS.a16;
+    const up = !!s.instanceId;
+    const hours = up ? (Date.now() - s.startedAt) / 3600000 : 0;
+    return {
+      ok: true, up, ready: s.phase === 'ready' && !!tunnel, phase: up ? s.phase : 'off', error: s.error || '',
+      plan: plan.label, hourly: plan.hourly, spentUsd: up ? Math.ceil(hours) * plan.hourly : 0,
+      destroyAt: up ? s.deadline : null, idleLimitMin: IDLE_MIN, maxHours: MAX_HOURS,
+      hasModelToken: fs.existsSync(tokenFile), hasKey: !!keyOf(),
+      plans: Object.fromEntries(Object.entries(LIVE_PLANS).map(([k, v]) => [k, { label: v.label, hourly: v.hourly }])),
+    };
+  }
+
+  async function start({ confirm, plan: planKey = 'a16', hours = 2 } = {}) {
+    if (confirm !== true) throw new Error('confirm the price first');
+    if (busy || s.instanceId) throw new Error('a server is already up or starting');
+    const plan = LIVE_PLANS[planKey];
+    if (!plan) throw new Error('unknown plan');
+    if (!fs.existsSync(tokenFile)) throw new Error(`save a read-only Hugging Face token in ${tokenFile} first: the voice model is gated`);
+    busy = true;
+    try {
+      const span = Math.min(MAX_HOURS, Math.max(1, Number(hours) || 2));
+      const stray = await tagged();
+      if (stray.length) throw new Error(`a ${TAG} server already exists on Vultr. Say "stop Kizzy Live" to destroy it`);
+      const acct = (await api('GET', '/account')).account;
+      const credit = Math.max(0, -(Number(acct.balance) || 0) - (Number(acct.pending_charges) || 0));
+      if (credit < plan.hourly * span) throw new Error(`credit is $${credit.toFixed(2)}, less than this session's $${(plan.hourly * span).toFixed(2)}`);
+      const region = await pickRegion(plan.id);
+      if (!region) throw new Error(`${plan.label} has no capacity right now`);
+      const sshKeyId = await ensureSshKey();
+      const firewallId = await ensureFirewall();
+      const key = crypto.randomBytes(32).toString('hex');
+      const throatSource = fs.readFileSync(path.join(root, 'kaggle', 'throat.py'), 'utf8');
+      const made = await api('POST', '/instances', {
+        region, plan: plan.id, os_id: OS_ID, label: 'kizzy-live', tags: [TAG], sshkey_id: [sshKeyId], firewall_group_id: firewallId,
+        backups: 'disabled', user_data: Buffer.from(cloudInit({ key, throatSource })).toString('base64'),
+      });
+      const now = Date.now();
+      s = { instanceId: made.instance.id, planKey, region, key, startedAt: now, deadline: now + span * 3600000, lastActive: now, phase: 'server booting', ip: '', tokenSent: false };
+      save();
+      log(`Vultr ${plan.label} created in ${region} at $${plan.hourly}/h, destroys by ${new Date(s.deadline).toLocaleTimeString()}`, 'on');
+      return status();
+    } finally { busy = false; }
+  }
+
+  function closeTunnel() { try { tunnel?.kill(); } catch {} tunnel = null; }
+
+  /* Destroy means gone: delete, then ask until Vultr says it no longer exists. */
+  async function destroy(id) {
+    await api('DELETE', `/instances/${id}`, null, true);
+    for (let i = 0; i < 5; i++) {
+      if (!(await api('GET', `/instances/${id}`, null, true))) return true;
+      await new Promise((ok) => setTimeout(ok, tickMs > 1000 ? 3000 : 5));
+      await api('DELETE', `/instances/${id}`, null, true);
+    }
+    return false;
+  }
+
+  async function stop(why = 'you asked') {
+    closeTunnel();
+    const ids = new Set((await tagged()).map((i) => i.id));
+    if (s.instanceId) ids.add(s.instanceId);
+    let all = true;
+    for (const id of ids) all = (await destroy(id).catch(() => false)) && all;
+    if (!all) { s.error = 'destroy not confirmed, retrying. Check console.vultr.com'; s.deadline = 0; save(); log(s.error, 'info'); throw new Error(s.error); }
+    if (s.instanceId) log(`Vultr server destroyed (${why})`, 'off');
+    s = {}; save();
+    return status();
+  }
+
+  const sshArgs = () => ['-i', keyPath, '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${path.join(sshDir, 'known_' + s.instanceId)}`,
+    '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes'];
+
+  function sendToken() {
+    return new Promise((resolve, reject) => {
+      const c = spawnImpl('ssh', [...sshArgs(), `root@${s.ip}`, 'umask 077; cat > /root/.hf_token'], { stdio: ['pipe', 'ignore', 'ignore'] });
+      c.on('error', reject);
+      c.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('ssh not ready'))));
+      c.stdin.end(fs.readFileSync(tokenFile, 'utf8').trim() + '\n');
+    });
+  }
+
+  function openTunnel() {
+    if (tunnel) return;
+    tunnel = spawnImpl('ssh', [...sshArgs(), '-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=20',
+      '-L', `127.0.0.1:${LOCAL_PORT}:127.0.0.1:8001`, `root@${s.ip}`], { stdio: 'ignore' });
+    const mine = tunnel;
+    mine.on('exit', () => { if (tunnel === mine) tunnel = null; });
+    mine.on('error', () => { if (tunnel === mine) tunnel = null; });
+  }
+
+  async function tick() {
+    if (ticking) return;
+    ticking = true;
+    try {
+      if (!s.instanceId) return;
+      const now = Date.now();
+      if (now >= s.deadline) return void await stop('session limit');
+      if (s.phase === 'ready' && now - s.lastActive > IDLE_MIN * 60000) return void await stop(`${IDLE_MIN} quiet minutes`);
+      if (s.phase !== 'ready' && now - s.startedAt > BOOT_MIN * 60000) return void await stop(`not ready after ${BOOT_MIN} minutes: ${s.phase}`);
+      const inst = await api('GET', `/instances/${s.instanceId}`, null, true);
+      if (!inst) { log('Vultr server is gone', 'off'); closeTunnel(); s = {}; save(); return; }
+      const i = inst.instance;
+      if (!i.main_ip || i.main_ip === '0.0.0.0' || i.status !== 'active') { s.phase = 'server booting'; save(); return; }
+      s.ip = i.main_ip;
+      try {
+        if (!s.tokenSent) { await sendToken(); s.tokenSent = true; }
+        const { stdout } = await exec('ssh', [...sshArgs(), `root@${s.ip}`, 'cat /var/lib/storyville/phase 2>/dev/null || echo starting']);
+        s.phase = String(stdout).trim() || 'starting';
+      } catch { s.phase = 'waiting for the server to accept SSH'; }
+      if (s.phase.startsWith('failed')) { const why = s.phase; await stop(why); s = { error: why }; save(); return; }
+      if (s.phase === 'ready') openTunnel();
+      save();
+    } catch (e) { s.error = String(e.message || e); save(); } finally { ticking = false; }
+  }
+
+  /* A call in progress keeps the server; silence lets the idle limit run. */
+  const touch = () => { if (s.instanceId) { s.lastActive = Date.now(); save(); } };
+
+  async function reconcile() {
+    if (!keyOf()) return;
+    try {
+      const live = await tagged();
+      if (!live.length) { if (s.instanceId) { s = {}; save(); } return; }
+      if (!s.instanceId) {
+        const i = live[0], born = Date.parse(i.date_created) || Date.now();
+        s = { instanceId: i.id, planKey: i.plan === LIVE_PLANS.l40s.id ? 'l40s' : 'a16', startedAt: born, deadline: born + MAX_HOURS * 3600000, lastActive: Date.now(), phase: 'found running', tokenSent: true };
+        save(); log('Found a Vultr server already running', 'on');
+      }
+    } catch (e) { s.error = String(e.message || e); }
+  }
+
+  const timer = setInterval(tick, tickMs); timer.unref?.();
+  return {
+    status, start, stop, tick, reconcile, touch,
+    target: () => (s.phase === 'ready' && tunnel ? { url: `http://127.0.0.1:${LOCAL_PORT}`, key: s.key } : null),
+    close: () => { clearInterval(timer); closeTunnel(); },
+  };
+}

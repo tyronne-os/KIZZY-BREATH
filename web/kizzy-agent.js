@@ -358,10 +358,12 @@
     let m = t.match(/^(?:open|show|go to|pull up)(?: me)?(?: the| my)? (settings|utilities|vultr|vulture|beryl|studio|preview|projects|brain|staff|chats|chat)$/);
     if (m) { if (/^(projects|brain|staff|chats|chat)$/.test(m[1])) setFlat(false); if (m[1] === 'preview' && !document.body.classList.contains('stage-idle')) return done('Preview is already open.'); press(OPEN[m[1]]); return done('Here you go.'); }
     if (/^(hide|close) (the )?preview$/.test(t)) { if (!document.body.classList.contains('stage-idle')) press('#stageToggle'); return done('Closed.'); }
-    if (/^(stop|shut down|turn off) (storyville|kaggle)$/.test(t)) { press('#storyvilleStop'); return done('Stopping Storyville.'); }
-    if (/^(start|turn on|wake up) (storyville|kaggle)$/.test(t)) {
-      try { await post('/api/kaggle/power', { action: 'start', reason: 'voice' }); return done('Storyville is warming up.'); }
-      catch (e) { return done('Storyville would not start: ' + e.message); }
+    if (/^(stop|shut down|turn off|destroy|kill) (kizzy live|live voice|the live server|the server|vultr|storyville)$/.test(t)) {
+      try { await liveStop(); return done('Stopped. The server is destroyed.'); } catch (e) { return done('I could not stop it: ' + e.message); }
+    }
+    if (/^(start|turn on|wake up|launch) (kizzy live|live voice|the live server|the server|vultr|storyville)$/.test(t)) return done(await liveAsk());
+    if (/^(confirm|yes|do it|go ahead)$/.test(t) && Date.now() < L.askUntil) {
+      try { await liveStart(); return done('Starting. The first time takes a while.'); } catch (e) { return done('It would not start: ' + e.message); }
     }
     m = t.match(/^(chat|image|video|code) mode$/);
     if (m) { press(m[1] === 'code' ? '#kcCode' : `.ckind[data-create="${m[1]}"]`); return done(m[1] + ' mode.'); }
@@ -420,7 +422,6 @@
       <div class="kzRow"><label>Work</label><input type="time" id="kzWs" value="${c.work.start}" /><span>to</span><input type="time" id="kzWe" value="${c.work.end}" /></div>
       <div class="kzRow kzDays">${DAYS.map((d, i) => `<button class="${c.work.days.includes(i) ? 'on' : ''}" data-day="${i}">${d}</button>`).join('')}</div>
       <div class="kzRow"><label>Usually home</label><input type="time" id="kzHd" value="${c.homeDefault}" /><label>Prep</label><input type="number" id="kzLead" min="5" max="180" value="${c.prepLeadMin}" /><span>min</span></div>
-      <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzWarm" ${c.warmStoryville ? 'checked' : ''}/> Warm Storyville in prep</label></div>
       <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzOff" ${c.offlineWan ? 'checked' : ''}/> Offline mode: keep rendering on Wan while I'm away</label></div>
       <div class="kzRow kzHead"><b>Lulu White queue</b><span>${st.rendering ? 'rendering…' : 'runs in prep and TJ Mode · free engines only'}</span></div>
       <div class="kzRow"><select id="kzKind"><option value="image">Image</option><option value="clip">Clip (image → Wan)</option></select><input id="kzPrompt" placeholder="Describe the shot" /><button id="kzAdd">Add</button></div>
@@ -458,18 +459,53 @@
     if (id === 'kzWs' || id === 'kzWe') cfg({ work: { start: $q('#kzWs').value, end: $q('#kzWe').value } });
     if (id === 'kzHd') cfg({ homeDefault: e.target.value });
     if (id === 'kzLead') cfg({ prepLeadMin: Number(e.target.value) });
-    if (id === 'kzWarm') cfg({ warmStoryville: e.target.checked });
     if (id === 'kzOff') cfg({ offlineWan: e.target.checked });
+  });
+  /* ── Kizzy Live on Vultr: paid by the hour, so starting always asks first ── */
+  var L = { st: null, askUntil: 0 };
+  const liveBar = document.createElement('div');
+  liveBar.id = 'kzLive';
+  liveBar.innerHTML = '<span class="kzDot"></span><span id="kzLiveText">KIZZY LIVE</span><button type="button" class="btn ghost" id="kzLiveBtn">Start</button>';
+  document.querySelector('#stageStrip .center-actions')?.append(liveBar);
+  const price = () => `$${(L.st?.hourly ?? 0.471).toFixed(2)} an hour`;
+  async function liveRefresh() {
+    try { L.st = await (await fetch('/api/gpu')).json(); } catch { return; }
+    const st = L.st, asking = Date.now() < L.askUntil;
+    liveBar.dataset.state = st.ready ? 'ready' : st.up ? 'starting' : 'off';
+    liveBar.title = st.error || `${st.plan} on Vultr, ${price()}. Destroyed after ${st.idleLimitMin} quiet minutes.`;
+    const text = st.up ? `KIZZY LIVE · ${st.ready ? 'ready' : st.phase} · ~$${st.spentUsd.toFixed(2)}`
+      : st.error ? `KIZZY LIVE · ${st.error.slice(0, 70)}` : 'KIZZY LIVE · off';
+    liveBar.querySelector('#kzLiveText').textContent = text;
+    liveBar.querySelector('#kzLiveBtn').textContent = st.up ? 'Stop' : asking ? `Confirm ${price()}` : 'Start';
+  }
+  async function liveStart() {
+    L.askUntil = 0;
+    await post('/api/gpu/start', { confirm: true, plan: 'a16', hours: 2 });
+    await liveRefresh();
+  }
+  async function liveStop() { L.askUntil = 0; await post('/api/gpu/stop', {}); await liveRefresh(); }
+  async function liveAsk() {
+    L.askUntil = Date.now() + 45000;
+    await liveRefresh();
+    return `That starts a Vultr server at ${price()}, two hours at most. Say confirm, or press the button.`;
+  }
+  liveBar.querySelector('#kzLiveBtn').addEventListener('click', async () => {
+    try {
+      if (L.st?.up) await liveStop();
+      else if (Date.now() < L.askUntil) await liveStart();
+      else await liveAsk();
+    } catch (e) { toast(e.message, 'err'); liveRefresh(); }
   });
   $q('#kzCall').addEventListener('click', async () => {
     try {
-      const d = await (await fetch('/api/throat')).json();
-      if (!d.voiceUrl) return say('My live voice is not up. Start Storyville and give it a few minutes to load PersonaPlex.');
-      if (!d.ready) return say('PersonaPlex is still loading on Kaggle. Try again in a minute.');
-      if (K.on) stop(); // one microphone at a time
-      window.open(d.relay, 'kizzy-live-call', 'width=560,height=820');
+      await liveRefresh();
+      if (L.st.ready) { if (K.on) stop(); window.open('http://127.0.0.1:8098/', 'kizzy-live-call', 'width=560,height=820'); return; }
+      if (L.st.up) return say(`Kizzy Live is still getting ready: ${L.st.phase}.`);
+      say(await liveAsk());
     } catch (e) { toast(e.message, 'err'); }
   });
+  setInterval(liveRefresh, 15000);
+  setTimeout(liveRefresh, 1200);
   const closePop = () => { $q('#kzPop').hidden = true; };
   $q('#kzGear').addEventListener('click', () => { const p = $q('#kzPop'); p.hidden = !p.hidden; if (!p.hidden) renderPop(); });
   $q('#kzClose').addEventListener('click', closePop);

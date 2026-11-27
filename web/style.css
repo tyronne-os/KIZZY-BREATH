@@ -1379,3 +1379,10 @@ body.kz-flat #kzName{display:block}
 #berylLight{order:-2;margin-right:auto}
 #storyville{order:98;margin-left:auto}
 #storyvilleBtns{order:99}
+
+/* Kizzy Live on Vultr replaces the Kaggle indicator, flush right */
+body.kz-claude #storyville,body.kz-claude #storyvilleBtns{display:none!important}
+#kzLive{order:98;margin-left:auto;display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.04em;color:var(--muted);white-space:nowrap}
+#kzLive .kzDot{width:8px;height:8px;border-radius:50%;background:#7f2d2d}
+#kzLive[data-state=starting] .kzDot{background:#d69e2e}
+#kzLive[data-state=ready] .kzDot{background:#22c55e;box-shadow:0 0 8px #22c55e}
