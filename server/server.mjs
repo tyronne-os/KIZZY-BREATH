@@ -1885,6 +1885,32 @@ async function serveStatic(res, pathname) {
 }
 
 const STUDIO_FILE = path.join(DATA, 'studio.json');
+
+/* Everything rendered or edited here is copied to the private HF vault (tools/vault_backup.py). */
+const vaultBackup = { running: false, seen: 0, at: null, last: null };
+function newestRender() {
+  let newest = 0;
+  for (const d of [path.join(ROOT, 'diffusion', 'outputs'), path.join(ROOT, 'diffusion', 'outputs', 'beryl', 'outputs'), STUDIO_FILE]) {
+    try { newest = Math.max(newest, fs.statSync(d).mtimeMs); } catch {}
+  }
+  return newest;
+}
+async function backupToVault(force = false) {
+  const newest = newestRender();
+  if (vaultBackup.running || (!force && (newest <= vaultBackup.seen || Date.now() - newest < 30000))) return vaultBackup;
+  vaultBackup.running = true;
+  try {
+    const r = await promisify(execFile)('python3', [path.join(ROOT, 'tools', 'vault_backup.py')], { timeout: 1800000 });
+    vaultBackup.last = JSON.parse(String(r.stdout).trim().split('\n').pop());
+    vaultBackup.seen = newest;
+  } catch (e) {
+    vaultBackup.last = { ok: false, error: String(e.stderr || e.message || e).slice(-200) };
+    console.warn(`[backup] ${vaultBackup.last.error}`);
+  }
+  vaultBackup.at = new Date().toISOString();
+  vaultBackup.running = false;
+  return vaultBackup;
+}
 function readStudio() { try { return JSON.parse(fs.readFileSync(STUDIO_FILE, 'utf8')); } catch { return {}; } }
 
 /* ────────────────────────── router ────────────────────────── */
@@ -2709,6 +2735,10 @@ const server = http.createServer(async (req, res) => {
         standard: space === 'RUNNING' ? { state: 'ready', detail: 'Beryl Space is running.' }
           : /BUILDING|STARTING|SLEEPING/.test(space) ? { state: 'starting', detail: `Beryl Space: ${space.toLowerCase()}` }
           : { state: 'fault', detail: `Beryl Space: ${space.toLowerCase()}` } });
+    }
+    if (p === '/api/beryl/backup') {
+      if (req.method === 'POST') await backupToVault(true);
+      return json(res, 200, { ok: true, ...vaultBackup });
     }
     if (p === '/api/studio' && req.method === 'GET') {
       return json(res, 200, { ok: true, projects: readStudio(), workspace: path.resolve(settings.workspace || os.homedir()) });
@@ -4268,6 +4298,10 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
+  if (PORT === 8099) { // only the real IDE backs up, never a test copy
+    setTimeout(() => backupToVault(), 40000);
+    setInterval(() => backupToVault(), 90000);
+  }
   setTimeout(() => sourceStore(DATA, ROOT).resume(), 5000); // finish reading anything interrupted
   /* Her memory goes to the private Hugging Face store when it has changed, at most every 15 minutes. */
   let backedUp = Date.now();
