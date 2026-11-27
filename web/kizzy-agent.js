@@ -34,6 +34,12 @@
     </div>
     <div class="kzPop" id="kzPop" hidden></div>`;
   document.body.append(el);
+  $q('#kzPop').innerHTML = `
+    <div class="kzType">
+      <textarea id="kzText" rows="2" placeholder="Type to Kizzy: anything you'd rather not say out loud (Enter sends, Shift+Enter new line)"></textarea>
+      <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzSilent" checked /> Reply silently (text only)</label><button id="kzTextSend">Send</button></div>
+    </div>
+    <div id="kzPopBody"></div>`;
   document.body.classList.add('kz-float');
   const pos = JSON.parse(localStorage.getItem('kzPos') || 'null');
   if (pos) { el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
@@ -183,7 +189,7 @@
     try { autosize(); } catch {}
     i.dispatchEvent(new Event('input'));
   }
-  async function handle(raw) {
+  async function handle(raw, opts = {}) {
     const text = raw.replace(/^(hey |okay |ok )?kizzy[,.]?\s*/i, '').trim();
     const t = text.toLowerCase().replace(/[.!?,]+$/g, '').trim();
     if (!t) return;
@@ -214,11 +220,14 @@
     const h = await post('/api/rhythm/hear', { text }).catch(() => ({ handled: false }));
     if (h.handled) {
       if (h.status) apply(h.status, true);
-      return say(h.say || 'Done.');
+      return opts.silent ? caption(h.say || 'Done.', 9000) : say(h.say || 'Done.');
     }
     if (S.streaming) { put(text, true); return caption('Queued in the box: she is still answering', 4000); }
     put(text);
-    return send();
+    if (!opts.silent) return send();
+    const auto = document.getElementById('autoSpeak'), was = auto?.checked;
+    if (auto) auto.checked = false;
+    try { await send(); } finally { if (auto) auto.checked = was; }
   }
 
   /* ── Rhythm: mode, home time, prep ── */
@@ -257,7 +266,7 @@
     const st = K.rh; if (!st) return;
     const c = st.settings;
     const q = st.queue.slice().reverse();
-    $q('#kzPop').innerHTML = `
+    $q('#kzPopBody').innerHTML = `
       <div class="kzRow kzHead"><b>${st.mode === 'tj' ? 'TJ Mode' : 'Task Mode'}</b><span>${esc(st.why)}${st.next ? ` · changes ${clock(st.next)}` : ''}</span></div>
       <div class="kzRow"><button data-mode="task">Task</button><button data-mode="tj">TJ</button><button data-mode="schedule">Follow schedule</button></div>
       <div class="kzRow"><label>Home at</label><input id="kzEta" placeholder="8:30 or in 45 min" value="${st.homeEta && st.homeEta > Date.now() ? clock(st.homeEta) : ''}" /><button id="kzEtaSet">Set</button></div>
@@ -274,8 +283,15 @@
       <div class="kzMuted">Say: "I'll be home at 8:30" · "dictation mode" · "send it" · "scratch that" · "switch to TJ mode" · "stop"</div>`;
   }
   const cfg = (patch) => post('/api/rhythm/config', patch).then((st) => apply(st, true)).catch((e) => toast(e.message, 'err'));
+  const typed = async () => {
+    const t = $q('#kzText'), v = t.value.trim(); if (!v) return;
+    t.value = '';
+    await handle(v, { silent: $q('#kzSilent').checked });
+  };
+  $q('#kzText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); typed(); } });
   $q('#kzPop').addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'kzTextSend') return typed();
     try {
       if (b.dataset.mode) apply(await post('/api/rhythm/mode', { mode: b.dataset.mode }), true);
       else if (b.dataset.day) {
