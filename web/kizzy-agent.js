@@ -33,6 +33,7 @@
       <span class="kzHome" id="kzHome"></span>
       <button class="kzIcon kzCall" id="kzCall" title="Live call: PersonaPlex full-duplex voice (talk over each other, like a phone call)">☎</button>
       <button class="kzIcon" id="kzGear" title="Schedule, home time, Lulu render queue">⚙</button>
+      <button class="kzIcon" id="kzFlatBtn" title="Clear the board: drop the chat to a flatline (Alt+C)">▁</button>
       <button class="kzIcon" id="kzSide" title="Move Kizzy to the other side">⇄</button>
       <button class="kzIcon" id="kzPanel" title="Show or hide the buttons (or say 'show everything')">▤</button>
     </div>
@@ -284,11 +285,13 @@
   const CHIPS = { 'welcome video': 0, 'portfolio portrait': 1, 'plan my day': 3 };
   async function command(t, text, opts) {
     const done = (line) => { if (opts.silent) caption(line, 4000); else say(line); return true; };
+    if (/^((hide|close|collapse|drop|minimi[sz]e) (the )?chat|clear (the )?(board|screen)|chalk ?board( mode)?|flat ?line)$/.test(t)) { setFlat(true); return done('The board is yours.'); }
+    if (/^((show|open|bring back|expand|restore) (the )?chat|bring (the )?chat back|(let'?s )?text( mode)?|let me read)$/.test(t)) { setFlat(false); press('[data-chat-tab="chat"]'); return done('Here is the chat.'); }
     if (/^(show (everything|all|the buttons|the controls|me the buttons))$/.test(t)) { setHands(false); return done('Everything is out.'); }
     if (/^(hide (everything|all|the buttons|the controls)|clean (it )?up|hands free)$/.test(t)) { setHands(true); return done('Clean screen.'); }
     if (/^(show|open) (the )?(neo ?cortex|memory|node cluster|memory cluster)( node cluster)?$/.test(t) && window.openNeocortex) { window.openNeocortex(); return done('Here is my memory.'); }
     let m = t.match(/^(?:open|show|go to|pull up)(?: me)?(?: the| my)? (settings|utilities|vultr|vulture|beryl|studio|preview|projects|brain|staff|chats|chat)$/);
-    if (m) { if (m[1] === 'preview' && !document.body.classList.contains('stage-idle')) return done('Preview is already open.'); press(OPEN[m[1]]); return done('Here you go.'); }
+    if (m) { if (/^(projects|brain|staff|chats|chat)$/.test(m[1])) setFlat(false); if (m[1] === 'preview' && !document.body.classList.contains('stage-idle')) return done('Preview is already open.'); press(OPEN[m[1]]); return done('Here you go.'); }
     if (/^(hide|close) (the )?preview$/.test(t)) { if (!document.body.classList.contains('stage-idle')) press('#stageToggle'); return done('Closed.'); }
     if (/^(stop|shut down|turn off) (storyville|kaggle)$/.test(t)) { press('#storyvilleStop'); return done('Stopping Storyville.'); }
     if (/^(start|turn on|wake up) (storyville|kaggle)$/.test(t)) {
@@ -430,6 +433,32 @@
     localStorage.setItem('kzShowAll', on ? '' : '1');
   }
   setHands(!localStorage.getItem('kzShowAll'));
+
+  /* ── chalk board: the chat drops to a flatline and the screen is yours ── */
+  const line = document.createElement('div');
+  line.id = 'kzLine';
+  line.title = 'Bring the chat back (click, Enter, or Alt+C)';
+  line.innerHTML = '<i></i><span id="kzLineText"></span>';
+  document.body.append(line);
+  function setFlat(on) {
+    document.body.classList.toggle('kz-flat', on);
+    localStorage.setItem('kzFlat', on ? '1' : '');
+    if (!on) setTimeout(() => { const m = document.getElementById('messages'); if (m) m.scrollTop = m.scrollHeight; box()?.focus(); }, 60);
+  }
+  const flat = () => document.body.classList.contains('kz-flat');
+  line.addEventListener('click', () => setFlat(false));
+  $q('#kzFlatBtn').addEventListener('click', () => setFlat(!flat()));
+  addEventListener('keydown', (e) => {
+    if (e.altKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); return setFlat(!flat()); }
+    if (flat() && e.key === 'Enter' && (e.target === document.body || e.target === document.documentElement)) { e.preventDefault(); setFlat(false); }
+  });
+  setInterval(() => {   // the flatline stays alive: her state and her latest words
+    if (!flat()) return;
+    line.dataset.state = el.dataset.state || 'idle';
+    const last = [...(S.messages || [])].reverse().find((m) => m.role === 'assistant' && m.content);
+    $q('#kzLineText').textContent = last ? stripForSpeech(last.content).replace(/\s+/g, ' ').slice(-140) : '';
+  }, 400);
+  setFlat(!!localStorage.getItem('kzFlat'));
 
   window.KizzyAgent = { start, stop, toggle, handle, refresh };
   ui('idle');

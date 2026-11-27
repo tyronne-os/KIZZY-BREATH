@@ -1353,3 +1353,17 @@ body.kz-hands .composer.kc .attachments{flex-basis:100%}
 body.kz-claude .composer.kc #input{overflow-y:auto;scrollbar-width:none}
 body.kz-claude .composer.kc #input::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.kz-claude .composer.kc #input:placeholder-shown{height:40px!important;overflow:hidden}
+
+/* ── chalk board: chat dropped to a flatline ── */
+#kzLine{display:none;position:fixed;left:0;right:0;bottom:0;height:24px;z-index:8000;cursor:pointer}
+#kzLine i{position:absolute;left:0;right:0;bottom:5px;height:2px;background:linear-gradient(90deg,transparent,rgba(214,176,106,.55),transparent);transition:.2s}
+#kzLine span{position:absolute;left:50%;transform:translateX(-50%);bottom:9px;max-width:60vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:12px system-ui,sans-serif;color:#a8a69e;opacity:0;transition:.2s}
+#kzLine:hover span{opacity:1}
+#kzLine:hover i{height:3px;background:#d6b06a}
+#kzLine[data-state=hearing] i,#kzLine[data-state=listening] i{background:linear-gradient(90deg,transparent,rgba(34,197,94,.75),transparent)}
+#kzLine[data-state=speaking] i{background:linear-gradient(90deg,transparent,#f472b6,transparent);animation:kzWave .9s ease-in-out infinite;height:3px}
+#kzLine[data-state=speaking] span{opacity:1;color:#f3e9d8}
+@keyframes kzWave{50%{height:7px;opacity:.7}}
+body.kz-flat #kzLine{display:block}
+body.kz-flat #chatpane,body.kz-flat #divider,body.kz-flat #stageStrip,body.kz-flat #statusbar,body.kz-flat #topbar{display:none!important}
+body.kz-flat.stage-work .center-pane{flex:1 1 auto}
