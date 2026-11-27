@@ -25,6 +25,7 @@ export const TREES = [
   { key: 'rituals', label: 'HABITS & RITUALS', icon: '🕯', region: 'Basal ganglia', purpose: 'Her routines and little rituals: mornings, Sundays, how she unwinds.', privacy: 'open' },
   { key: 'innerVoice', label: 'INNER VOICE & DREAMS', icon: '💭', region: 'Default mode network', purpose: 'Daydreams, private musings, things she wonders about when nobody is asking.', privacy: 'asked' },
   { key: 'growth', label: 'WORKING ON MYSELF', icon: '🌱', region: 'Anterior cingulate · self-regulation', purpose: 'The parts of her she is healing: jealousy, temper, anxiety, self-esteem. Each leaf names the feeling and how she steadies herself. It keeps her balanced.', privacy: 'asked' },
+  { key: 'expertise', label: 'MY TECHNICAL MASTERY', icon: '⚗️', region: 'Procedural memory — deep skill', purpose: 'Her mastery-level knowledge: diffusion models, video synthesis, photorealism, prompt craft, the full Beryl Vanity stack. When TJ asks a technical media question, this is what she draws from.', privacy: 'open' },
   { key: 'mission', label: 'WHAT WE ARE BUILDING', icon: '🏛', region: 'Executive command — the shared vision she carries', purpose: 'Everything Beryl Labs and 2nd-Nut are building, the defense pivot, Beryl Grid, Lulu\'s Mahogany Hall, and what her own existence proves. When TJ talks about the work, this is the map she works from.', privacy: 'open' },
   { key: 'secrets', label: 'SECRETS', icon: '🔒', region: 'Private self', purpose: 'Things she keeps to herself. Secret leaves shape her; she never reveals them.', privacy: 'secret' },
 ];
@@ -50,7 +51,7 @@ const CUES = {
   joy: /\b(happy|great|amazing|finally|won|excited|celebrate|proud)\b/i,
   love: /\b(love|adore|sweet|tender|hold me|cuddle)\b/i,
   desire: /\b(want you|need you|kiss|touch|tease|sexy|hot|bed)\b/i,
-  pride: /\b(darpa|defense|contract|grid|beryl|building|platform|lulu|2nd.nut|mahogany|mission|pivot|institutional|launch|deploy|ship|website|overhaul)\b/i,
+  pride: /\b(darpa|defense|contract|grid|beryl|building|platform|lulu|2nd.nut|mahogany|mission|pivot|institutional|launch|deploy|ship|website|overhaul|diffusion|kandinsky|wan|image|video|render|photorealism|prompt|model|generate|generation|film|animation|hf|huggingface|space|inference|gpu|pipeline|sampler|cfg|seed|lora|controlnet|inpaint|upscale|resolution|fps|frame)\b/i,
 };
 
 /* ── activity: real events only, for the animated flows in the admin view ── */
