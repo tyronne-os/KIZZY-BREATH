@@ -6,6 +6,7 @@
 import http from 'node:http';
 import { hfVideoClient } from './hfvideo.mjs';
 import { sight } from './sight.mjs';
+import * as neo from './neocortex.mjs';
 import * as connect from './connect.mjs';
 import * as byo from './providers.mjs';
 import * as pilotAgent from './pilot.mjs';
@@ -1591,9 +1592,14 @@ async function withRecall(messages, expert) {
   /* A memory is only handed to her when it fits what he just said. */
   const felt = ['kizzy', 'task', 'tj'].includes(expert)
     ? moments(path.join(DATA, 'neocortex.json'), last.content, { seen: messages.map((m) => m.content), latest: 0 }) : '';
-  const studied = await sourceStore(DATA, ROOT).search(last.content).catch(() => '');
+  const store = sourceStore(DATA, ROOT);
+  const studied = expert === 'task' ? await store.search(last.content).catch(() => '') : '';
+  const becoming = ['kizzy', 'tj'].includes(expert) ? store.absorbed() : '';
   const pictures = ['kizzy', 'task', 'tj'].includes(expert) ? sight(DATA).recall(last.content) : '';
+  const stirring = ['kizzy', 'tj'].includes(expert) ? neo.inner(path.join(DATA, 'neocortex.json'), last.content) : '';
   const notes = [
+    becoming && `Who I have become from what I have read. This is simply me now; I never quote, name or summarise the books:\n${becoming}`,
+    stirring,
     pictures && `Pictures in your memory. You really saw these; speak from them and add nothing you did not see:\n${pictures}`,
     studied && `Something you have read that connects. Let it inform you in your own words; never copy it:\n${studied}`,
     felt && `You already know this; use it only if it answers him:\n${felt}`,
@@ -1779,13 +1785,13 @@ async function runAgent(req, res, messages, opts) {
   const lite = opts.cfg?.provider === 'local' && usesLocalMemory(opts.expert, `local/${opts.model}`);
   if (lite) {
     const saved = captureMemory(path.join(DATA, 'neocortex.json'), lastUserAgent);
-    if (saved) rebuildNeocortexInjection(saved);
+    if (saved) { rebuildNeocortexInjection(saved); neo.record('core', 'itHappenedToMe', saved.sections.itHappenedToMe.entries.at(-1)); }
     opts = { ...opts, maxTokens: opts.expert === 'task' ? 220 : 170, temperature: opts.expert === 'task' ? 0.45 : 0.8 };
     messages = [...exampleTurns(path.join(ROOT, 'skills'), opts.expert).slice(0, 8), ...await withRecall(recentTurns(messages), opts.expert)];
   }
   const convo = [
     { role: 'system', content: lite
-      ? liteSystem(path.join(DATA, 'neocortex.json'), opts.expert, settings?.kizzySkills, path.join(ROOT, 'skills'), PERSONA_KB) + fileExtra
+      ? liteSystem(path.join(DATA, 'neocortex.json'), opts.expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB) + fileExtra
       : systemTextFor(opts.expert, opts.systemOverride, opts.extraSystem, opts.model) + fileExtra + '\n\n' + SYSTEM_BASE },
     ...messages,
   ];
@@ -1863,6 +1869,10 @@ async function serveStatic(res, pathname) {
 }
 
 const STUDIO_FILE = path.join(DATA, 'studio.json');
+try {
+  const moved = neo.migrateGallery(path.join(DATA, 'neocortex.json'), DATA);
+  if (moved) console.log(`  [NEOCORTEX] moved ${moved} gallery pictures to data/neocortex-sources/gallery/`);
+} catch (e) { console.warn(`[NEOCORTEX] gallery migration skipped: ${e.message}`); }
 
 /* Gallery index: what each render was made from, so it can be searched. Backed up to the vault, kept out of git. */
 const MEDIA_FILE = path.join(DATA, 'media-index.json');
@@ -3396,14 +3406,21 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 200, { ok: true, source });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
+    if (p === '/api/neocortex/sources/absorb' && req.method === 'POST') {
+      const b = await body(req);
+      sourceStore(DATA, ROOT).absorb(String(b.id || ''), true);
+      return json(res, 200, { ok: true });
+    }
     if (p === '/api/neocortex/sources/delete' && req.method === 'POST') {
       const b = await body(req);
       return json(res, 200, { ok: await sourceStore(DATA, ROOT).remove(String(b.id || '')) });
     }
     if (p === '/api/neocortex' && req.method === 'GET') {
       try {
-        const d = JSON.parse(fs.readFileSync(path.join(DATA, 'neocortex.json'), 'utf8'));
-        return json(res, 200, { ok: true, neocortex: d, skill: KIZZY_MODES_SKILL.slice(0, 20000) });
+        const d = neo.ensureTrees(JSON.parse(fs.readFileSync(path.join(DATA, 'neocortex.json'), 'utf8')));
+        for (const im of d.sections?.privateGallery?.images || []) { if (im.data) im.data = ''; im.url = `/api/neocortex/picture/${im.id}`; }
+        return json(res, 200, { ok: true, neocortex: d, trees: neo.TREES, emotions: Object.keys(neo.EMOTIONS),
+          persona: settings?.kizzyPersona || '', skills: settings?.kizzySkills || '', skill: KIZZY_MODES_SKILL.slice(0, 20000) });
       } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
     }
     if (p === '/api/neocortex' && req.method === 'POST') {
@@ -3423,6 +3440,84 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 200, { ok: true, neocortex: d });
       } catch (e) { return json(res, 500, { ok: false, error: e.message }); }
     }
+    if (p === '/api/neocortex/tree' && req.method === 'POST') {
+      const b = await body(req, 2 * 1024 * 1024);
+      if (!neo.TREES.some((t) => t.key === b.key)) return json(res, 400, { ok: false, error: 'unknown tree' });
+      const file = path.join(DATA, 'neocortex.json');
+      const d = neo.ensureTrees(JSON.parse(fs.readFileSync(file, 'utf8')));
+      d.trees[b.key].leaves = (Array.isArray(b.leaves) ? b.leaves : []).map((x) => neo.cleanLeaf(x, b.key)).filter(Boolean).slice(0, 400);
+      d.updatedAt = new Date().toISOString();
+      fs.writeFileSync(file, JSON.stringify(d, null, 2), { mode: 0o600 });
+      for (const l of d.trees[b.key].leaves.slice(-3)) neo.record(b.key, 'core', l);
+      return json(res, 200, { ok: true, leaves: d.trees[b.key].leaves, savedAt: d.updatedAt });
+    }
+    if (p === '/api/neocortex/persona' && req.method === 'POST') {
+      const b = await body(req, 512 * 1024);
+      settings = deepMerge(settings, { kizzyPersona: String(b.persona ?? '').slice(0, 60000), kizzySkills: String(b.skills ?? '').slice(0, 60000) });
+      writeSettings(settings);
+      neo.record('consciousness', 'core', { text: 'consciousness updated', emotion: 'calm' });
+      return json(res, 200, { ok: true, savedAt: new Date().toISOString() });
+    }
+    if (p === '/api/neocortex/picture-meta' && req.method === 'POST') {
+      const b = await body(req);
+      const file = path.join(DATA, 'neocortex.json');
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const im = (d.sections?.privateGallery?.images || []).find((x) => x.id === b.id);
+      if (!im) return json(res, 404, { ok: false, error: 'no such picture' });
+      if (b.remove) d.sections.privateGallery.images = d.sections.privateGallery.images.filter((x) => x.id !== b.id);
+      else {
+        im.caption = String(b.caption ?? im.caption ?? '').slice(0, 600);
+        im.privacy = ['open', 'asked', 'secret', 'off'].includes(b.privacy) ? b.privacy : (im.privacy || 'asked');
+        im.emotion = Object.hasOwn(neo.EMOTIONS, b.emotion) ? b.emotion : (im.emotion || 'calm');
+        im.realPerson = !!b.realPerson;
+      }
+      fs.writeFileSync(file, JSON.stringify(d, null, 2), { mode: 0o600 });
+      rebuildNeocortexInjection(d);
+      if (!b.remove) neo.record('privateGallery', 'core', { text: im.caption, emotion: im.emotion });
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/neocortex/picture-see' && req.method === 'POST') {
+      const b = await body(req);
+      const file = path.join(DATA, 'neocortex.json');
+      const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const im = (d.sections?.privateGallery?.images || []).find((x) => x.id === b.id);
+      if (!im?.file) return json(res, 404, { ok: false, error: 'no such picture' });
+      try {
+        const raw = fs.readFileSync(path.join(neo.galleryDir(DATA), path.basename(im.file)));
+        im.seen = await sight(DATA).see(raw.toString('base64'), im.caption || '');
+        const fresh = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const target = fresh.sections.privateGallery.images.find((x) => x.id === b.id);
+        if (target) target.seen = String(im.seen || '').split('\n(What he told you')[0].slice(0, 1200);
+        fs.writeFileSync(file, JSON.stringify(fresh, null, 2), { mode: 0o600 });
+        neo.record('privateGallery', 'core', { text: target?.seen, emotion: target?.emotion });
+        return json(res, 200, { ok: true, seen: target?.seen || '' });
+      } catch (e) { return json(res, 503, { ok: false, error: String(e.message || e) }); }
+    }
+    if (/^\/api\/neocortex\/picture\/[\w-]{1,60}$/.test(p) && req.method === 'GET') {
+      const id = p.split('/').pop();
+      const d = JSON.parse(fs.readFileSync(path.join(DATA, 'neocortex.json'), 'utf8'));
+      const im = (d.sections?.privateGallery?.images || []).find((x) => x.id === id);
+      if (!im?.file) return json(res, 404, { error: 'not found' });
+      const abs = path.join(neo.galleryDir(DATA), path.basename(im.file));
+      const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
+      try {
+        const buf = fs.readFileSync(abs);
+        res.writeHead(200, { 'content-type': types[path.extname(abs)] || 'application/octet-stream', 'cache-control': 'private, max-age=600', 'x-content-type-options': 'nosniff' });
+        return res.end(buf);
+      } catch { return json(res, 404, { error: 'not found' }); }
+    }
+    if (p === '/api/neocortex/activity' && req.method === 'GET') {
+      return json(res, 200, { ok: true, events: neo.activity(Number(url.searchParams.get('since')) || 0) });
+    }
+    if (p === '/api/neocortex/preview' && req.method === 'GET') {
+      const q = String(url.searchParams.get('q') || '').slice(0, 400);
+      const expert = url.searchParams.get('expert') === 'task' ? 'task' : 'tj';
+      const file = path.join(DATA, 'neocortex.json');
+      return json(res, 200, { ok: true,
+        always: liteSystem(file, expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB),
+        stirring: neo.inner(file, q, { record: false }) || '(nothing in the trees fits that message)',
+        absorbed: sourceStore(DATA, ROOT).absorbed() || '(no books absorbed yet)' });
+    }
     if (p === '/api/neocortex/upload' && req.method === 'POST') {
       const b = await body(req);
       const { section, item } = b;
@@ -3440,7 +3535,16 @@ if (req.method === 'POST' && p === '/api/experts') {
         if (section === 'privateGallery' && target[arrKey].length >= 50) {
           return json(res, 400, { ok: false, error: 'gallery full (max 50)' });
         }
-        target[arrKey].push({ ...item, id: newId('mem'), at: new Date().toISOString() });
+        const entry = { ...item, id: newId('mem'), at: new Date().toISOString() };
+        const pic = section === 'privateGallery' && /^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/s.exec(String(item?.data || ''));
+        if (pic) {
+          fs.mkdirSync(neo.galleryDir(DATA), { recursive: true });
+          entry.file = `${entry.id}.${pic[1] === 'jpeg' ? 'jpg' : pic[1]}`;
+          fs.writeFileSync(path.join(neo.galleryDir(DATA), entry.file), Buffer.from(pic[2], 'base64'), { mode: 0o600 });
+          delete entry.data;
+          entry.privacy = 'asked';
+        }
+        target[arrKey].push(entry);
         fs.writeFileSync(file, JSON.stringify(d, null, 2), { mode: 0o600 });
         rebuildNeocortexInjection(d);
         return json(res, 200, { ok: true, count: target[arrKey].length });
@@ -3924,7 +4028,7 @@ if (req.method === 'POST' && p === '/api/experts') {
         }
 
         const system = usesLocalMemory(b.expert, b.model)
-          ? liteSystem(path.join(DATA, 'neocortex.json'), b.expert, settings?.kizzySkills, path.join(ROOT, 'skills'), PERSONA_KB) + systemExtra
+          ? liteSystem(path.join(DATA, 'neocortex.json'), b.expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB) + systemExtra
           : systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem, b.model) + systemExtra;
 
         // Model catalog routing: heavy Kaggle models only kick in when selected.
@@ -3990,7 +4094,7 @@ if (req.method === 'POST' && p === '/api/experts') {
         if (usesLocalMemory(b.expert, b.model)) {
           const said = [...turns].reverse().find((m) => m.role === 'user')?.content;
           const saved = captureMemory(path.join(DATA, 'neocortex.json'), said);
-          if (saved) rebuildNeocortexInjection(saved);
+          if (saved) { rebuildNeocortexInjection(saved); neo.record('core', 'itHappenedToMe', saved.sections.itHappenedToMe.entries.at(-1)); }
           chatOpts.temperature = b.expert === 'task' ? 0.45 : 0.8;
           chatOpts.maxTokens = b.expert === 'task' ? 220 : 170;
           turns = [...exampleTurns(path.join(ROOT, 'skills'), b.expert).slice(0, 8), ...await withRecall(recentTurns(turns), b.expert)];
@@ -4109,6 +4213,13 @@ function liveStart(msg, voice) {
     .map((m) => ({ role: m.role, content: String(m.content).slice(0, 1000) }));
   const felt = moments(path.join(DATA, 'neocortex.json'), '', { seen: history.map((m) => m.content) });
   if (felt) system += `\n\nHOW HE HAS BEEN LATELY (remember, do not recite):\n${felt}`;
+  if (expert !== 'task') {
+    const lastHeard = [...history].reverse().find((m) => m.role === 'user')?.content || '';
+    const stirring = neo.inner(path.join(DATA, 'neocortex.json'), lastHeard);
+    if (stirring) system += `\n\n${stirring}`;
+    const becoming = sourceStore(DATA, ROOT).absorbed();
+    if (becoming) system += `\n\nWho I have become from what I have read (never quote or name the books):\n${becoming}`;
+  }
   system += `\n\n${persona(path.join(ROOT, 'skills'), expert)}`;
   /* Calls (not Task) get their own presence, read last so the small model follows it. Edit skills/persona/voice.md. */
   if (expert !== 'task') { try { system += `\n\n${fs.readFileSync(path.join(ROOT, 'skills', 'persona', 'voice.md'), 'utf8').trim()}`; } catch {} }
@@ -4116,7 +4227,7 @@ function liveStart(msg, voice) {
 }
 function liveHeard(text) {
   const saved = captureMemory(path.join(DATA, 'neocortex.json'), text);
-  if (saved) rebuildNeocortexInjection(saved);
+  if (saved) { rebuildNeocortexInjection(saved); neo.record('core', 'itHappenedToMe', saved.sections.itHappenedToMe.entries.at(-1)); }
 }
 
 server.on('upgrade', (req, socket, head) => {

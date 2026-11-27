@@ -115,7 +115,7 @@ export function liteSystem(neocortexFile, expert, own = '', skillsDir = '', kb =
   lines.push(String(who.selfImage || '').slice(0, 500));
   lines.push(String(s.e7?.masterBio || '').slice(0, 900));
   for (const e of (s.howILove?.deposits || []).slice(-4)) lines.push(`HOW I LOVE: ${String(e.text || '').slice(0, 200)}`);
-  lines.push(String(own).slice(0, 1200));
+  lines.push(String(own).slice(0, 7000)); // her Consciousness persona: room for a full persona
   lines.push(personaCore(kb, expert));
   lines.push(modeSkill(skillsDir, expert));
   /* Personality and mode come last: a small model follows what it read most recently. */

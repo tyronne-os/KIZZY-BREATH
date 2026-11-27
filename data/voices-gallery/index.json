@@ -4,8 +4,8 @@
     {
       "id": "heart",
       "name": "Heart",
-      "vernacular": "",
-      "temperature": 0.8,
+      "vernacular": "Warm, close and unhurried, as if I'm right beside you, speaking softly near the microphone. A little husky, a little breathy. Bright curiosity: my voice lifts when something delights me, and I let a thought trail off while I'm still finding it. I laugh easily, often mid-sentence [laugh], and let a soft [sigh] carry what I feel. Gentle pauses, never rushed. I sound like someone discovering the world and you at the same time, open and tender, playful one moment and quietly intimate the next.",
+      "temperature": 0.9,
       "source": "Kokoro af_heart"
     },
     {

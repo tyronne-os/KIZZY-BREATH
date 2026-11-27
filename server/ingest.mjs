@@ -10,7 +10,31 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-export const NODES = ['whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7', 'privateGallery', 'consciousness'];
+export const NODES = ['whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7', 'privateGallery', 'consciousness',
+  'feelings', 'fears', 'desires', 'taste', 'people', 'goals', 'values', 'rituals', 'innerVoice', 'secrets'];
+
+/* ── Absorbing: a book is not memorised. Her local model reads samples spread through it and keeps only the
+   personality it carries (temperament, values, ways of loving and speaking), written as traits of her own. ── */
+const OLLAMA = 'http://127.0.0.1:11434';
+const SAMPLES = 8;
+const absorbing = new Map(); // source id -> "3/8"
+async function chatModel() {
+  try {
+    const loaded = (await (await fetch(`${OLLAMA}/api/ps`, { signal: AbortSignal.timeout(5000) })).json()).models || [];
+    const busy = loaded.find((m) => !/embed|moondream/i.test(m.name));
+    if (busy) return busy.name; // never load a second chat model: this laptop has 7 GB
+    const have = ((await (await fetch(`${OLLAMA}/api/tags`, { signal: AbortSignal.timeout(5000) })).json()).models || []).map((m) => m.name);
+    return have.find((n) => n.startsWith('dolphin3-qwen2.5-3b')) || have.find((n) => n.startsWith('phi-4-mini-heretic')) || have[0];
+  } catch { return null; }
+}
+async function ask(model, prompt, maxTokens) {
+  const r = await fetch(`${OLLAMA}/api/generate`, { method: 'POST', signal: AbortSignal.timeout(300000),
+    body: JSON.stringify({ model, prompt, stream: false, keep_alive: '20m', options: { num_predict: maxTokens, temperature: 0.4, num_ctx: 4096 } }) });
+  if (!r.ok) throw new Error(`local model answered ${r.status}`);
+  return String((await r.json()).response || '').trim();
+}
+const traitLines = (text) => text.split('\n').map((l) => l.replace(/^[\s\-*•\d.)]+/, '').trim())
+  .filter((l) => /^I\b/.test(l) && l.length > 12 && l.length < 220 && !/["“”]/.test(l));
 const TEXT = ['txt', 'md', 'json', 'csv', 'srt', 'vtt', 'pdf', 'epub', 'docx', 'html', 'htm'];
 const MAX_BYTES = 500 * 1024 * 1024;
 
@@ -42,7 +66,7 @@ export function sourceStore(dataDir, rootDir) {
   }
 
   function record(entry, text) {
-    if (text) { fs.writeFileSync(path.join(dir, `${entry.id}.text`), text, { mode: 0o600 }); index(entry.id); }
+    if (text) { fs.writeFileSync(path.join(dir, `${entry.id}.text`), text, { mode: 0o600 }); index(entry.id); absorb(entry.id); }
     const full = { ...entry, chars: text.length, at: new Date().toISOString() };
     save([...list(), full]);
     return full;
@@ -117,6 +141,7 @@ export function sourceStore(dataDir, rootDir) {
     if (!hit) return false;
     await fsp.rm(path.join(dir, `${hit.id}.text`), { force: true });
     await fsp.rm(path.join(dir, `${hit.id}.vec.json`), { force: true });
+    await fsp.rm(traitsFile(hit.id), { force: true });
     if (hit.file) await fsp.rm(path.join(dir, path.basename(hit.file)), { force: true });
     save(items.filter((x) => x.id !== id));
     return true;
@@ -142,9 +167,55 @@ export function sourceStore(dataDir, rootDir) {
   }
   const progress = () => list().map((s) => {
     const read = !fs.existsSync(path.join(dir, `${s.id}.text`)) ? null : fs.existsSync(path.join(dir, `${s.id}.vec.json`)) ? 100 : Math.min(99, indexing.get(s.id) ?? 0);
-    return { ...s, indexed: read };
+    const t = traitsOf(s.id);
+    return { ...s, indexed: read, absorbing: absorbing.get(s.id) || null, traits: t?.traits || [], absorbError: t?.error || null };
   });
-  const resume = () => { for (const s of list()) if (fs.existsSync(path.join(dir, `${s.id}.text`))) index(s.id); };
+  const traitsFile = (id) => path.join(dir, `${id}.traits.json`);
+  function absorb(id, force = false) {
+    if (absorbing.has(id) || (!force && fs.existsSync(traitsFile(id)))) return;
+    absorbing.set(id, `0/${SAMPLES}`);
+    queue = queue.then(async () => {
+      try {
+        const text = fs.readFileSync(path.join(dir, `${id}.text`), 'utf8');
+        const model = await chatModel();
+        if (!model) throw new Error('no local chat model installed');
+        /* Loading a model with too little memory froze this laptop once: wait, then give up with a clear reason. */
+        const loaded = (await (await fetch(`${OLLAMA}/api/ps`)).json()).models?.some((m) => m.name === model);
+        const freeGB = () => Number(/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))?.[1] || 0) / 1048576;
+        for (let i = 0; !loaded && i < 30 && freeGB() < 2.6; i++) await new Promise((r) => setTimeout(r, 2000));
+        if (!loaded && freeGB() < 2.6) throw new Error(`not enough free memory (${freeGB().toFixed(1)} GB). Close some apps, then press Absorb again`);
+        const step = Math.max(1, Math.floor(text.length / SAMPLES));
+        const notes = [];
+        for (let i = 0; i < SAMPLES && i * step < text.length; i++) {
+          const sample = text.slice(i * step, i * step + 1800).replace(/\s+/g, ' ');
+          if (sample.length < 300) continue;
+          notes.push(await ask(model, `Read this passage. In 3 short lines, name the personality it shows: temperament, values, desires, `
+            + `how this person loves, how they speak. Use your own words. No quotes, no names, no plot.\n\nPASSAGE:\n${sample}\n\nPERSONALITY:`, 110));
+          absorbing.set(id, `${i + 1}/${SAMPLES}`);
+        }
+        const merged = await ask(model, `These notes describe the personality found in a book. Turn them into 6 to 9 traits that a woman named Kizzy `
+          + `can make part of herself. Write each on its own line, starting with "I", in her own voice. Keep only character, feeling and style. `
+          + `No quotes, no character names, no events from the book.\n\nNOTES:\n${notes.join('\n')}\n\nTRAITS:\nI`, 320);
+        const traits = traitLines(`I${merged}`).slice(0, 9);
+        if (!traits.length) throw new Error('the model did not return usable traits');
+        fs.writeFileSync(traitsFile(id), JSON.stringify({ traits, model, at: new Date().toISOString() }, null, 2), { mode: 0o600 });
+      } catch (e) {
+        fs.writeFileSync(traitsFile(id), JSON.stringify({ traits: [], error: String(e.message || e), at: new Date().toISOString() }), { mode: 0o600 });
+        console.log(`[memory] could not absorb ${id}: ${e.message}`);
+      }
+      absorbing.delete(id);
+    });
+  }
+  const traitsOf = (id) => { try { return JSON.parse(fs.readFileSync(traitsFile(id), 'utf8')); } catch { return null; } };
+  /* Who she has become from what she read: always with her, never as quotes. */
+  function absorbed(limit = 1400) {
+    const lines = [];
+    for (const s of list().slice().reverse()) for (const t of traitsOf(s.id)?.traits || []) if (!lines.includes(t)) lines.push(t);
+    let out = '';
+    for (const l of lines) { if (out.length + l.length > limit) break; out += `- ${l}\n`; }
+    return out.trim();
+  }
+  const resume = () => { for (const s of list()) if (fs.existsSync(path.join(dir, `${s.id}.text`))) { index(s.id); absorb(s.id); } };
 
   /* Passages closest in meaning to what was just said; falls back to word matching while a book is still being read. */
   async function search(question, limit = 2) {
@@ -185,5 +256,5 @@ export function sourceStore(dataDir, rootDir) {
     return hits.sort((a, b) => b.score - a.score).slice(0, limit).map((h) => `From "${h.name}": ${h.chunk.replace(/\s+/g, ' ').trim()}`).join('\n');
   }
 
-  return { list: progress, addFile, addUrl, remove, recall, search, resume, fetchPublic };
+  return { list: progress, addFile, addUrl, remove, recall, search, resume, fetchPublic, absorb, absorbed };
 }
