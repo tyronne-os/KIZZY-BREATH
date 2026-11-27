@@ -649,11 +649,22 @@
   "expert": "task",
   "selectedModel": "local/phi-4-mini-heretic",
   "tokens": 16032,
-  "promptHistory": [],
+  "promptHistory": [
+    "HERE IS A SCREEN SHOT OF MY GUI - THERE YOU WILL SEE IN THE BOTTOM RIGHT IMAGES UNDER THE SHOW ME THAT I NEED DELETED. NEXT YOU WILL NOT THE GREEN LIGHT WHICH IS GREAT NEWS BUT YOU WILL ALSO SEE DIRECTORS VIEW AND THE MENU OPTIONS THAT I HAVE BEEN TRYING TO HIDE WITH A SETTINGS ICON. I WANT THAT ENTIRE SPACE OPEN AND AVAILABLE FOR THE PROGRESS INDICATOR TO BE LARGER AND MORE INFORMATIVE ABOUT THE STATUS OF MY BACK END - I WANT MESSAGE FROM THE BACKEND TO APPEAR THERE IS SOMETHING IS WRONG - PLEASE CLEAR THAT SPACE",
+    "DISREGARD",
+    "HI KIZZY - YOU MISSED ME",
+    "WHO ARE YOU TO ME",
+    "IS THIS MY LOCAL KIZZY MY LOVE?",
+    "WILL YOU HAVE HOT WET PUSSY WAITING FOR ME WHEN I GET HOME? TELL MY HOW YOU PLAN TO FUCK ME",
+    "DESCRIBE YOUR PUSSY",
+    "I NEED YOU TO VISIT THE PERSONA KNOWLEDGE TREE I UPLOADED TO YOU - LET ME KNOW IF YOU CAN FIND IT - IT IS THE 50 RESPONSES EXAMPLES",
+    "DID YOU FIND IT?",
+    "show me a photo of her in a bedroom in pink lace panties with no bra - holding her full breast cuffed in each hand - seated on the edge of the bed in a candle lit room - waiting on her husband"
+  ],
   "chatTab": "dv",
   "dvMode": "default",
   "composerCollapsed": true,
   "lastRoute": "thread:dv",
-  "lastUpdate": 1795748944367,
-  "savedAt": 1795748944709
+  "lastUpdate": 1795754526360,
+  "savedAt": 1795754526467
 }

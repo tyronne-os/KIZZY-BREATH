@@ -1604,7 +1604,16 @@ async function streamStoryville(messages, { model, temperature, maxTokens, cfg: 
 /* Reloading the model costs far more than keeping it: hold it for 20 minutes after each local reply. */
 function keepLocalModelLoaded(cfg) {
   if (!/:11434(\/|$)/.test(cfg?.baseUrl || '')) return;
-  fetch(cfg.baseUrl.replace(/\/v1\/?$/, '') + '/api/generate', { method: 'POST', body: JSON.stringify({ model: 'phi-4-mini-heretic', keep_alive: '20m' }) }).catch(() => {});
+  /* One chat model in memory at a time: this laptop has 7 GB, and two loaded models once ran it out of memory.
+     Keep the one that just answered and release any other. */
+  const base = cfg.baseUrl.replace(/\/v1\/?$/, '');
+  const used = String(cfg.model || 'phi-4-mini-heretic');
+  const same = (a, b) => a.replace(/:latest$/, '') === b.replace(/:latest$/, '');
+  const hold = (model, keep_alive) => fetch(base + '/api/generate', { method: 'POST', body: JSON.stringify({ model, keep_alive }) }).catch(() => {});
+  fetch(base + '/api/ps').then((r) => r.json()).then(async (d) => {
+    for (const m of d.models || []) if (!same(m.name, used) && !/embed/i.test(m.name)) await hold(m.name, 0);
+    await hold(await installedLocalModel(cfg.baseUrl, used), '20m');
+  }).catch(() => {});
 }
 
 /* Attach what fits this message (moments, persona passages, things she has read) to the message itself. */
