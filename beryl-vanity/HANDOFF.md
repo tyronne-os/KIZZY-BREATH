@@ -1,0 +1,287 @@
+# Beryl Vanity: full handoff
+
+Written 2026-11-26 for whoever tunes Beryl next (a coding agent, Kizzy, or the owner).
+Private repo. Keep this document private. It contains no keys or tokens; never add any.
+
+---
+
+## 0. Read this first
+
+| Item | State at time of writing |
+|---|---|
+| Free video with sound (**Lite**) | Working. Default engine |
+| Free silent image-to-video (**Standard**, Wan 2.2) | Working |
+| Paid 1080p (**Flagship**, Kandinsky Pro) | **Blocked**: Hugging Face Jobs returns `402 credit balance insufficient` |
+| Text to image (`storyville-images` Space) | **Broken / paused** |
+| Storyville (Kaggle) | Has **never reached green**. Optional |
+| Live voice (`kizzy-live-voice` Space) | Paused. Not upgraded |
+| Kizzy local engine | Model installed in Ollama; the IDE's LocalAI engine on `:8080` was down |
+| Code | Branch `feat/beryl-studio-preview` (not merged to `main`). Tags `beryl-vanity-v1.0.0`, `-v1.1.0` |
+
+**Rules that never change**
+1. Adults only. No sexual content involving anyone who is or appears to be under 18.
+2. No sexual or intimate content of a real person without their consent. Characters are invented. "Lulu White" is presented as an AI character; do not market her as a likeness of any real person.
+3. Never spend money without the owner choosing it: never send `engine: "flagship"` automatically.
+4. Never put tokens in code, prompts, documents or chat.
+
+---
+
+## 1. What Beryl Vanity is
+
+A private diffusion studio assembled from open models. **No training and no weight merging**: routing,
+configuration, finishing and a UI around proven models. It started as a design to merge Kandinsky 6 and Wan 2.2.
+The review (`docs/REVIEW.md`) rejected merging (incompatible shapes; Wan's two experts must stay separate)
+and replaced it with an engine router.
+
+```
+Kizzy Builder IDE (this laptop, 127.0.0.1:8099)
+  composer / ◆ BERYL studio (web/studio.*) / gallery (web/gallery.js)
+        │  server/server.mjs  (router, jobs, stitching, gallery, backup)
+        ├── Lite      → Space AIBRUH/beryl-lite      (free ZeroGPU)  video + sound
+        ├── Standard  → Space AIBRUH/beryl-vanity    (free ZeroGPU)  Wan 2.2, silent
+        ├── Flagship  → Hugging Face Job on H200     (paid)          1080p + sound
+        └── Pictures  → Space AIBRUH/storyville-images (broken)
+  outputs: diffusion/outputs/  ──every ~90 s──▶  datasets/AIBRUH/beryl-vanity-vault/ide/ (private)
+```
+
+---
+
+## 2. Components and pinned versions
+
+| Part | Model / repo | Revision | License |
+|---|---|---|---|
+| Lite | `kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers` | `4c487e8b4aeeb9059e5a77905aa2ddb59ec28f81` | MIT |
+| Standard | `Wan-AI/Wan2.2-I2V-A14B-Diffusers` | `596658fd9ca6b7b71d5057529bbf319ecbc61d74` | Apache-2.0 |
+| Standard transformers (bf16) | `cbensimon/Wan2.2-I2V-A14B-bf16-Diffusers` | `1f424b0caf6617cfb63822bb0298331bcf44e0e1` | repo states none; verify before commercial use |
+| Standard 4-step LoRA | `Kijai/WanVideo_comfy` (LightX2V I2V 480p rank128) | `8260d429d19fd7a72304cad059160b95d843913f` | repo states none; verify before commercial use |
+| Flagship | `kandinskylab/Kandinsky-6.0-Pro-distill-5s-Diffusers` | `80d5e6c7f646c5f512b684e2da0765618d805894` | MIT |
+| Flagship upscaler | `kandinskylab/Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers` | `97dec7ebe8b617aecbaac1938d265c7b6cdb35a3` | MIT |
+
+Sub-components (audio VAE, vocoder, text encoders) need their own license check before commercial launch.
+
+---
+
+## 3. Engine configuration
+
+### 3.1 Lite (`beryl-vanity/lite/app.py`)
+- `Kandinsky6TI2VAPipeline`, bfloat16, `use_safetensors=True`
+- 10 steps, `guidance_scale=1.0` (distilled: do not change either)
+- 121 frames at 24 fps (5.04 s). Sizes (h×w): 16:9 480×864, 9:16 864×480, 1:1 640×640
+- 44.1 kHz audio generated with the picture. Optional reference image sets the first frame
+- Prompts verbatim (no `expand_prompts`)
+- `@spaces.GPU(duration=150, size="xlarge")`. The default (half) GPU slice failed with an NVML memory assert
+- Space: Python 3.12.12, gradio 6.32.0, diffusers 0.43.0, transformers 5.24.1, torch 2.11.0
+- Measured: 44 s GPU for one clip; 144 s wall for a 15 s film; about 270 s of daily quota per 15 s film
+
+### 3.2 Standard (`beryl-vanity/app.py`)
+- `WanImageToVideoPipeline`, both experts kept (`transformer` = high noise, `transformer_2` = low noise)
+- LightX2V LoRA fused: scale 3.0 high noise, 1.0 low noise
+- `guidance_scale=1.0` and `guidance_scale_2=1.0`. **Negative prompts therefore do nothing**
+- Text encoder int8; transformers bf16. FP8 + precompiled AoT is **off** (`BERYL_AOTI=0`): it produced pure noise
+- Max 81 frames at 16 fps (5 s); fits input into 480–832 px, multiples of 16
+- **Human preset** (default on): appends motion direction, forces at least 8 steps, interpolates to 24 fps.
+  Skip for one clip by starting the prompt with `raw:`; disable with Space variable `BERYL_HUMAN_PRESET=0`
+- Size `xlarge` (counts double against quota). Python 3.10, diffusers 0.41.0, torch 2.11.0, huggingface_hub 1.33.0
+- Preset effect measured on one shot only: small. Judge side by side before changing more
+
+### 3.3 Flagship (`flagship_job.py`, launched by `flagship_local.py`)
+- Kandinsky 6 Pro, 10 steps, guidance 1.0, 121 frames, 480×864
+- VSR 2.0 at ×2.25 with **`num_inference_steps=2` (must be passed)**, attention backend `flex`,
+  `torch._inductor.config.max_autotune = True`, frames in (never latents)
+- Finish: crop to 1920×1080, film grain 4, H.264 CRF 14, AAC 256k
+- H200 at $5/hour, about 6 minutes and about $0.50 per 5 s shot
+- One retry on `rtx-pro-6000` if the job errors or gets no GPU in 10 minutes (never run for real)
+
+### 3.4 Films longer than 5 s (`/api/diffusion/long`)
+- A film is a list of 5 s shots joined by ffmpeg, audio included. Default length 15 s
+- `mode: "chain"`: each shot starts from the last frame of the previous one. Flows, but **drifts**
+  (a 15 s test grew extra people and lost a cup)
+- `mode: "cut"`: every shot starts from the same reference. Consistent; looks like film cuts
+- Lite and Standard: max 6 shots per render. Flagship: max 24
+- A prompt with blank lines = one shot per paragraph
+
+---
+
+## 4. Maximum realness playbook
+
+### 4.1 Reference pictures decide the result
+- One sharp, well-lit reference per character and set. Match the target ratio (16:9 or 9:16)
+- Keep the face large enough to read. Avoid hands cropped at the frame edge
+- Reuse the same reference for every shot of a scene (`cut` mode)
+
+### 4.2 Prompt shape
+`[who stays in frame] + [one action] + [expression] + [light/camera, one cue each] + Audio: [speech in quotes, foley, ambience]. No music.`
+
+- One action per 5 s. "turns, walks, sits, laughs and pours" becomes mush
+- Say what must stay: "She is alone. The candles stay lit behind her. Same dress."
+- Natural language, not tag soup ("8k, ultra, pores") which gives waxy or over-sharp skin
+- Image-to-video: describe motion and sound, not what the picture already shows
+- Lite/Flagship: always write the `Audio:` part
+
+### 4.3 Lulu White character sheet (from the supplied stills; edit to taste)
+- Adult woman, invented AI character. 1900s-1920s Storyville, New Orleans; Mahogany Hall
+- Hair: short dark finger waves. Long crystal drop earrings
+- Wardrobe: orange to apricot beaded gown with crystal centerpiece, thin halter straps
+- Sets: (a) bedroom with rose drapes, gilt oval mirrors, candles; (b) mahogany double staircase with plum runner
+- Light: warm candle and amber practicals, soft falloff
+- Use the clean bedroom still as the master reference (saved as `diffusion/outputs/lulu_white_reference.jpg`).
+  The phone photos of the screen have moiré and glare: do not use them as references
+
+Example shot:
+> Lulu stays centered in the doorway, alone. She lets her hand rest on her hip, tilts her chin a little and gives a slow, knowing smile. Warm candlelight, slow gentle push-in. Audio: her low voice saying "I was wondering when you'd come back.", soft candle crackle, distant piano from downstairs. No other voices.
+
+### 4.4 Known not to help
+TeaCache/MagCache on 4–10 step models; merging Wan experts; DARE/TIES on distillation LoRAs;
+negative prompts at guidance 1.0; very long single prompts.
+
+### 4.5 How to test a change
+Same reference, same seed, same prompt, one change at a time, compare side by side. Keep it only if
+it is clearly better or equally good and cheaper.
+
+---
+
+## 5. The free, unfiltered setup (what that does and does not mean)
+
+**Free:** Lite and Standard run on the owner's Hugging Face PRO ZeroGPU allowance
+(2,400 GPU-seconds = 40 minutes a day; `xlarge` counts double). No per-clip model fee; models are open.
+
+**Unfiltered:** no safety checker or prompt blocklist was added, and Lite passes prompts word for word.
+Standard appends the human preset (see 3.2). Flagship's prompt rewriting is off by default.
+A model can still render something imperfectly; that is capability, not filtering.
+
+**Not free, not unlimited, not a server:** the allowance is for one person's use. It cannot generate
+media on demand for website visitors. Hugging Face's content policy and terms still apply to private Spaces.
+
+---
+
+## 6. Runbook
+
+### Start / restart the IDE
+```bash
+cd ~/KIZZY-BUILDER-LOCKED && ./start.sh
+```
+The running instance was started with `node --import ./tools/no-kaggle-autostart.mjs server/server.mjs`,
+logging to `logs/kizzy.log`. After a restart, confirm `data/settings.json` still has `providers.beryl`
+(an old server process once rewrote the file without it).
+
+### Render from a script (free)
+```
+POST http://127.0.0.1:8099/api/diffusion/long
+{"prompt": "...", "shots": ["...","...","..."], "seconds": 15, "engine": "lite", "flagship": false,
+ "mode": "cut", "seed": -1, "width": 1024, "height": 576, "project": "<project id>",
+ "refImages": ["data:image/png;base64,..."]}
+GET  /api/diffusion/long/<job>          status, shots, stitched file
+GET  /api/beryl/gallery?q=&page=1&type= 10 per page
+POST /api/beryl/backup                  back up now
+GET  /api/chats                         project ids
+```
+**Always set `engine` and `flagship:false` in tests.** A test once hit the old code path and attempted a paid render.
+
+### Spaces
+All ZeroGPU Spaces were once found `PAUSED` (possibly billing; not confirmed). Restart from the Space page
+or `HfApi().restart_space("AIBRUH/beryl-lite")`. Deploy by uploading the changed file to the Space repo.
+
+### Backup
+`tools/vault_backup.py` adds missing renders, `studio.json` and the prompt index to the private vault.
+It never deletes. Version snapshots are under `releases/` in the vault.
+
+### Storyville (optional)
+Kaggle account `tjlsudadverified`, notebook `lulu-studio-kaggle-backend`. Starts only on the Start button.
+A run can use GPU quota for hours; stop it under **View Active Events** on kaggle.com.
+Fixed so far: wrong notebook name; Ollama now ships `.tar.zst` (pinned, checksummed); a cell whose line
+breaks were lost; internet and token preflight; the address is read from the live log
+(`tools/kaggle_tunnels.py`). Not yet seen green.
+
+---
+
+## 7. Errors already solved
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Standard output is coloured noise | Old precompiled AoT kernels | AoT off, bf16 |
+| `NVML_SUCCESS == r INTERNAL ASSERT` | GPU slice too small | `size="xlarge"` |
+| Space `Memory limit exceeded` / build conflicts | unpinned libraries | pins in `requirements.txt` |
+| `Flagship needs the HF_TOKEN secret` / 401 | bad pasted token | Flagship launches from the IDE with `hf auth login` |
+| `402 Payment Required` | no prepaid credit | add credit |
+| Video over 50 MB will not play in the IDE | old file handler | streaming with range support |
+| Flagship request times out in the browser | 6 min request | background job route |
+| Gallery shows no images | picture engine broken | save from Image Edit, or fix the picture Space |
+
+---
+
+## 8. Security
+
+- IDE listens on loopback only; Host and Origin checks on writes and WebSockets; Beryl inputs validated;
+  reference images checked by content
+- Secrets: `hf auth login` token on this machine; Kizzy keys in git-ignored `data/settings.json`
+- Revoke any old GitHub token that was once written into a Kaggle notebook
+
+### Desktop control: read before giving an agent more power
+Kizzy's `computer` permission is **on** (screenshot, click, type, key presses) with no per-action approval in the
+chat path; `shell` and `write` are off. The local model is a small, deliberately low-refusal build, on a machine
+signed in to GitHub, Hugging Face and Kaggle with billing attached. Text on a web page or in a file can steer
+such a model into actions nobody asked for. **Do not turn on shell and write on top of this.**
+Recommended: turn `computer` off for chat, and give Kizzy narrow tools instead:
+- the Pilot (`server/pilot.mjs`) already asks before changing anything and sandboxes commands;
+- a media-queue tool (to build) that can only call the free render and gallery endpoints in section 6.
+
+---
+
+## 9. Kizzy's role
+
+Good jobs for a local 3.8B model: draft shot lists from a script, write prompts with the shape in 4.2,
+queue free renders after the owner approves, file results into the Lulu White project, report what is left
+of the daily allowance. Not good jobs: editing server code, managing keys, anything paid, unattended
+desktop control. Give her `beryl-vanity/KIZZY_QUICKCARD.md`, not this whole file.
+
+---
+
+## 10. Live voice (not yet upgraded)
+
+Current design: `server/livevoice.mjs` bridges the browser to the private Space `kizzy-live-voice`
+(Docker; `faster-whisper-large-v3-turbo` speech-to-text, `chatterbox-turbo` voice, chat model per
+`voice-space/`). The Space uses paid hardware when running (about $0.40/hour on t4-small; confirm) and
+pauses after 10 idle minutes. Local fallback `server/voice.py` (Kokoro) on `:8096` was down.
+Clone only your own voice or one you have permission to use.
+
+Upgrade candidates, to be measured, not assumed: latency (stream the reply sentence by sentence),
+interruption handling, a faster speech detector, voice quality settings. Decide what is actually wrong first.
+
+---
+
+## 11. Toward the December 1 prototype
+
+**Realistic:** a private, clickable prototype of the Lulu White site with **pre-rendered** images and clips,
+a waitlist, and a scripted or local-model chat demo.
+
+**Not realistic by then:** live generation for many users, payments, or a public adult service.
+
+Before anything public and adult-oriented (get legal advice; this is not it):
+- Age verification. Louisiana and a number of other US states require it for adult sites
+- Clear AI disclosure ("Lulu is an AI character" is a good start); companion-chatbot laws are spreading
+- A payment processor that accepts adult businesses
+- Hosting whose terms allow it; do not serve a public product from free ZeroGPU
+- Content moderation, reporting and record keeping, especially if users can upload or prompt
+- Memory (Neocortex) holds intimate data: per-user consent, encryption, deletion on request.
+  Today it is a single-user local file and is **not** built for other people's data
+
+| Date | Goal |
+|---|---|
+| Nov 27 | Fix text-to-image. Lock the Lulu reference set (6–10 stills) |
+| Nov 28 | Render the clip library (about 8 × 15 s per day on the free allowance) |
+| Nov 29 | Wire pre-rendered media into `site/`; profile cards and a gallery feed |
+| Nov 30 | Chat demo, polish, private walkthrough |
+| Dec 1 | Show the prototype |
+
+---
+
+## 12. Tuning backlog
+
+1. Fix `storyville-images` (FLUX.1-schnell)
+2. "Join selected clips" in the gallery
+3. Media-queue tool for Kizzy
+4. Compare high-noise guidance > 1 on Wan (more motion, negative prompt would work; costs more)
+5. Storyville to green; free draft previews there
+6. Port the new design and gallery to the Hugging Face Space
+7. Quality suite (fixed prompts, lip-sync score, blind comparisons)
+8. Merge the branch into `main`
