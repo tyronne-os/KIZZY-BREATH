@@ -1283,3 +1283,6 @@ body.kz-float #voicepane{display:none!important}
 #kzAgent .kzPop{padding-top:22px}
 #kzAgent .kzClose{position:absolute;top:4px;right:6px;background:none!important;border:0!important;color:#f3e9d8;font-size:18px;line-height:1;opacity:.6;cursor:pointer;padding:0 4px!important}
 #kzAgent .kzClose:hover{opacity:1}
+/* Floating Kizzy: chat keeps its left column; the center stays open. */
+body.kz-float.stage-idle #chatpane{flex:0 0 38%!important;min-width:380px;max-width:620px}
+@media (max-width:900px){body.kz-float.stage-idle #chatpane{flex:1 1 auto!important;max-width:none}}
