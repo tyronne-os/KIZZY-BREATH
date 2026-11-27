@@ -1,0 +1,306 @@
+/* Floating Kizzy: her face, hands-free ears, and the chat composer under her control.
+   Ears: local faster-whisper (/api/stt). Voice: speak(), the Kokoro voice from Voice Studio. No browser speech, ever.
+   Mode: Kizzy Rhythm on the server decides Task or TJ by the clock and by the home time TJ tells her. */
+(() => {
+  const FACE = { task: '/assets/kizzy-task-face-tight.jpg', tj: '/assets/kizzy-tj.jpg' };
+  const K = { on: false, ctx: null, stream: null, node: null, floor: 0.01, speech: [], pre: [], talking: false,
+    silentMs: 0, speechMs: 0, busy: false, dictating: false, lastAdded: '', rh: null, mode: null, prepping: false, rate: 48000 };
+  const $q = (s, r = document) => r.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '—');
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+    return d;
+  };
+
+  /* ── DOM ── */
+  const el = document.createElement('div');
+  el.id = 'kzAgent';
+  el.innerHTML = `
+    <div class="kzCaption" id="kzCaption"></div>
+    <div class="kzFaceWrap" id="kzFaceWrap" title="Click: talk to Kizzy (Alt+K) · drag to move">
+      <div class="kzRing" id="kzRing"></div>
+      <img class="kzFace" id="kzFace" alt="Kizzy" src="${FACE.task}" />
+      <span class="kzMic" id="kzMic">●</span>
+    </div>
+    <div class="kzBar">
+      <span class="kzMode" id="kzMode">…</span>
+      <span class="kzHome" id="kzHome"></span>
+      <button class="kzIcon" id="kzGear" title="Schedule, home time, Lulu render queue">⚙</button>
+      <button class="kzIcon" id="kzPanel" title="Show or hide the Kizzy Live panel">▤</button>
+    </div>
+    <div class="kzPop" id="kzPop" hidden></div>`;
+  document.body.append(el);
+  document.body.classList.add('kz-float');
+  const pos = JSON.parse(localStorage.getItem('kzPos') || 'null');
+  if (pos) { el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
+
+  const ui = (state, text) => {
+    el.dataset.state = state;
+    if (text !== undefined) caption(text);
+  };
+  let capTimer = null;
+  function caption(text, ms = 6000) {
+    const c = $q('#kzCaption');
+    c.textContent = text || '';
+    c.classList.toggle('on', !!text);
+    clearTimeout(capTimer);
+    if (text && ms) capTimer = setTimeout(() => c.classList.remove('on'), ms);
+  }
+
+  /* drag */
+  (() => {
+    const h = $q('#kzFaceWrap');
+    let start = null, moved = false;
+    h.addEventListener('pointerdown', (e) => {
+      const r = el.getBoundingClientRect();
+      start = { x: e.clientX, y: e.clientY, l: r.left, t: r.top }; moved = false;
+      h.setPointerCapture(e.pointerId);
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true;
+      const x = Math.min(Math.max(start.l + dx, 4), innerWidth - el.offsetWidth - 4);
+      const y = Math.min(Math.max(start.t + dy, 4), innerHeight - el.offsetHeight - 4);
+      Object.assign(el.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' });
+    });
+    h.addEventListener('pointerup', () => {
+      if (moved) { const r = el.getBoundingClientRect(); localStorage.setItem('kzPos', JSON.stringify({ x: r.left, y: r.top })); }
+      else toggle();
+      start = null;
+    });
+  })();
+
+  /* ── her voice: speak() from app.js (Kokoro). Nothing else. ── */
+  const isSpeaking = () => { try { return !!(audioEl && !audioEl.paused && !audioEl.ended); } catch { return false; } };
+  const hush = () => { try { if (audioEl) audioEl.pause(); } catch {} };
+  async function say(text) {
+    caption(text, 9000);
+    ui('speaking');
+    try { await speak(stripForSpeech(text)); } catch {}
+    const done = () => { if (!isSpeaking()) { ui(K.on ? 'listening' : 'idle'); return; } setTimeout(done, 250); };
+    setTimeout(done, 400);
+  }
+
+  /* ── ears ── */
+  async function start() {
+    if (K.on) return;
+    try {
+      K.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (e) { toast('Microphone blocked: ' + e.message, 'err'); return; }
+    K.ctx = new AudioContext();
+    K.rate = K.ctx.sampleRate;
+    const src = K.ctx.createMediaStreamSource(K.stream);
+    K.node = K.ctx.createScriptProcessor(2048, 1, 1);
+    src.connect(K.node); K.node.connect(K.ctx.destination);
+    K.node.onaudioprocess = (e) => frame(e.inputBuffer.getChannelData(0));
+    K.on = true;
+    const auto = document.getElementById('autoSpeak');
+    if (auto && !auto.checked) { auto.checked = true; auto.dispatchEvent(new Event('change')); }
+    ui('listening', 'Listening…');
+    fetch('/api/stt', { method: 'POST', body: new Uint8Array(0) }).catch(() => {}); // wakes the ears service if it is down
+  }
+  function stop() {
+    K.on = false;
+    try { K.node?.disconnect(); } catch {}
+    K.stream?.getTracks().forEach((t) => t.stop());
+    try { K.ctx?.close(); } catch {}
+    K.ctx = K.stream = K.node = null; K.speech = []; K.talking = false;
+    ui('idle', 'Ears off');
+  }
+  const toggle = () => (K.on ? stop() : start());
+
+  function frame(buf) {
+    if (!K.on) return;
+    const x = new Float32Array(buf);
+    let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+    const rms = Math.sqrt(sum / x.length);
+    const ms = (x.length / K.rate) * 1000;
+    const speaking = isSpeaking();
+    if (!K.talking) K.floor = K.floor * 0.97 + Math.min(rms, 0.05) * 0.03;
+    const thresh = Math.max(0.012, K.floor * 3);
+    if (speaking) {                       // her own voice: only a clear, loud voice interrupts her
+      if (rms > Math.max(0.06, K.floor * 8)) { hush(); ui('listening'); }
+      else return;
+    }
+    $q('#kzMic').style.opacity = String(Math.min(1, 0.3 + rms * 25));
+    if (rms > thresh) {
+      if (!K.talking) { K.talking = true; K.speech = K.pre.slice(); K.speechMs = 0; ui('hearing'); }
+      K.silentMs = 0;
+    } else if (K.talking) K.silentMs += ms;
+    if (K.talking) {
+      K.speech.push(x); K.speechMs += ms;
+      if (K.silentMs > 750 || K.speechMs > 20000) {
+        const chunks = K.speech; K.talking = false; K.speech = [];
+        if (K.speechMs - K.silentMs > 350) transcribe(chunks);
+        else ui('listening');
+      }
+    } else { K.pre.push(x); if (K.pre.length > 6) K.pre.shift(); }
+  }
+
+  function wav(chunks) {
+    const n = chunks.reduce((a, c) => a + c.length, 0), ratio = K.rate / 16000, out = Math.floor(n / ratio);
+    const all = new Float32Array(n); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+    const b = new ArrayBuffer(44 + out * 2), v = new DataView(b);
+    const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + out * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, out * 2, true);
+    for (let i = 0; i < out; i++) {
+      const a = Math.floor(i * ratio), z = Math.min(Math.floor((i + 1) * ratio), n); let s = 0;
+      for (let j = a; j < z; j++) s += all[j];
+      const val = Math.max(-1, Math.min(1, s / Math.max(1, z - a)));
+      v.setInt16(44 + i * 2, val * 32767, true);
+    }
+    return new Blob([b], { type: 'audio/wav' });
+  }
+
+  async function transcribe(chunks) {
+    ui('thinking');
+    try {
+      const r = await fetch('/api/stt', { method: 'POST', body: wav(chunks) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'ears are off');
+      const text = (d.text || '').trim();
+      if (!text || /^\W*$/.test(text) || /^(thank you|thanks for watching|you)\.?$/i.test(text)) { ui('listening'); return; }
+      caption('“' + text + '”', 5000);
+      await handle(text);
+    } catch (e) { caption(e.message, 5000); }
+    if (!isSpeaking()) ui(K.on ? 'listening' : 'idle');
+  }
+
+  /* ── the composer, by voice ── */
+  const box = () => document.getElementById('input');
+  function put(text, append) {
+    const i = box(); if (!i) return;
+    i.value = append && i.value.trim() ? i.value.replace(/\s*$/, ' ') + text : text;
+    K.lastAdded = text;
+    try { autosize(); } catch {}
+    i.dispatchEvent(new Event('input'));
+  }
+  async function handle(raw) {
+    const text = raw.replace(/^(hey |okay |ok )?kizzy[,.]?\s*/i, '').trim();
+    const t = text.toLowerCase().replace(/[.!?,]+$/g, '').trim();
+    if (!t) return;
+    if (/^(stop|hush|quiet|shh+|stop talking|be quiet|hold on|wait)$/.test(t)) {
+      hush(); try { S.abortCtrl?.abort(); } catch {} return ui('listening');
+    }
+    if (/^(stop listening|go to sleep|mute|ears off)$/.test(t)) return stop();
+    if (/\b(take dictation|dictation mode|start dictating|dictate)\b/.test(t) && t.split(' ').length <= 4) {
+      K.dictating = true; el.classList.add('dictating'); return say('Dictation on. Say "send it" when you\'re done.');
+    }
+    if (/^(stop dictating|stop dictation|end dictation|dictation off)$/.test(t)) {
+      K.dictating = false; el.classList.remove('dictating'); return say("Dictation off. It's in the box.");
+    }
+    if (/^(send it|send that|send|go ahead and send( it)?|ship it)$/.test(t)) {
+      K.dictating = false; el.classList.remove('dictating');
+      if (!box()?.value.trim()) return say('The box is empty, baby.');
+      return send();
+    }
+    if (/^(scratch that|undo that|delete that|take that out)$/.test(t)) {
+      const i = box(); if (i && K.lastAdded && i.value.endsWith(K.lastAdded)) put(i.value.slice(0, -K.lastAdded.length).trimEnd()); return;
+    }
+    if (/^(clear it|clear the box|clear that|start over)$/.test(t)) { put(''); return; }
+    if (/^(read it back|read that back|what does it say)$/.test(t)) return say(box()?.value.trim() || 'Nothing in the box yet.');
+    if (/^(new chat|start a new chat|fresh chat)$/.test(t)) { await newChat(S.projectId || 'default'); return say('New chat. Go.'); }
+    if (/^(read (that|it|the last one)|what did you say)$/.test(t)) { try { return readLastMessage(); } catch { return; } }
+    if (K.dictating) return put(text, true);
+
+    const h = await post('/api/rhythm/hear', { text }).catch(() => ({ handled: false }));
+    if (h.handled) {
+      if (h.status) apply(h.status, true);
+      return say(h.say || 'Done.');
+    }
+    if (S.streaming) { put(text, true); return caption('Queued in the box: she is still answering', 4000); }
+    put(text);
+    return send();
+  }
+
+  /* ── Rhythm: mode, home time, prep ── */
+  function apply(st, quiet) {
+    K.rh = st;
+    const mode = st.mode;
+    $q('#kzFace').src = FACE[mode] || FACE.task;
+    el.dataset.mode = mode;
+    $q('#kzMode').textContent = mode === 'tj' ? 'TJ MODE' : 'TASK MODE';
+    $q('#kzMode').title = st.why;
+    $q('#kzHome').textContent = st.arrival && mode !== 'tj' ? `home ${clock(st.arrival)}` : st.prepping ? 'getting ready' : '';
+    if (K.mode !== mode) {
+      const first = K.mode === null;
+      K.mode = mode;
+      if (S.mode !== mode) {
+        S.mode = mode;
+        try { saveExpert(mode); applyModeModel(mode); } catch {}
+        try { setVoiceMode(mode); } catch {}
+        try { $$('.brainModeBtn').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode)); } catch {}
+      }
+      if (!first && !quiet && K.on) say(mode === 'tj' ? "You're home. Come here, baby. TJ Mode." : 'Task Mode. Let\'s work.');
+    }
+    if (st.prepping && !K.prepping && !quiet && K.on) say(`I'm getting everything ready for ${clock(st.arrival)}.`);
+    K.prepping = st.prepping;
+    if (!$q('#kzPop').hidden) renderPop();
+  }
+  async function refresh() {
+    try { apply(await (await fetch('/api/rhythm')).json()); } catch {}
+  }
+  setInterval(refresh, 30000);
+  setTimeout(refresh, 800);
+
+  /* ── schedule popover ── */
+  const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  function renderPop() {
+    const st = K.rh; if (!st) return;
+    const c = st.settings;
+    const q = st.queue.slice().reverse();
+    $q('#kzPop').innerHTML = `
+      <div class="kzRow kzHead"><b>${st.mode === 'tj' ? 'TJ Mode' : 'Task Mode'}</b><span>${esc(st.why)}${st.next ? ` · changes ${clock(st.next)}` : ''}</span></div>
+      <div class="kzRow"><button data-mode="task">Task</button><button data-mode="tj">TJ</button><button data-mode="schedule">Follow schedule</button></div>
+      <div class="kzRow"><label>Home at</label><input id="kzEta" placeholder="8:30 or in 45 min" value="${st.homeEta && st.homeEta > Date.now() ? clock(st.homeEta) : ''}" /><button id="kzEtaSet">Set</button></div>
+      <div class="kzRow"><label>Work</label><input type="time" id="kzWs" value="${c.work.start}" /><span>to</span><input type="time" id="kzWe" value="${c.work.end}" /></div>
+      <div class="kzRow kzDays">${DAYS.map((d, i) => `<button class="${c.work.days.includes(i) ? 'on' : ''}" data-day="${i}">${d}</button>`).join('')}</div>
+      <div class="kzRow"><label>Usually home</label><input type="time" id="kzHd" value="${c.homeDefault}" /><label>Prep</label><input type="number" id="kzLead" min="5" max="180" value="${c.prepLeadMin}" /><span>min</span></div>
+      <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzWarm" ${c.warmStoryville ? 'checked' : ''}/> Warm Storyville in prep</label></div>
+      <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzOff" ${c.offlineWan ? 'checked' : ''}/> Offline mode: keep rendering on Wan while I'm away</label></div>
+      <div class="kzRow kzHead"><b>Lulu White queue</b><span>${st.rendering ? 'rendering…' : 'runs in prep and TJ Mode · free engines only'}</span></div>
+      <div class="kzRow"><select id="kzKind"><option value="image">Image</option><option value="clip">Clip (image → Wan)</option></select><input id="kzPrompt" placeholder="Describe the shot" /><button id="kzAdd">Add</button></div>
+      <div class="kzQueue">${q.length ? q.map((x) => `<div class="kzQ ${x.status}"><span>${x.kind === 'clip' ? '🎬' : '🖼'} ${esc(x.prompt.slice(0, 70))}</span><span>${x.url ? `<a href="${esc(x.url)}" target="_blank">open</a>` : esc(x.status)}${x.status === 'queued' || x.status === 'failed' ? ` <button data-del="${x.id}" title="${esc(x.error || 'remove')}">×</button>` : ''}</span></div>`).join('') : '<div class="kzMuted">Nothing queued. Say "queue a clip for Lulu of…"</div>'}</div>
+      <div class="kzRow">${q.some((x) => x.status === 'queued') ? '<button id="kzRun">Render now</button>' : ''}</div>
+      <div class="kzLog">${st.log.slice().reverse().slice(0, 5).map((l) => `<div>${clock(l.at)} · ${esc(l.text)}</div>`).join('')}</div>
+      <div class="kzMuted">Say: "I'll be home at 8:30" · "dictation mode" · "send it" · "scratch that" · "switch to TJ mode" · "stop"</div>`;
+  }
+  const cfg = (patch) => post('/api/rhythm/config', patch).then((st) => apply(st, true)).catch((e) => toast(e.message, 'err'));
+  $q('#kzPop').addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    try {
+      if (b.dataset.mode) apply(await post('/api/rhythm/mode', { mode: b.dataset.mode }), true);
+      else if (b.dataset.day) {
+        const d = Number(b.dataset.day), days = new Set(K.rh.settings.work.days);
+        days.has(d) ? days.delete(d) : days.add(d);
+        cfg({ work: { days: [...days].sort() } });
+      } else if (b.id === 'kzEtaSet') apply(await post('/api/rhythm/home', { text: $q('#kzEta').value }), true);
+      else if (b.id === 'kzAdd') {
+        const prompt = $q('#kzPrompt').value.trim(); if (!prompt) return;
+        const r = await post('/api/rhythm/queue', { kind: $q('#kzKind').value, prompt }); apply(r.status, true);
+      } else if (b.dataset.del) apply(await post('/api/rhythm/unqueue', { id: b.dataset.del }), true);
+      else if (b.id === 'kzRun') apply(await post('/api/rhythm/render-now', {}), true);
+    } catch (err) { toast(err.message, 'err'); }
+  });
+  $q('#kzPop').addEventListener('change', (e) => {
+    const id = e.target.id;
+    if (id === 'kzWs' || id === 'kzWe') cfg({ work: { start: $q('#kzWs').value, end: $q('#kzWe').value } });
+    if (id === 'kzHd') cfg({ homeDefault: e.target.value });
+    if (id === 'kzLead') cfg({ prepLeadMin: Number(e.target.value) });
+    if (id === 'kzWarm') cfg({ warmStoryville: e.target.checked });
+    if (id === 'kzOff') cfg({ offlineWan: e.target.checked });
+  });
+  $q('#kzGear').addEventListener('click', () => { const p = $q('#kzPop'); p.hidden = !p.hidden; if (!p.hidden) renderPop(); });
+  $q('#kzPanel').addEventListener('click', () => document.body.classList.toggle('kz-float'));
+  addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggle(); } });
+
+  window.KizzyAgent = { start, stop, toggle, handle, refresh };
+  ui('idle');
+})();

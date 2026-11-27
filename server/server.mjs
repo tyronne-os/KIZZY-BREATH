@@ -16,6 +16,7 @@ import { powerReaders } from './power-readers.mjs';
 import { preflight as vultrPreflight } from './vultr.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
+import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
@@ -1953,6 +1954,44 @@ async function backupToVault(force = false) {
 function readStudio() { try { return JSON.parse(fs.readFileSync(STUDIO_FILE, 'utf8')); } catch { return {}; } }
 
 /* ────────────────────────── router ────────────────────────── */
+
+
+/* ── Kizzy Rhythm wiring ── */
+let rhythmInst = null;
+function rhythmApi() {
+  if (rhythmInst) return rhythmInst;
+  const self = `http://127.0.0.1:${PORT}`;
+  const post = async (url, b, ms = 15 * 60000) => {
+    const r = await fetch(self + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(ms) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+    return d;
+  };
+  rhythmInst = kizzyRhythm({
+    dataDir: DATA,
+    startStoryville: () => post('/api/kaggle/power', { action: 'start', reason: 'home-prep' }, 60000),
+    /* Free engines only: a still on the image Space, then Wan 2.2 animates it. Never the paid flagship. */
+    render: async (q) => {
+      const img = await post('/api/diffusion/generate', { prompt: q.prompt, width: 1024, height: 576, project: 'lulu-white' });
+      if (q.kind !== 'clip') return { url: img.url, image: img.image };
+      const pic = await fetch(self + img.url, { signal: AbortSignal.timeout(60000) });
+      const first = 'data:image/png;base64,' + Buffer.from(await pic.arrayBuffer()).toString('base64');
+      const vid = await post('/api/diffusion/video', { prompt: q.prompt, firstImage: first, engine: 'standard', flagship: false, width: 16, height: 9, project: 'lulu-white' });
+      return { url: vid.url, video: vid.video, still: img.url, engine: vid.engine };
+    },
+  });
+  return rhythmInst;
+}
+
+let earsStarting = 0;
+function ensureEars() {
+  if (Date.now() - earsStarting < 60000) return;
+  earsStarting = Date.now();
+  try {
+    const out = fs.openSync(path.join(ROOT, 'logs', 'stt.log'), 'a');
+    spawn('python3', [path.join(ROOT, 'server', 'stt.py')], { cwd: ROOT, detached: true, stdio: ['ignore', out, out] }).unref();
+  } catch {}
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
@@ -4299,6 +4338,46 @@ if (req.method === 'POST' && p === '/api/experts') {
       return json(res, 200, { ok: true, result: r.result?.value ?? null });
     }
 
+    /* Kizzy Rhythm: Task Mode / TJ Mode by the clock, home time, prep window, Lulu render queue. */
+    if (p.startsWith('/api/rhythm')) {
+      const R = rhythmApi();
+      if (req.method === 'GET' && p === '/api/rhythm') return json(res, 200, R.status());
+      const b = req.method === 'POST' ? await body(req) : {};
+      try {
+        if (p === '/api/rhythm/hear') return json(res, 200, { ok: true, ...R.hear(b.text) });
+        if (p === '/api/rhythm/mode') return json(res, 200, b.mode === 'schedule' ? R.hear('back to the schedule').status : R.setMode(b.mode, 'you switched'));
+        if (p === '/api/rhythm/home') {
+          const { parseArrival } = await import('./rhythm.mjs');
+          const ms = b.at ? Number(b.at) : parseArrival(`home at ${b.text}`);
+          if (!ms) return json(res, 400, { ok: false, error: 'give a time like 8:30 or "in 45 minutes"' });
+          return json(res, 200, R.setHome(ms));
+        }
+        if (p === '/api/rhythm/config') return json(res, 200, R.configure(b));
+        if (p === '/api/rhythm/queue') return json(res, 200, { ok: true, item: R.enqueue(b.kind, b.prompt), status: R.status() });
+        if (p === '/api/rhythm/unqueue') return json(res, 200, R.unqueue(b.id));
+        if (p === '/api/rhythm/render-now') { R.drain(); return json(res, 200, R.status()); }
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+      return json(res, 404, { ok: false, error: 'not found' });
+    }
+
+    /* Kizzy's ears: local faster-whisper on 127.0.0.1:8097. Audio stays on this machine. */
+    if (req.method === 'POST' && p === '/api/stt') {
+      const chunks = []; let n = 0;
+      for await (const c of req) { n += c.length; if (n > 8 * 1024 * 1024) return json(res, 413, { ok: false, error: 'too long' }); chunks.push(c); }
+      const wav = Buffer.concat(chunks);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const r = await fetch('http://127.0.0.1:8097/stt', { method: 'POST', body: wav, signal: AbortSignal.timeout(30000) });
+          const d = await r.json();
+          return json(res, r.ok ? 200 : 502, { ok: r.ok, ...d });
+        } catch {
+          if (attempt) break;
+          ensureEars(); await new Promise((ok) => setTimeout(ok, 6000));
+        }
+      }
+      return json(res, 502, { ok: false, error: 'speech recognition is starting, say it again in a moment' });
+    }
+
     /* voice service proxy (Kokoro on 127.0.0.1:8096) */
     if (p.startsWith('/api/voice/')) {
       const tail = p.slice('/api/voice'.length);
@@ -4566,6 +4645,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
+  if (PORT === 8099) { rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);
