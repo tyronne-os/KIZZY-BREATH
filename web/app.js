@@ -383,13 +383,15 @@ function updateBerylLights() {
     .then((res) => res.json())
     .then((d) => {
       if (!d.ok) return;
-      for (const [id, e] of [['berylFlagLight', d.flagship], ['berylStdLight', d.standard]]) {
-        const wrap = document.getElementById(id);
-        if (!wrap) continue;
-        const dot = { ready: 'green', starting: 'amber', partial: 'amber', fault: 'fault' }[e.state] || 'red';
-        wrap.querySelector('.kaggle-light').className = `kaggle-light kaggle-light-${dot}`;
-        wrap.title = e.detail;
-      }
+      const wrap = document.getElementById('berylLight');
+      if (!wrap) return;
+      /* One Beryl Vanity light: green when either engine is ready, amber while one is starting. */
+      const states = [d.flagship, d.standard].filter(Boolean);
+      const dot = states.some((e) => e.state === 'ready') ? 'green'
+        : states.some((e) => ['starting', 'partial'].includes(e.state)) ? 'amber'
+        : states.every((e) => e.state === 'fault') ? 'fault' : 'red';
+      wrap.querySelector('.kaggle-light').className = `kaggle-light kaggle-light-${dot}`;
+      wrap.title = `Beryl Vanity\nFlagship: ${d.flagship?.detail || '—'}\nStandard: ${d.standard?.detail || '—'}`;
     })
     .catch(() => {});
 }

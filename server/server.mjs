@@ -15,6 +15,7 @@ import { powerLog } from './power-log.mjs';
 import { powerReaders } from './power-readers.mjs';
 import { preflight as vultrPreflight } from './vultr.mjs';
 import * as pilotAgent from './pilot.mjs';
+import * as crewAgent from './crew.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
@@ -3446,6 +3447,24 @@ if (req.method === 'POST' && p === '/api/experts') {
     }
 
     /* ── Kizzy Neocortex — private long-term memory layer ───── */
+    /* Kizzy's crew: voice-driven build, test and review (server/crew.mjs). */
+    if (req.method === 'POST' && p === '/api/crew/approve') {
+      const b = await body(req);
+      return json(res, 200, { ok: crewAgent.approve(String(b.id || ''), b.ok === true) });
+    }
+    if (req.method === 'POST' && p === '/api/crew') {
+      const b = await body(req);
+      const task = String(b.task || '').trim();
+      if (!task) return json(res, 400, { ok: false, error: 'task required' });
+      const stop = new AbortController();
+      res.on('close', () => stop.abort());
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+      const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+      try {
+        await crewAgent.crew({ task, workspace: b.continueIn || settings.workspace, fetchPublic: sourceStore(DATA, ROOT).fetchPublic, send, signal: stop.signal });
+      } catch (e) { send({ type: 'error', text: String(e.message || e) }); }
+      return res.end();
+    }
     if (req.method === 'POST' && p === '/api/pilot/approve') {
       const b = await body(req);
       return json(res, 200, { ok: pilotAgent.approve(String(b.id || ''), b.ok === true) });

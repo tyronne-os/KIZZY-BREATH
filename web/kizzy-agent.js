@@ -256,8 +256,9 @@
     }
     if (/^(clear it|clear the box|clear that|start over)$/.test(t)) { put(''); return; }
     if (/^(read it back|read that back|what does it say)$/.test(t)) return say(box()?.value.trim() || 'Nothing in the box yet.');
+    if (await crewVoice(t, text, opts)) return;
     if (await command(t, text, opts)) return;
-    if (/^(new chat|start a new chat|fresh chat)$/.test(t)) { await newChat(S.projectId || 'default'); return say('New chat. Go.'); }
+    if (/^(new chat|start a new chat|fresh chat|clear (the |this )?chat|start (fresh|over)|wipe (the |this )?chat)$/.test(t)) { await newChat(S.projectId || 'default'); return say('New chat. Go.'); }
     if (/^(read (that|it|the last one)|what did you say)$/.test(t)) { try { return readLastMessage(); } catch { return; } }
     if (K.dictating) return put(text, true);
 
@@ -272,6 +273,70 @@
     const auto = document.getElementById('autoSpeak'), was = auto?.checked;
     if (auto) auto.checked = false;
     try { await send(); } finally { if (auto) auto.checked = was; }
+  }
+
+  /* ── the crew: "build me…" runs a real build, test and review; risky steps wait for "confirm" ── */
+  const C = { run: null, ask: null, last: null };
+  const ROLE = { architect: '📐', builder: '🔨', tester: '🧪', security: '🛡' };
+  async function crewVoice(t, text, opts) {
+    const done = (line) => { if (opts.silent) caption(line, 6000); else say(line); return true; };
+    if (C.ask) {
+      if (/^(confirm|yes|yeah|yep|do it|go ahead|approved?|ok(ay)?)\b/.test(t)) { const id = C.ask; C.ask = null; await post('/api/crew/approve', { id, ok: true }).catch(() => {}); return done('Confirmed.'); }
+      if (/^(no|nope|cancel|don'?t|stop|skip)\b/.test(t)) { const id = C.ask; C.ask = null; await post('/api/crew/approve', { id, ok: false }).catch(() => {}); return done("Okay, I won't."); }
+    }
+    if (C.run && /^(stop|cancel|kill|abort) (the )?(build|crew|job|task)$/.test(t)) { C.run.abort(); return done('Stopping the crew.'); }
+    if (/^(keep going|continue|carry on)( (the )?build)?$/.test(t) && C.last && !C.run) { runCrew(`Continue the work in this project: ${C.last.task}`, opts, C.last.path); return true; }
+    const m = text.match(/^(?:can you |please |kizzy,? )?((?:build|code|program|develop|write|make|create)(?: me| us)? (?:a |an |the |some )?(?:app|tool|script|program|website|site|page|game|bot|api|server|cli|function|class|module|dashboard|calculator|tracker|parser|scraper|landing page|web ?app|.*\b(?:in python|in javascript|in html)\b).*)$/i)
+      || text.match(/^(?:kizzy,? )?(build (?:me |us )?.+)$/i);
+    if (m) {
+      if (C.run) return done('The crew is still on the last job. Say "stop the build" first.');
+      runCrew(m[1], opts);
+      return true;
+    }
+    return false;
+  }
+  async function runCrew(task, opts = {}, continueIn) {
+    C.run = new AbortController();
+    if (!S.activeChatId) await newChat(S.projectId || 'default');
+    setFlat(false);
+    S.messages.push({ role: 'user', content: `🛠 ${task}` }, { role: 'assistant', content: 'The crew is starting…', streaming: true, tools: [] });
+    const msg = S.messages[S.messages.length - 1];
+    const lines = [];
+    const paint = (tail) => { msg.content = [...lines, tail].filter(Boolean).join('\n'); renderMessages(); };
+    const speakIt = (line) => (opts.silent ? caption(line, 8000) : say(line));
+    S.streaming = true; renderMessages();
+    ui('thinking');
+    try {
+      const r = await fetch('/api/crew', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task, continueIn }), signal: C.run.signal });
+      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split('\n'); buf = parts.pop();
+        for (const part of parts) {
+          if (!part) continue;
+          const ev = JSON.parse(part);
+          if (ev.type === 'start') { C.last = { task, path: ev.path }; lines.push(`Project: ~/Projects/${ev.project}${ev.fresh ? ' (new)' : ''}`); paint(); speakIt(`On it. The crew is building in ${ev.project.replace(/-/g, ' ')}.`); }
+          if (ev.type === 'thinking') { paint(`… step ${ev.step}`); el.dataset.state = 'thinking'; }
+          if (ev.type === 'note') { lines.push(`(${ev.text})`); paint(); }
+          if (ev.type === 'step') { lines.push(`${ROLE[ev.role] || '•'} ${ev.role} · ${ev.tool} ${ev.detail.slice(0, 120)}${ev.thought ? ` — ${ev.thought.slice(0, 100)}` : ''}`); paint(); caption(`${ev.role}: ${ev.tool} ${ev.detail.slice(0, 50)}`, 0); }
+          if (ev.type === 'result') { lines.push(`   → ${ev.text.replace(/\s+/g, ' ').slice(0, 200)}`); paint(); }
+          if (ev.type === 'approve') { C.ask = ev.id; lines.push(`⏸ Waiting for you: ${ev.what}. Say "confirm" or "no".`); paint(); speakIt(`I need your okay to ${ev.what}. Say confirm, or no.`); }
+          if (ev.type === 'answer') {
+            lines.push('', ev.text, '', ...(ev.facts || []).map((f) => `✔ ${f}`));
+            paint();
+            const verdict = ev.ok === true ? 'The check passed.' : ev.ok === false ? 'Heads up: the last check failed.' : '';
+            speakIt(`${ev.text} ${verdict}`.trim());
+          }
+          if (ev.type === 'error') { lines.push(`⚠ ${ev.text}`); paint(); speakIt(`The crew hit a problem: ${ev.text.slice(0, 120)}`); }
+        }
+      }
+    } catch (e) { lines.push(e.name === 'AbortError' ? 'Stopped.' : `⚠ ${e.message}`); paint(); }
+    msg.streaming = false; S.streaming = false; C.run = null; C.ask = null;
+    caption('', 1);
+    renderMessages(); saveSession(); persistActiveChat();
+    if (!isSpeaking()) ui(K.on ? 'listening' : 'idle');
   }
 
   /* ── everything that used to be a button ── */

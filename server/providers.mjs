@@ -299,3 +299,17 @@ export async function chat(model, history, emit, signal) {
   }
   if (reply) { if (!own.has(id)) own.set(id, new Set()); own.get(id).add(mark(user, reply)); }
 }
+
+/* One non-streaming reply from a connected provider, for agents that need a whole JSON step.
+   The caller decides what goes in: work text only, never Kizzy's memory or persona. */
+export async function complete(id, model, messages, { signal, maxTokens = 4000, temperature = 0.2 } = {}) {
+  const saved = load()[id];
+  if (!saved?.key) throw new Error(`${PROVIDERS[id]?.label || id} is not connected`);
+  const r = await fetch(endpoints(id, saved.base).chat, {
+    method: 'POST', signal,
+    headers: { ...headers(saved.key), 'content-type': 'application/json' },
+    body: JSON.stringify({ model, stream: false, max_tokens: maxTokens, temperature, messages }),
+  });
+  if (!r.ok) throw new Error(`${PROVIDERS[id].label} answered ${r.status}: ${(await r.text().catch(() => '')).replaceAll(saved.key, '…').slice(0, 200)}`);
+  return (await r.json()).choices?.[0]?.message?.content || '';
+}

@@ -49,7 +49,7 @@ export async function sandbox(root, command) {
   } catch (e) { return `failed (exit ${e.code ?? '?'}):\n${String((e.stdout || '') + (e.stderr || e.message)).slice(-3000)}`; }
 }
 
-function tools({ root, fetchPublic }) {
+export function tools({ root, fetchPublic }) {
   const page = async (url) => {
     const { buf, type } = await fetchPublic(url);
     let t = buf.toString('utf8');
