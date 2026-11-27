@@ -9,6 +9,11 @@ import { sight } from './sight.mjs';
 import * as neo from './neocortex.mjs';
 import * as connect from './connect.mjs';
 import * as byo from './providers.mjs';
+import * as kslots from './kaggle-slots.mjs';
+import * as gate_ from './storyville-key.mjs';
+import { powerLog } from './power-log.mjs';
+import { powerReaders } from './power-readers.mjs';
+import { preflight as vultrPreflight } from './vultr.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
@@ -41,7 +46,7 @@ const STARTED = Date.now();
 const OPENCODE_SESSION = 'kizzy-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
 
 /* Kizzy Power Router state (module-level so it survives across requests) */
-let kagglePowerState = { starting: false, lastStartAt: 0, lastStatus: '' };
+let kagglePowerState = { starting: false, lastStartAt: 0, lastStatus: '', lastLight: null };
 let PRODUCTION_REWARD_STATE = { earned: false, lastGenerated: 0, lastType: null, claimed: false };
 
 fs.mkdirSync(DATA, { recursive: true });
@@ -158,6 +163,15 @@ function deepMerge(base, patch) {
 
 let settings = readSettings();
 
+gate_.install(() => [settings.providers?.kaggle?.baseUrl, settings.providers?.kaggle?.comfyuiUrl]);
+/* Power log: reads each GPU source every 2 minutes, whether or not the dashboard is open. */
+const meter = powerLog({ dataDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'), readers: powerReaders({
+  kaggleStatus: () => kaggleCliStatus(kaggleAccounts()[0]),
+  legacyKaggle: () => settings.providers?.kaggle || {},
+  kaggleUrl: () => settings.providers?.kaggle?.baseUrl || '',
+}) });
+meter.start();
+
 /* ── Kizzy Power Pool · multi-account Kaggle GPU ──────────────── */
 const KAGGLE_DEFAULT_MODEL = 'huihui_ai/qwen2.5-abliterate:3b';
 const KAGGLE_DEFAULT_SLUG = 'tjlsudadverified/lulu-studio-kaggle-backend';
@@ -166,28 +180,12 @@ const KAGGLE_DEFAULT_SLUG = 'tjlsudadverified/lulu-studio-kaggle-backend';
    single-account config so nothing existing breaks. */
 function kaggleAccounts() {
   const k = settings.providers?.kaggle || {};
-  if (Array.isArray(k.accounts) && k.accounts.length) {
-    return k.accounts.map((a, i) => ({
-      id: a.id || `acct${i + 1}`,
-      label: a.label || `Kaggle ${i + 1}`,
-      slug: a.slug || KAGGLE_DEFAULT_SLUG,
-      kaggleApiKey: a.kaggleApiKey || '',
-      tag: a.tag || `a${i + 1}`,
-      baseUrl: a.baseUrl || '',
-      comfyuiUrl: a.comfyuiUrl || '',
-      model: a.model || KAGGLE_DEFAULT_MODEL,
-    }));
-  }
-  return [{
-    id: 'primary',
-    label: k.label || 'Kaggle A',
-    slug: k.kernelSlug || KAGGLE_DEFAULT_SLUG,
-    kaggleApiKey: k.kaggleApiKey || '',
-    tag: 'a',
-    baseUrl: k.baseUrl || '',
-    comfyuiUrl: k.comfyuiUrl || '',
-    model: k.model || KAGGLE_DEFAULT_MODEL,
-  }];
+  const all = kslots.slots(k).map((s) => ({
+    id: s.id, label: s.label, tag: s.tag, slug: s.slug || KAGGLE_DEFAULT_SLUG, kaggleApiKey: s.key,
+    baseUrl: s.n === 1 ? k.baseUrl || '' : '', comfyuiUrl: s.n === 1 ? k.comfyuiUrl || '' : '', model: k.model || KAGGLE_DEFAULT_MODEL,
+  }));
+  const keyed = all.filter((a) => a.kaggleApiKey);
+  return keyed.length ? keyed : all.slice(0, 1);
 }
 
 function kaggleAccountById(id) {
@@ -289,15 +287,20 @@ async function kaggleCliStatus(acct) {
 function kaggleBuildPushDir(acct) {
   const src = path.join(ROOT, 'kaggle', 'lulu-kaggle-backend.ipynb');
   const dir = path.join('/tmp/opencode', `kaggle-push-${acct.tag}`);
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
   const nb = JSON.parse(fs.readFileSync(src, 'utf8'));
+  /* This run's key and the gateway code go into the private copy only, never into the project file. */
+  const key = gate_.newKey();
+  const gateway = JSON.stringify(fs.readFileSync(path.join(ROOT, 'kaggle', 'gateway.py'), 'utf8'));
+  const fill = (s) => s.replace(`"${gate_.PLACEHOLDER}"`, () => `"${key}"`).replace('GATEWAY_SOURCE = ""', () => `GATEWAY_SOURCE = ${gateway}`);
   const stamp = (s) => s.replace(/GH_PATH\s*=\s*"[^"]*"/, `GH_PATH = "${ghPathForTag(acct.tag)}"`);
   for (const cell of nb.cells) {
     if (cell.cell_type === 'code' && Array.isArray(cell.source)) {
-      cell.source = cell.source.map(stamp);
+      cell.source = fill(cell.source.map(stamp).join('')).split(/(?<=\n)/);
     }
   }
-  fs.writeFileSync(path.join(dir, 'lulu-kaggle-backend.ipynb'), JSON.stringify(nb));
+  fs.writeFileSync(path.join(dir, 'lulu-kaggle-backend.ipynb'), JSON.stringify(nb), { mode: 0o600 });
   fs.writeFileSync(path.join(dir, 'kernel-metadata.json'), JSON.stringify({
     id: acct.slug,
     title: 'lulu-studio-kaggle-backend',
@@ -1154,6 +1157,8 @@ const MODEL_GROUPS = [
   { id: 'huggingface', label: 'Hugging Face', provider: 'huggingface' },
   /* No models of its own: a key row for the Kaggle tunnel (Beryl Lite / Lulu). Saved as providers.kaggle.ngrokToken. */
   { id: 'ngrok', label: 'ngrok Tunnel', provider: 'ngrok', keyOnly: true },
+  /* Three Kaggle key rows, one per person's own account. */
+  ...kslots.SLOTS.map((s) => ({ id: 'kslot-' + s.n, label: s.label, provider: 'kaggle-slot-' + s.n, keyOnly: true })),
 ];
 
 const MODEL_CATALOG = [
@@ -2998,6 +3003,29 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, claimed: false, message: 'No reward waiting. Complete tasks in Task Mode first.' });
     }
 
+    /* Read-only: which slots hold a token, and each account's GPU hours. No token is returned. */
+    if (req.method === 'GET' && p === '/api/power/log') {
+      return json(res, 200, { ok: true, ...(await meter.view()) });
+    }
+
+    if (req.method === 'GET' && p === '/api/kaggle/health') {
+      const origin = gate_.originOf(settings.providers?.kaggle?.baseUrl);
+      try {
+        const r = origin ? await fetch(`${origin}/health`, { signal: AbortSignal.timeout(8000) }) : null;
+        if (r?.ok) return json(res, 200, { ok: true, up: true, health: await r.json() });
+      } catch {}
+      return json(res, 200, { ok: true, up: false });
+    }
+
+    if (req.method === 'GET' && p === '/api/kaggle/slots') {
+      const out = await Promise.all(kslots.slots(settings.providers?.kaggle || {}).map(async (s) => {
+        const base = { n: s.n, label: s.label, username: s.username, hasKey: !!s.key, quota: null, error: '' };
+        if (s.key) { try { base.quota = await kslots.quota(s.key); } catch { base.error = 'Kaggle did not answer for this token'; } }
+        return base;
+      }));
+      return json(res, 200, { ok: true, slots: out });
+    }
+
     /* paste-and-go provider key update */
     if (req.method === 'POST' && p === '/api/providers/key') {
       const b = await body(req);
@@ -3005,6 +3033,11 @@ const server = http.createServer(async (req, res) => {
       if (!provider) return json(res, 400, { ok: false, error: 'provider required' });
       if (provider === 'local') return json(res, 200, { ok: false, error: 'Local provider runs offline — no key needed' });
       const prov = settings.providers || (settings.providers = {});
+      const slotNo = /^kaggle-slot-([123])$/.exec(provider)?.[1];
+      if (slotNo) {
+        try { return json(res, 200, { ok: true, provider, ...(await kslots.save(slotNo, { key: apiKey, username: b.username }, prov.kaggle || {})) }); }
+        catch (e) { return json(res, 200, { ok: false, error: String(e.message || e) }); }
+      }
       if (provider === 'ngrok') {
         /* Same field the Kaggle tunnel code already reads (providers.kaggle.ngrokToken), plus the optional fixed domain. */
         if (!prov.kaggle) prov.kaggle = {};
@@ -3061,6 +3094,15 @@ const server = http.createServer(async (req, res) => {
       })();
       const running = snap.some((s) => s.running);
       const light = storyvilleLight({ snap, probe, running });
+      if (light.state !== kagglePowerState.lastLight) {
+        const prev = kagglePowerState.lastLight;
+        kagglePowerState.lastLight = light.state;
+        const icon = light.state === 'ready' ? '🟢' : light.state === 'off' ? '🔴' : '🟡';
+        const msg = light.state === 'ready'
+          ? `${icon} STORYVILLE GREEN — Kaggle 2× T4 connected. ${light.detail}`
+          : `${icon} Storyville ${light.state}${prev ? ' (was ' + prev + ')' : ''} — ${light.detail}`;
+        try { fs.appendFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'power-log.jsonl'), JSON.stringify({ at: Date.now(), source: 'storyville', kind: light.state === 'ready' ? 'on' : light.state === 'off' ? 'off' : 'info', text: msg }) + '\n', { mode: 0o600 }); } catch {}
+      }
       return json(res, 200, {
         ok: true,
         ...light,
@@ -3090,7 +3132,11 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true, action, account: acct.id, starting: true, status, message: `${acct.label} start triggered — warming (a few minutes first boot).` });
       }
       if (action === 'stop') {
-        return json(res, 200, { ok: true, action, running: false, message: 'Kaggle has no CLI stop; kernels auto-idle out. Stop a session in the Kaggle UI to free GPU quota immediately.' });
+        /* The gateway has its own stop, so GPU quota is freed at once. */
+        const origin = gate_.originOf(settings.providers?.kaggle?.baseUrl);
+        let stopped = false;
+        if (origin) { try { stopped = (await fetch(`${origin}/stop`, { method: 'POST', signal: AbortSignal.timeout(15000) })).ok; } catch {} }
+        return json(res, 200, { ok: stopped, action, running: !stopped, message: stopped ? 'Stopping: the session ends within a minute.' : 'Could not reach the session. Stop it on kaggle.com under View Active Events.' });
       }
       return json(res, 400, { ok: false, error: 'unknown action' });
     }
@@ -3368,6 +3414,10 @@ if (req.method === 'POST' && p === '/api/experts') {
         await pilotAgent.pilot({ task, workspace: settings.workspace, model: 'phi-4-mini-heretic', fetchPublic: sourceStore(DATA, ROOT).fetchPublic, send, signal: stop.signal });
       } catch (e) { send({ type: 'error', text: String(e.message || e) }); }
       return res.end();
+    }
+    if (req.method === 'GET' && p === '/api/vultr/preflight') {
+      const q = new URL(req.url, 'http://127.0.0.1').searchParams;
+      return json(res, 200, { ok: true, ...(await vultrPreflight({ key: byo.keyOf('vultr'), plan: q.get('plan'), hours: q.get('hours') })) });
     }
     if (req.method === 'GET' && p === '/api/byo') return json(res, 200, { ok: true, providers: byo.list(), log: byo.history() });
     if (req.method === 'POST' && (p === '/api/byo/check' || p === '/api/byo/expiry')) {

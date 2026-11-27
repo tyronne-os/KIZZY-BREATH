@@ -48,3 +48,7 @@ data/media-index.json
 
 # Project knowledge files: private, never committed
 data/projects/
+
+# live power log and usage meter (local only)
+data/power-log.jsonl
+data/power-state.json

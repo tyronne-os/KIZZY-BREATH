@@ -19,6 +19,8 @@ export const PROVIDERS = {
   'opencode-zen': { label: 'OpenCode Zen', aliases: 'opencode zen console pay as you go', models: 'https://opencode.ai/inference/v1/models', chat: 'https://opencode.ai/inference/openai/v1/chat/completions', hint: 'Key from your OpenCode console', editable: false, skip: /^(claude|gpt|gemini|grok|muse|qwen3\.8-flash|qwen3\.6-plus|qwen3\.5-plus)/i },
   /* media: makes video and pictures, so it adds no chat models; the key is proved by reading the credit balance. */
   runway: { label: 'Runway', aliases: 'runway runwayml runway dev video veo', media: true, balance: 'https://api.dev.runwayml.com/v1/organization', hint: 'API key from dev.runwayml.com', editable: false },
+  /* GPU rental: no chat models. The key only reads the account here; nothing is ever created or charged. */
+  vultr: { label: 'Vultr GPU', aliases: 'vultr cloud gpu storyville server', media: true, money: true, balance: 'https://api.vultr.com/v2/account', hint: 'API key from console.vultr.com, Account, API. Allow this computer’s IP there', editable: false },
   anthropic: { label: 'Claude (Anthropic API)', aliases: 'claude anthropic opus sonnet haiku', hint: 'API key from platform.claude.com. Billed per use, separate from Claude Pro', editable: false },
 };
 
@@ -37,6 +39,7 @@ const COSTS = {
   'opencode-zen': 'Pay per use',
   runway: 'Prepaid API credits at $0.01 each. Runway bans nudity and sexual content and can close accounts for it',
   anthropic: 'Pay per use, separate from Claude Pro (Opus 5.5: $4 in / $20 out per million tokens)',
+  vultr: 'Billed by the hour while a server exists, even when stopped. Destroy it to stop charges',
 };
 
 /* Reads the balance, which costs nothing and refuses a bad key. */
@@ -50,8 +53,24 @@ async function runwayCredits(key) {
 }
 const noCredits = (n) => (n > 0 ? '' : 'the account has no API credits, so nothing will generate');
 
+/* Vultr reports a credit as a negative balance; charges not yet billed come out of it. */
+async function vultrCredit(key) {
+  const r = await fetch(PROVIDERS.vultr.balance, { headers: { authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(30000) });
+  if (r.status === 401 || r.status === 403) throw new Error('Vultr refused the key. Check it, and that this computer’s IP is allowed under Account, API, Access Control');
+  if (!r.ok) throw new Error('Vultr answered ' + r.status);
+  const a = (await r.json()).account;
+  const n = Math.round((-Number(a?.balance) - Number(a?.pending_charges)) * 100) / 100;
+  if (!Number.isFinite(n)) throw new Error('Vultr did not report a balance');
+  return n;
+}
+const readBalance = (id, key) => (id === 'vultr' ? vultrCredit(key) : runwayCredits(key));
+const lowBalance = (id, n) => (id !== 'vultr' ? noCredits(n) : n > 0 ? '' : 'no credit left, so a server would be charged to your card');
+
 /* A dated record of what happened to each key. It never holds the keys themselves. */
 function note(d, id, event) { d._log = [...(d._log || []), { at: new Date().toISOString(), id, event }].slice(-60); }
+
+/* For server code only. Never put the result in a response or a log. */
+export const keyOf = (id) => load()[id]?.key || '';
 
 export const history = () => (load()._log || []).slice().reverse();
 
@@ -82,8 +101,8 @@ export async function check(id) {
   let credits = null;
   try {
     if (PROVIDERS[id]?.media) {
-      credits = await runwayCredits(saved.key);
-      warning = noCredits(credits);
+      credits = await readBalance(id, saved.key);
+      warning = lowBalance(id, credits);
     } else {
       const models = await fetchModels(id, saved.key, saved.base);
       if (id !== 'anthropic') warning = (await proveKey(id, saved.key, saved.base, models)) || '';
@@ -108,7 +127,7 @@ export function setExpiry(id, date) {
 
 export function list() {
   const d = load();
-  return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, aliases: p.aliases, hint: p.hint, editable: p.editable, connected: !!d[id], count: d[id]?.models?.length || 0, media: !!p.media, credits: d[id]?.credits ?? null, cost: COSTS[id], addedAt: d[id]?.addedAt || '', expires: d[id]?.expires || '', health: d[id]?.health || null }));
+  return Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label, aliases: p.aliases, hint: p.hint, editable: p.editable, connected: !!d[id], count: d[id]?.models?.length || 0, media: !!p.media, money: !!p.money, credits: d[id]?.credits ?? null, cost: COSTS[id], addedAt: d[id]?.addedAt || '', expires: d[id]?.expires || '', health: d[id]?.health || null }));
 }
 
 function endpoints(id, base) {
@@ -170,11 +189,11 @@ export async function connect(id, key, base) {
   if (key.length < 8 || /\s/.test(key)) throw new Error('that does not look like a key');
   if (PROVIDERS[id].media) {
     let credits;
-    try { credits = await runwayCredits(key); }
+    try { credits = await readBalance(id, key); }
     catch (e) { throw new Error(String(e.message || e).replaceAll(key, '…')); }
     const d = load();
     const now = new Date().toISOString();
-    const warning = noCredits(credits);
+    const warning = lowBalance(id, credits);
     d[id] = { key, base: '', models: [], credits, addedAt: now, expires: d[id]?.expires || '', health: { ok: true, at: now, error: '', warning } };
     note(d, id, 'key saved and passed its check');
     store(d);

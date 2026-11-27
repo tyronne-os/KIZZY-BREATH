@@ -418,7 +418,7 @@ function stopStoryville() {
   fetch('/api/kaggle/power', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'stop' }) })
     .then((res) => res.json())
     .then((d) => {
-      // Kaggle has no remote stop, so the light keeps showing what is really running.
+      // The light keeps showing what is really running until the session has ended.
       toast(d.message || 'Stop the session on kaggle.com to free GPU time');
       updateKagglePowerIndicator();
     })
@@ -1477,12 +1477,12 @@ function renderModelMenu() {
     if (g.keyOnly) { // a key row with no models (ngrok tunnel)
       html += `<div class="modelGroup"><button class="modelGroupHead" data-group="${esc(g.id)}">
         <span class="chev">◆</span><span>${esc(g.label)}</span>
-        <span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update ngrok authtoken">key</span>
+        <span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update this key">key</span>
       </button></div>`;
       continue;
     }
     if (!models.length) continue;
-    const keyBtn = g.provider === 'local' ? '' : `<span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update API key">key</span>`;
+    const keyBtn = g.provider === 'local' || g.provider === 'kaggle' ? '' : `<span class="modelKeyBtn" data-key="${esc(g.provider)}" title="Paste / update API key">key</span>`;
     html += `<div class="modelGroup">
       <button class="modelGroupHead" data-group="${esc(g.id)}">
         <span class="chev">▸</span><span>${esc(g.label)}</span>
@@ -1508,6 +1508,18 @@ async function promptProviderKey(provider) {
     const r = await api('/api/providers/key', { method: 'POST', body: { provider, apiKey: tok.trim() || undefined, domain: dom === null ? undefined : dom } });
     toast(r.ok ? `✅ ngrok ${tok.trim() ? 'authtoken' : 'domain'} saved${r.domain ? ` · ${r.domain}` : ''}` : `❌ ${r.error || 'save failed'}`, r.ok ? 'ok' : 'err');
     await loadSettings();
+    return;
+  }
+  if (provider.startsWith('kaggle-slot-')) { // username, then that account's token
+    const n = provider.slice(-1);
+    const now = (await api('/api/kaggle/slots')).slots?.find((s) => String(s.n) === n) || {};
+    const user = window.prompt(`${label}\nKaggle username of this account's owner:`, now.username || '');
+    if (user === null) return;
+    const tok = window.prompt(`${label}\nPaste this account's API token${now.hasKey ? ' (leave blank to keep the current one)' : ''}:`, '');
+    if (tok === null) return;
+    toast(`Checking ${label} with Kaggle…`);
+    const r = await api('/api/providers/key', { method: 'POST', body: { provider, apiKey: tok.trim(), username: user.trim() } });
+    toast(r.ok ? `✅ ${label} saved · ${r.quota.remaining} of ${r.quota.total} GPU hours left` : `❌ ${label}: ${r.error || 'save failed'}`, r.ok ? 'ok' : 'err');
     return;
   }
   const isKaggle = provider === 'kaggle';
@@ -2348,9 +2360,10 @@ function wireUI() {
     const head = e.target.closest('.modelGroupHead');
     const keyBtn = e.target.closest('.modelKeyBtn');
     const item = e.target.closest('.modelItem');
-    if (keyBtn || head?.dataset.group === 'ngrok') { // the ngrok row is all key: click anywhere on it
+    const rowKey = (S.modelGroups || []).find((g) => g.keyOnly && g.id === head?.dataset.group)?.provider;
+    if (keyBtn || rowKey) { // a key-only row is all key: click anywhere on it
       e.stopPropagation();
-      await promptProviderKey(keyBtn ? keyBtn.dataset.key : 'ngrok');
+      await promptProviderKey(keyBtn ? keyBtn.dataset.key : rowKey);
       return;
     }
     if (head) {

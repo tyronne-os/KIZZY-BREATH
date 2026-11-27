@@ -1,58 +1,78 @@
-"""Print the Storyville tunnel addresses from the running Kaggle notebook's live log, as JSON.
+"""Print the Storyville tunnel addresses for the running Kaggle backend, as JSON.
 
-Usage: KAGGLE_API_TOKEN=... python3 tools/kaggle_tunnels.py <owner>/<slug>
-Needs nothing on Kaggle's side: no GitHub or Hugging Face token has to be stored in the notebook.
+Primary:  reads runtime/tunnel_info.json from the private HF Hub vault (AIBRUH/beryl-vanity-vault).
+          The notebook publishes this on start when HF_TOKEN is set.
+Fallback: returns {"ok": false} with an explanation.
+
+Usage: KAGGLE_KEY=... python3 tools/kaggle_tunnels.py <owner>/<slug>
+  KAGGLE_KEY is also used as the HF token (same account / org secret).
+  Pass HF_TOKEN separately if they differ.
 """
 import json
+import os
 import re
 import sys
 import time
+import urllib.request
 
-from kaggle.api.kaggle_api_extended import KaggleApi
-from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelSessionLogsStreamRequest
+VAULT_REPO = "AIBRUH/beryl-vanity-vault"
+VAULT_PATH = "runtime/tunnel_info.json"
 
-URL = r"https://[a-z0-9][a-z0-9-]*\.(?:trycloudflare\.com|ngrok-free\.dev|ngrok\.app)"
+
+def hf_download(hf_token: str) -> dict | None:
+    url = f"https://huggingface.co/datasets/{VAULT_REPO}/resolve/main/{VAULT_PATH}"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {hf_token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.load(r)
+    except Exception:
+        return None
 
 
 def main():
     owner, slug = sys.argv[1].split("/", 1)
-    api = KaggleApi()
-    api.authenticate()
-    got, started = b"", time.time()
-    with api.build_kaggle_client() as client:
-        request = ApiGetKernelSessionLogsStreamRequest()
-        request.user_name, request.kernel_slug, request.wait_for_logs_url_seconds = owner, slug, 15
-        try:
-            response = client.kernels.kernels_api_client.get_kernel_session_logs_stream(request)
-            for chunk in response.iter_content(4096):
-                got += chunk
-                if time.time() - started > 20 or len(got) > 3_000_000:
-                    break
-        except Exception:  # a quiet stream times out; keep what arrived
-            pass
-    text = ""
-    for line in got.decode("utf8", "replace").splitlines():
-        line = line.strip().lstrip("[,").rstrip("],")
-        if line.startswith("{"):
-            try:
-                text += str(json.loads(line).get("data", ""))
-            except ValueError:
-                pass
+    hf_token = os.environ.get("HF_TOKEN") or os.environ.get("KAGGLE_KEY", "")
 
-    def last(*patterns):
-        for pattern in patterns:
-            found = re.findall(pattern, text)
-            if found:
-                return found[-1]
-        return ""
-
-    ollama = last(rf'"ollama_base_url":\s*"({URL})', rf"Ollama:\s*({URL})")
-    comfy = last(rf'"comfyui_url":\s*"({URL})', rf"ComfyUI:\s*({URL})")
-    if not ollama:
-        print(json.dumps({"ok": False}))
+    if not hf_token:
+        print(json.dumps({"ok": False, "error": "HF_TOKEN or KAGGLE_KEY not set"}))
         return
-    print(json.dumps({"ok": True, "ollama_base_url": ollama + "/v1", "comfyui_url": comfy,
-                      "tunnel_method": "log", "ts": time.time()}))
+
+    info = hf_download(hf_token)
+    if not info:
+        print(json.dumps({
+            "ok": False,
+            "error": (
+                "tunnel_info.json not in vault. "
+                "Ensure HF_TOKEN is set as a Kaggle secret and restart the kernel."
+            )
+        }))
+        return
+
+    ollama = info.get("ollama_base_url", "")
+    comfy = info.get("comfyui_url", "")
+    if not ollama:
+        print(json.dumps({"ok": False, "error": "no ollama_base_url in vault tunnel_info"}))
+        return
+
+    # Sanity-check the URL is still reachable
+    try:
+        req = urllib.request.Request(
+            ollama.replace("/v1", "") + "/health",
+            headers={"X-Storyville-Key": os.environ.get("STORYVILLE_KEY", "")}
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+            alive = r.status == 200
+    except Exception:
+        alive = False
+
+    print(json.dumps({
+        "ok": True,
+        "ollama_base_url": ollama,
+        "comfyui_url": comfy or ollama.replace("/v1", "") + "/comfy",
+        "tunnel_method": info.get("tunnel_method", "cloudflared-gateway"),
+        "alive": alive,
+        "ts": info.get("started_at", time.time()),
+    }))
 
 
 if __name__ == "__main__":
