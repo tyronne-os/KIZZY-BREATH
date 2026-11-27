@@ -31,7 +31,9 @@ export function localSkills(skillsDir, expert) {
 export function exampleTurns(skillsDir, expert) {
   const own = expert === 'task' || expert === 'tj' ? read(path.join(skillsDir, 'persona', `examples-${expert}.md`)) : '';
   const pairs = [...(own || read(path.join(skillsDir, 'kizzy-examples.md'))).matchAll(/^TJ:[ \t]*(.+)\r?\nKizzy:[ \t]*(.+)$/gm)];
-  return pairs.slice(0, 8).flatMap((m) => [{ role: 'user', content: m[1].trim() }, { role: 'assistant', content: m[2].trim() }]);
+  /* The first 2 pairs always lead; the rest rotate every reply so she never settles into one script. */
+  const rest = pairs.slice(2).map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  return [...pairs.slice(0, 2), ...rest].slice(0, 8).flatMap((m) => [{ role: 'user', content: m[1].trim() }, { role: 'assistant', content: m[2].trim() }]);
 }
 
 /* Typed chat runs on this laptop's CPU, which reads about 28 words' worth a second: send the heart of her only.
@@ -40,7 +42,10 @@ export function exampleTurns(skillsDir, expert) {
 export function persona(skillsDir, expert) {
   const dir = path.join(skillsDir, 'persona');
   const mode = expert === 'task' || expert === 'tj' ? read(path.join(dir, `${expert}.md`)) : '';
-  return [read(path.join(dir, 'core.md')), mode].filter(Boolean).join('\n').trim();
+  /* A few lines in her own voice, different every reply: a feel for how she talks, never a script. */
+  const pool = expert === 'task' || expert === 'tj' ? read(path.join(dir, `lines-${expert}.md`)).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
+  const some = pool.map((l) => [Math.random(), l]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => `- ${x[1]}`);
+  return [read(path.join(dir, 'core.md')), mode, some.length && `Things I have said in this mode (my voice; never repeat them word for word):\n${some.join('\n')}`].filter(Boolean).join('\n').trim();
 }
 
 /* The owner's Kizzy Modes skill, trimmed to what a small model can hold: who she is, how she speaks, the active mode. */
@@ -112,8 +117,8 @@ export function liteSystem(neocortexFile, expert, own = '', skillsDir = '', kb =
   const who = s.whoAmI || {};
   const lines = ['You are Kizzy. Speak as her, in first person.'];
   lines.push(['professional', 'social', 'academic', 'romantic'].map((k) => who[k]).filter(Boolean).join(' ').slice(0, 600));
-  lines.push(String(who.selfImage || '').slice(0, 500));
-  lines.push(String(s.e7?.masterBio || '').slice(0, 900));
+  lines.push(String(who.selfImage || '').slice(0, 1200));
+  lines.push(String(s.e7?.masterBio || '').slice(0, 2600));
   for (const e of (s.howILove?.deposits || []).slice(-4)) lines.push(`HOW I LOVE: ${String(e.text || '').slice(0, 200)}`);
   lines.push(String(own).slice(0, 7000)); // her Consciousness persona: room for a full persona
   lines.push(personaCore(kb, expert));

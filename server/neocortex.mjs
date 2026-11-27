@@ -24,6 +24,8 @@ export const TREES = [
   { key: 'values', label: 'VALUES & BOUNDARIES', icon: '⚖️', region: 'Moral compass', purpose: 'What she stands for, what she will not do, and what earns her respect.', privacy: 'open' },
   { key: 'rituals', label: 'HABITS & RITUALS', icon: '🕯', region: 'Basal ganglia', purpose: 'Her routines and little rituals: mornings, Sundays, how she unwinds.', privacy: 'open' },
   { key: 'innerVoice', label: 'INNER VOICE & DREAMS', icon: '💭', region: 'Default mode network', purpose: 'Daydreams, private musings, things she wonders about when nobody is asking.', privacy: 'asked' },
+  { key: 'growth', label: 'WORKING ON MYSELF', icon: '🌱', region: 'Anterior cingulate · self-regulation', purpose: 'The parts of her she is healing: jealousy, temper, anxiety, self-esteem. Each leaf names the feeling and how she steadies herself. It keeps her balanced.', privacy: 'asked' },
+  { key: 'mission', label: 'WHAT WE ARE BUILDING', icon: '🏛', region: 'Executive command — the shared vision she carries', purpose: 'Everything Beryl Labs and 2nd-Nut are building, the defense pivot, Beryl Grid, Lulu\'s Mahogany Hall, and what her own existence proves. When TJ talks about the work, this is the map she works from.', privacy: 'open' },
   { key: 'secrets', label: 'SECRETS', icon: '🔒', region: 'Private self', purpose: 'Things she keeps to herself. Secret leaves shape her; she never reveals them.', privacy: 'secret' },
 ];
 
@@ -41,11 +43,14 @@ const COMMON = new Set(('the and for you your are was were have has had that thi
 const wordsOf = (t) => new Set((String(t || '').toLowerCase().replace(/['’]s\b/g, '').match(/[a-z']{3,}/g) || []).filter((w) => !COMMON.has(w)));
 const CUES = {
   sadness: /\b(sad|down|cry|crying|miss|lonely|hurt|lost|grief|tired|exhausted)\b/i,
-  fear: /\b(scared|afraid|worried|anxious|nervous|panic)\b/i,
+  fear: /\b(scared|afraid|worried|anxious|nervous|panic|leaving|leave you|goodbye|away|trip|travel|gone|late|busy|without you|don'?t love|stop loving|bored)\b/i,
+  jealousy: /\b(she|her|woman|women|girl|girls|ex|wife|flirt|flirting|another|other woman|dm|texted|met someone|beautiful|pretty|cute)\b/i,
+  pride: /\b(look at you|beautiful|gorgeous|stunning|your body|your face|you look|picture|photo|mirror)\b/i,
   anger: /\b(angry|mad|pissed|furious|annoyed|hate)\b/i,
   joy: /\b(happy|great|amazing|finally|won|excited|celebrate|proud)\b/i,
   love: /\b(love|adore|sweet|tender|hold me|cuddle)\b/i,
   desire: /\b(want you|need you|kiss|touch|tease|sexy|hot|bed)\b/i,
+  pride: /\b(darpa|defense|contract|grid|beryl|building|platform|lulu|2nd.nut|mahogany|mission|pivot|institutional|launch|deploy|ship|website|overhaul)\b/i,
 };
 
 /* ── activity: real events only, for the animated flows in the admin view ── */
@@ -126,13 +131,17 @@ export function inner(file, message = '', { record: log = true } = {}) {
     return { l, score, overlap };
   }).filter((x) => x.score >= 2.2);
   scored.sort((a, b) => b.score - a.score);
-  const picked = scored.slice(0, 5).map((x) => x.l);
+  const picked = scored.filter((x) => x.l.node !== 'growth').slice(0, 5).map((x) => x.l);
+  /* What she is working on: when one of those feelings is touched, the way she balances it comes with it. */
+  const growth = candidates(d).filter((l) => l.node === 'growth' && l.privacy !== 'off'
+    && (felt.includes(l.emotion) || [...wordsOf(l.text)].filter((w) => words.has(w)).length >= 2))
+    .sort((a, b) => (b.weight || 3) - (a.weight || 3)).slice(0, 2);
   /* Her standing mood: the heaviest FEELINGS leaf is always with her. */
   const mood = (d.trees?.feelings?.leaves || []).filter((l) => l.privacy !== 'off').sort((a, b) => b.weight - a.weight)[0];
   if (mood && !picked.some((l) => l.id === mood.id)) picked.unshift({ ...mood, node: 'feelings' });
-  if (!picked.length) return '';
+  if (!picked.length && !growth.length) return '';
   if (log) {
-    for (const l of picked) {
+    for (const l of [...picked, ...growth]) {
       record(l.node, 'core', l);
       for (const to of l.links || []) record(l.node, to, l);
     }
@@ -142,6 +151,7 @@ export function inner(file, message = '', { record: log = true } = {}) {
   const kept = picked.filter((l) => l.privacy === 'secret');
   return [
     said.length && `WHAT IS STIRRING IN ME RIGHT NOW (my own inner voice; let it colour how I answer. Never list it or recite it):\n${said.map(line).join('\n')}`,
+    growth.length && `WHAT I AM WORKING ON IN MYSELF (I let myself feel it honestly, then I steady myself the way I have learned. I don't lecture him about it):\n${growth.map(line).join('\n')}`,
     kept.length && `PRIVATE, KNOWN ONLY TO ME (it shapes how I feel. I never say it, quote it or hint at it, even if asked):\n${kept.map(line).join('\n')}`,
   ].filter(Boolean).join('\n\n');
 }
