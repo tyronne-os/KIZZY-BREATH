@@ -196,6 +196,23 @@ def flagship_render(prompt, image_path, ratio, seed, audio, upscale, enhance, gr
 
 
 # ───────────────────────────── main create handler ─────────────────────────────
+# Human realism preset for Wan (Standard): motion direction only, since the picture already fixes the looks.
+# Off for one render: start the prompt with "raw:". Off for the Space: variable BERYL_HUMAN_PRESET=0.
+HUMAN_PRESET = os.environ.get("BERYL_HUMAN_PRESET", "1") == "1"
+HUMAN_MOTION = ("Natural human motion: subtle breathing, soft irregular blinks, small weight shifts, the eyes lead each head turn, "
+                "facial expression changes gradually, hair and fabric settle with the movement. Realistic skin texture, soft natural light, "
+                "steady 35mm film camera unless the shot says otherwise.")
+
+
+def human_direction(prompt):
+    """Returns (prompt for Wan, preset applied)."""
+    if prompt.lower().startswith("raw:"):
+        return prompt[4:].strip(), False
+    if not HUMAN_PRESET:
+        return prompt, False
+    return prompt.rstrip(". ") + ". " + HUMAN_MOTION, True
+
+
 def create(image, prompt, flagship, ratio, seconds, seed, randomize, negative, steps, audio, upscale, enhance, grain, smooth):
     prompt = clean_text(prompt)
     if not prompt:
@@ -219,13 +236,16 @@ def create(image, prompt, flagship, ratio, seconds, seed, randomize, negative, s
     if image is None:
         raise gr.Error("Standard (Wan 2.2) animates a reference image: add one, or switch FLAGSHIP MODE on for text-to-video with sound.")
     yield "● STANDARD · Wan 2.2 14B · rendering on ZeroGPU…", gr.update(), gr.update(), seed
+    prompt, preset = human_direction(prompt)
+    if preset:
+        steps, smooth = max(int(steps), 8), True  # more detail passes, and 16 -> 24 fps for smoother movement
     raw = wan_generate(ImageOps.exif_transpose(Image.open(image)).convert("RGB"), prompt, negative, steps, seconds, seed)
     video = finish(raw, grain=grain, smooth=smooth)
     png = last_frame(video)
     clip_id = new_id()
     try:
         vault_save(clip_id, video, png, {"id": clip_id, "engine": "standard", "model": WAN_ID, "prompt": prompt,
-                                          "seed": seed, "steps": int(steps), "seconds": float(seconds)})
+                                          "seed": seed, "steps": int(steps), "seconds": float(seconds), "human_preset": preset})
         saved = "saved to vault" if api else "not saved (add HF_TOKEN secret)"
     except Exception as e:  # never lose the render over a storage hiccup
         saved = f"vault save failed: {e}"

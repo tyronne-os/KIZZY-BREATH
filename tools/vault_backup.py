@@ -15,7 +15,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VAULT = os.environ.get("BERYL_VAULT", "AIBRUH/beryl-vanity-vault")
 OUTPUTS = os.path.join(ROOT, "diffusion", "outputs")
 MEDIA = (".mp4", ".webm", ".png", ".jpg", ".jpeg", ".webp")
-EXTRA = {"ide/projects/studio.json": os.path.join(ROOT, "data", "studio.json")}
+EXTRA = {"ide/projects/studio.json": os.path.join(ROOT, "data", "studio.json"),
+         "ide/projects/media-index.json": os.path.join(ROOT, "data", "media-index.json")}
 
 
 def local_files():

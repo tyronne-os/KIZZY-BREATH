@@ -1886,11 +1886,23 @@ async function serveStatic(res, pathname) {
 
 const STUDIO_FILE = path.join(DATA, 'studio.json');
 
+/* Gallery index: what each render was made from, so it can be searched. Backed up to the vault, kept out of git. */
+const MEDIA_FILE = path.join(DATA, 'media-index.json');
+function readMedia() { try { return JSON.parse(fs.readFileSync(MEDIA_FILE, 'utf8')); } catch { return {}; } }
+function recordMedia(name, meta) {
+  try {
+    const all = readMedia();
+    const clean = (v, n) => String(v || '').slice(0, n);
+    all[name] = { prompt: clean(meta.prompt, 4000), engine: clean(meta.engine, 40), project: clean(meta.project, 80), created: new Date().toISOString() };
+    fs.writeFileSync(MEDIA_FILE, JSON.stringify(all));
+  } catch (e) { console.warn(`[gallery] ${e.message}`); }
+}
+
 /* Everything rendered or edited here is copied to the private HF vault (tools/vault_backup.py). */
 const vaultBackup = { running: false, seen: 0, at: null, last: null };
 function newestRender() {
   let newest = 0;
-  for (const d of [path.join(ROOT, 'diffusion', 'outputs'), path.join(ROOT, 'diffusion', 'outputs', 'beryl', 'outputs'), STUDIO_FILE]) {
+  for (const d of [path.join(ROOT, 'diffusion', 'outputs'), path.join(ROOT, 'diffusion', 'outputs', 'beryl', 'outputs'), STUDIO_FILE, MEDIA_FILE]) {
     try { newest = Math.max(newest, fs.statSync(d).mtimeMs); } catch {}
   }
   return newest;
@@ -2164,6 +2176,7 @@ const server = http.createServer(async (req, res) => {
           const outDir = path.join(ROOT, 'diffusion', 'outputs');
           await fsp.mkdir(outDir, { recursive: true });
           await fsp.writeFile(path.join(outDir, name), out.picture);
+          recordMedia(name, { prompt, engine: 'flux', project: b.project });
           return json(res, 200, { ok: true, image: name, url: `/api/diffusion/view/${name}`, prompt, width, height,
             engine: 'flux-schnell-zerogpu', seed: out.seed, gpuSeconds: out.gpuSeconds });
         } catch (e) { return json(res, 502, { ok: false, error: String(e.message || e) }); }
@@ -2290,6 +2303,7 @@ const server = http.createServer(async (req, res) => {
           if (engine === 'lite') {
             const lite = await hfClient(liteSpace).lite({ image, prompt, ratio, seed: Number(b.seed ?? -1) });
             const lf = await hfSave(`beryl_lite_${Date.now()}.mp4`, lite.video);
+            recordMedia(lf.name, { prompt, engine: 'lite', project: b.project });
             return json(res, 200, { ok: true, video: lf.name, url: lf.url, engine: 'beryl-lite-kandinsky6', seed: lite.seed });
           }
           const out = await hfClient(berylSpace).beryl({
@@ -2476,6 +2490,7 @@ const server = http.createServer(async (req, res) => {
         };
         const keep = async (i, video) => {
           const f = await hfSave(`beryl_film_${job.id}_shot${String(i + 1).padStart(2, '0')}.mp4`, video);
+          recordMedia(f.name, { prompt: shots[i], engine, project: b.project });
           job.segments.push(f); job.done += 121; // completion order, so the previewer never sees a gap
           return path.join(ROOT, 'diffusion', 'outputs', f.name);
         };
@@ -2495,7 +2510,10 @@ const server = http.createServer(async (req, res) => {
               await Promise.all(Array.from({ length: Math.min(flagship ? 6 : 1, shots.length) }, worker));
             }
             if (files.length > 1) {
-              try { job.stitched = await hfSave(`beryl_film_${job.id}.mp4`, await berylStitch(files)); }
+              try {
+                job.stitched = await hfSave(`beryl_film_${job.id}.mp4`, await berylStitch(files));
+                recordMedia(job.stitched.name, { prompt: [...new Set(shots)].join(' / '), engine, project: b.project });
+              }
               catch (e) { job.stitchError = String(e.message || e); }
             } else job.stitched = job.segments[0];
             job.status = 'done';
@@ -2740,6 +2758,32 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') await backupToVault(true);
       return json(res, 200, { ok: true, ...vaultBackup });
     }
+    if (p === '/api/beryl/gallery' && req.method === 'GET') {
+      const dir = path.join(ROOT, 'diffusion', 'outputs');
+      const index = readMedia();
+      const studio = readStudio();
+      const q = String(url.searchParams.get('q') || '').toLowerCase().trim().slice(0, 200);
+      const type = url.searchParams.get('type') || '';
+      const project = url.searchParams.get('project') || '';
+      const names = new Map((chatStore.projects || []).map((x) => [x.id, x.name]));
+      const mine = new Set(studio[project]?.assets || []);
+      let items = [];
+      for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        const video = /\.(mp4|webm)$/i.test(e.name);
+        if (!e.isFile() || e.name.startsWith('_') || (!video && !/\.(png|jpe?g|webp)$/i.test(e.name))) continue;
+        if ((type === 'video' && !video) || (type === 'image' && video)) continue;
+        const m = index[e.name] || {};
+        if (project && m.project !== project && !mine.has(e.name)) continue;
+        const text = `${e.name} ${m.prompt || ''} ${m.engine || ''} ${names.get(m.project) || ''}`.toLowerCase();
+        if (q && !q.split(/\s+/).every((w) => text.includes(w))) continue;
+        items.push({ name: e.name, video, prompt: m.prompt || '', engine: m.engine || '', mtime: fs.statSync(path.join(dir, e.name)).mtimeMs });
+      }
+      items.sort((a, b) => b.mtime - a.mtime);
+      const pages = Math.max(1, Math.ceil(items.length / 10));
+      const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), pages);
+      return json(res, 200, { ok: true, total: items.length, page, pages, items: items.slice((page - 1) * 10, page * 10),
+        backup: { at: vaultBackup.at, ok: vaultBackup.last?.ok ?? null } });
+    }
     if (p === '/api/studio' && req.method === 'GET') {
       return json(res, 200, { ok: true, projects: readStudio(), workspace: path.resolve(settings.workspace || os.homedir()) });
     }
@@ -2762,6 +2806,7 @@ const server = http.createServer(async (req, res) => {
       const buf = m ? Buffer.from(m[1], 'base64') : null;
       if (!buf || buf[0] !== 0x89 || buf[1] !== 0x50) return json(res, 400, { ok: false, error: 'PNG data required' });
       const name = `beryl_edit_${Date.now()}.png`;
+      recordMedia(name, { prompt: b.note || 'edited image', engine: 'edit', project: b.project });
       await fsp.mkdir(path.join(ROOT, 'diffusion', 'outputs'), { recursive: true });
       await fsp.writeFile(path.join(ROOT, 'diffusion', 'outputs', name), buf);
       return json(res, 200, { ok: true, name, url: `/api/diffusion/view/${name}` });

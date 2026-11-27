@@ -136,7 +136,7 @@ async function startRender(shots, noteId) {
   if (S.engine === 'standard' && !S.ref) throw new Error('Standard animates a reference image: add one, or switch to Lite.');
   const [width, height] = RATIO_WH[$('#ratio').value];
   const d = await api('/api/diffusion/long', 'POST', {
-    prompt: shots[0], shots, seconds: shots.length * 5, engine: S.engine, mode: $('#filmMode').value,
+    prompt: shots[0], shots, seconds: shots.length * 5, project: S.projectId, engine: S.engine, mode: $('#filmMode').value,
     seed: Number($('#seed').value), width, height, audio: $('#audio').checked, upscale: $('#upscale').checked,
     negative: $('#negative').value, refImages: S.ref ? [S.ref] : [],
   });
@@ -258,7 +258,7 @@ $('#resetEdit').onclick = resetEdit;
 $('#editFile').onchange = guard('#imageNote', async (e) => { const f = e.target.files[0]; if (f) await openInEditor(URL.createObjectURL(f)); e.target.value = ''; });
 $('#saveEdit').onclick = guard('#imageNote', async () => {
   need();
-  const d = await api('/api/studio/image', 'POST', { dataUrl: $('#canvas').toDataURL('image/png') });
+  const d = await api('/api/studio/image', 'POST', { project: S.projectId, dataUrl: $('#canvas').toDataURL('image/png') });
   await savePdata({ assets: [d.name, ...(pdata().assets || [])] });
   say('#imageNote', `Saved ${d.name} to this project.`);
 });
@@ -275,7 +275,7 @@ $('#genImage').onclick = guard('#imageNote', async () => {
   say('#imageNote', 'Generating on your image Space…');
   $('#genImage').disabled = true;
   try {
-    const d = await api('/api/diffusion/generate', 'POST', { prompt: p, width, height });
+    const d = await api('/api/diffusion/generate', 'POST', { project: S.projectId, prompt: p, width, height });
     await savePdata({ assets: [d.image, ...(pdata().assets || [])] });
     await openInEditor(viewUrl(d.image));
   } finally { $('#genImage').disabled = false; }

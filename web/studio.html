@@ -24,7 +24,7 @@
       <button data-view="create" class="on">Create</button>
       <button data-view="script">Script Studio</button>
       <button data-view="image">Image Edit</button>
-      <button data-view="assets">Assets</button>
+      <button data-gallery="1">Gallery</button>
       <button data-view="code">Code</button>
     </nav>
     <div id="jobs" class="jobs"></div>
@@ -52,7 +52,7 @@
         </div>
         <div class="pills">
           <label>Ratio <select id="ratio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
-          <label>Length <select id="seconds"><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option></select></label>
+          <label>Length <select id="seconds"><option value="5">5 s</option><option value="10">10 s</option><option value="15" selected>15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option></select></label>
           <label>Film <select id="filmMode"><option value="chain">Chain shots</option><option value="cut">Cut · parallel</option></select></label>
           <label>Seed <input id="seed" type="number" min="-1" value="-1" title="-1 = random"></label>
           <label class="flagOnly"><input type="checkbox" id="audio" checked> Audio</label>
@@ -128,8 +128,24 @@
       </div>
       <div class="note" id="codeNote" role="status">HTML preview is sandboxed and single-file. For a running app, use the preview address bar.</div>
     </section>
+    <section id="gallery" aria-label="Gallery">
+      <h2>Gallery</h2>
+      <div class="pills">
+        <input id="gSearch" class="grow" type="search" placeholder="Search prompts, names, engine, project…" aria-label="Search gallery">
+        <label>Project <select id="gProject"><option value="">All</option></select></label>
+        <label>Type <select id="gType"><option value="">Everything</option><option value="video">Videos</option><option value="image">Images</option></select></label>
+      </div>
+      <div class="stage" id="gStage" hidden></div>
+      <div class="pills" id="gActions"></div>
+      <div class="ggrid" id="gGrid"></div>
+      <div class="pills pager">
+        <button id="gPrev">← Previous</button><span id="gPage" class="note" role="status"></span><button id="gNext">Next →</button>
+      </div>
+      <div class="note" id="gNote"></div>
+    </section>
   </main>
 </div>
 <script src="studio.js"></script>
+<script src="gallery.js"></script>
 </body>
 </html>
