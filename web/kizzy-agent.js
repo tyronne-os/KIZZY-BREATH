@@ -24,6 +24,9 @@
       <div class="kzRing" id="kzRing"></div>
       <img class="kzFace" id="kzFace" alt="Kizzy" src="${FACE.task}" />
       <span class="kzMic" id="kzMic">●</span>
+      <button class="kzHover kzMuteBtn" id="kzMute" title="Mute her voice (she keeps listening)">🔊</button>
+      <button class="kzHover kzBrbBtn" id="kzBrb" title="BRB: she rests until you say 'Kizzy, I'm back' or click her">BRB</button>
+      <span class="kzZzz">BRB</span>
     </div>
     <div class="kzBar">
       <span class="kzMode" id="kzMode">…</span>
@@ -86,10 +89,32 @@
     });
     h.addEventListener('pointerup', () => {
       if (moved) { const r = el.getBoundingClientRect(); localStorage.setItem('kzPos', JSON.stringify({ x: r.left, y: r.top })); }
+      else if (K.rest) setRest(false);
       else toggle();
       start = null;
     });
   })();
+
+  /* ── mute and BRB ── */
+  const plainSpeak = window.speak;
+  window.speak = (text, voice) => (K.muted || K.rest ? Promise.resolve() : plainSpeak(text, voice));
+  function setMuted(on) {
+    K.muted = on; localStorage.setItem('kzMuted', on ? '1' : '');
+    el.classList.toggle('muted', on);
+    $q('#kzMute').textContent = on ? '🔇' : '🔊';
+    $q('#kzMute').title = on ? 'Unmute her voice' : 'Mute her voice (she keeps listening)';
+    if (on) hush();
+  }
+  function setRest(on) {
+    K.rest = on; el.classList.toggle('rest', on);
+    $q('#kzBrb').textContent = on ? 'BACK' : 'BRB';
+    if (on) { hush(); K.dictating = false; el.classList.remove('dictating'); caption("Resting. Say \"Kizzy, I'm back\" or click me.", 6000); }
+    else { ui(K.on ? 'listening' : 'idle'); caption("I'm here.", 3000); }
+  }
+  for (const id of ['#kzMute', '#kzBrb']) for (const ev of ['pointerdown', 'pointerup']) $q(id).addEventListener(ev, (e) => e.stopPropagation());
+  $q('#kzMute').addEventListener('click', () => setMuted(!K.muted));
+  $q('#kzBrb').addEventListener('click', () => setRest(!K.rest));
+  setTimeout(() => setMuted(!!localStorage.getItem('kzMuted')), 0);
 
   /* ── her voice: speak() from app.js (Kokoro). Nothing else. ── */
   const isSpeaking = () => { try { return !!(audioEl && !audioEl.paused && !audioEl.ended); } catch { return false; } };
@@ -183,6 +208,11 @@
       if (!r.ok) throw new Error(d.error || 'ears are off');
       const text = (d.text || '').trim();
       if (!text || /^\W*$/.test(text) || /^(thank you|thanks for watching|you)\.?$/i.test(text)) { ui('listening'); return; }
+      if (K.rest) {
+        if (/\bkizzy\b.*\b(back|wake|here)\b|\b(i'?m back|wake up)\b/i.test(text)) { setRest(false); await say('Hey you. Welcome back.'); }
+        else ui('listening');
+        return;
+      }
       caption('“' + text + '”', 5000);
       await handle(text);
     } catch (e) { caption(e.message, 5000); }
@@ -205,7 +235,10 @@
     if (/^(stop|hush|quiet|shh+|stop talking|be quiet|hold on|wait)$/.test(t)) {
       hush(); try { S.abortCtrl?.abort(); } catch {} return ui('listening');
     }
-    if (/^(stop listening|go to sleep|mute|ears off)$/.test(t)) return stop();
+    if (/^(brb|be right back|i'?ll be right back|take a break|rest|go rest)$/.test(t)) return setRest(true);
+    if (/^(mute|mute yourself|volume off)$/.test(t)) return setMuted(true);
+    if (/^(unmute|volume on)$/.test(t)) return setMuted(false);
+    if (/^(stop listening|go to sleep|ears off)$/.test(t)) return stop();
     if (/\b(take dictation|dictation mode|start dictating|dictate)\b/.test(t) && t.split(' ').length <= 4) {
       K.dictating = true; el.classList.add('dictating'); return say('Dictation on. Say "send it" when you\'re done.');
     }
@@ -257,9 +290,9 @@
         try { setVoiceMode(mode); } catch {}
         try { $$('.brainModeBtn').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode)); } catch {}
       }
-      if (!first && !quiet && K.on) say(mode === 'tj' ? "You're home. Come here, baby. TJ Mode." : 'Task Mode. Let\'s work.');
+      if (!first && !quiet && K.on && !K.rest) say(mode === 'tj' ? "You're home. Come here, baby. TJ Mode." : 'Task Mode. Let\'s work.');
     }
-    if (st.prepping && !K.prepping && !quiet && K.on) say(`I'm getting everything ready for ${clock(st.arrival)}.`);
+    if (st.prepping && !K.prepping && !quiet && K.on && !K.rest) say(`I'm getting everything ready for ${clock(st.arrival)}.`);
     K.prepping = st.prepping;
     if (!$q('#kzPop').hidden) renderPop();
   }
@@ -340,6 +373,19 @@
   document.addEventListener('pointerdown', (e) => { if (!$q('#kzPop').hidden && !el.contains(e.target)) closePop(); });
   $q('#kzPanel').addEventListener('click', () => document.body.classList.toggle('kz-float'));
   addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggle(); } });
+
+  /* ── Claude-style composer: one tidy box; the extra tools sit behind one button ── */
+  (() => {
+    const comp = document.querySelector('.composer.kc'), bar = comp?.querySelector('.kc-bar');
+    document.body.classList.add('kz-claude');
+    if (!bar) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.id = 'kzTools'; b.textContent = '⚒ Tools'; b.title = 'Image, video, code, providers, keywords, refs';
+    b.addEventListener('click', () => { b.classList.toggle('on', comp.classList.toggle('kz-tools')); });
+    bar.prepend(b);
+    const i = document.getElementById('input');
+    if (i) { i.rows = 1; i.placeholder = 'Message Kizzy…'; try { autosize(); } catch {} }
+  })();
 
   window.KizzyAgent = { start, stop, toggle, handle, refresh };
   ui('idle');
