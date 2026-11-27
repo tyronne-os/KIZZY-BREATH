@@ -458,6 +458,15 @@
     const last = [...(S.messages || [])].reverse().find((m) => m.role === 'assistant' && m.content);
     $q('#kzLineText').textContent = last ? stripForSpeech(last.content).replace(/\s+/g, ' ').slice(-140) : '';
   }, 400);
+  /* her name is the handle: top left drops the chat, bottom corner brings it back */
+  const corner = document.createElement('button');
+  corner.type = 'button'; corner.id = 'kzName'; corner.textContent = 'Kizzy'; corner.title = 'Bring the chat back';
+  document.body.append(corner);
+  corner.addEventListener('click', () => setFlat(false));
+  for (const h of document.querySelectorAll('#chatpane .pane-title, #topbar .brand')) {
+    h.classList.add('kzHandle'); h.title = 'Drop the chat';
+    h.addEventListener('click', () => setFlat(true));
+  }
   setFlat(!!localStorage.getItem('kzFlat'));
 
   window.KizzyAgent = { start, stop, toggle, handle, refresh };

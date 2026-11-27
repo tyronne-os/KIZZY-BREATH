@@ -1367,3 +1367,8 @@ body.kz-claude .composer.kc #input:placeholder-shown{height:40px!important;overf
 body.kz-flat #kzLine{display:block}
 body.kz-flat #chatpane,body.kz-flat #divider,body.kz-flat #stageStrip,body.kz-flat #statusbar,body.kz-flat #topbar{display:none!important}
 body.kz-flat.stage-work .center-pane{flex:1 1 auto}
+.kzHandle{cursor:pointer}
+#chatpane .pane-title.kzHandle:hover{color:#d6b06a}
+#kzName{display:none;position:fixed;left:14px;bottom:12px;z-index:8100;background:rgba(18,15,12,.92);border:1px solid rgba(214,176,106,.4);border-radius:999px;color:#f3e9d8;font:700 14px system-ui,sans-serif;padding:7px 16px;cursor:pointer}
+#kzName:hover{border-color:#d6b06a;color:#d6b06a}
+body.kz-flat #kzName{display:block}
