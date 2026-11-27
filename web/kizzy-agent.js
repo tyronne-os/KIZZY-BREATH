@@ -28,6 +28,7 @@
     <div class="kzBar">
       <span class="kzMode" id="kzMode">…</span>
       <span class="kzHome" id="kzHome"></span>
+      <button class="kzIcon kzCall" id="kzCall" title="Live call: PersonaPlex full-duplex voice (talk over each other, like a phone call)">☎</button>
       <button class="kzIcon" id="kzGear" title="Schedule, home time, Lulu render queue">⚙</button>
       <button class="kzIcon" id="kzPanel" title="Show or hide the Kizzy Live panel">▤</button>
     </div>
@@ -296,6 +297,15 @@
     if (id === 'kzLead') cfg({ prepLeadMin: Number(e.target.value) });
     if (id === 'kzWarm') cfg({ warmStoryville: e.target.checked });
     if (id === 'kzOff') cfg({ offlineWan: e.target.checked });
+  });
+  $q('#kzCall').addEventListener('click', async () => {
+    try {
+      const d = await (await fetch('/api/throat')).json();
+      if (!d.voiceUrl) return say('My live voice is not up. Start Storyville and give it a few minutes to load PersonaPlex.');
+      if (!d.ready) return say('PersonaPlex is still loading on Kaggle. Try again in a minute.');
+      if (K.on) stop(); // one microphone at a time
+      window.open(d.relay, 'kizzy-live-call', 'width=560,height=820');
+    } catch (e) { toast(e.message, 'err'); }
   });
   $q('#kzGear').addEventListener('click', () => { const p = $q('#kzPop'); p.hidden = !p.hidden; if (!p.hidden) renderPop(); });
   $q('#kzPanel').addEventListener('click', () => document.body.classList.toggle('kz-float'));

@@ -17,6 +17,7 @@ import { preflight as vultrPreflight } from './vultr.mjs';
 import * as pilotAgent from './pilot.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
+import { throatRelay } from './throat-relay.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
@@ -164,7 +165,7 @@ function deepMerge(base, patch) {
 
 let settings = readSettings();
 
-gate_.install(() => [settings.providers?.kaggle?.baseUrl, settings.providers?.kaggle?.comfyuiUrl]);
+gate_.install(() => [settings.providers?.kaggle?.baseUrl, settings.providers?.kaggle?.comfyuiUrl, throatUrl]);
 /* Power log: reads each GPU source every 2 minutes, whether or not the dashboard is open. */
 const meter = powerLog({ dataDir: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data'), readers: powerReaders({
   kaggleStatus: () => kaggleCliStatus(kaggleAccounts()[0]),
@@ -294,7 +295,8 @@ function kaggleBuildPushDir(acct) {
   /* This run's key and the gateway code go into the private copy only, never into the project file. */
   const key = gate_.newKey();
   const gateway = JSON.stringify(fs.readFileSync(path.join(ROOT, 'kaggle', 'gateway.py'), 'utf8'));
-  const fill = (s) => s.replace(`"${gate_.PLACEHOLDER}"`, () => `"${key}"`).replace('GATEWAY_SOURCE = ""', () => `GATEWAY_SOURCE = ${gateway}`);
+  const throat = JSON.stringify(fs.readFileSync(path.join(ROOT, 'kaggle', 'throat.py'), 'utf8'));
+  const fill = (s) => s.replace(`"${gate_.PLACEHOLDER}"`, () => `"${key}"`).replace('GATEWAY_SOURCE = ""', () => `GATEWAY_SOURCE = ${gateway}`).replace('THROAT_SOURCE = ""', () => `THROAT_SOURCE = ${throat}`);
   const stamp = (s) => s.replace(/GH_PATH\s*=\s*"[^"]*"/, `GH_PATH = "${ghPathForTag(acct.tag)}"`);
   for (const cell of nb.cells) {
     if (cell.cell_type === 'code' && Array.isArray(cell.source)) {
@@ -1956,6 +1958,13 @@ function readStudio() { try { return JSON.parse(fs.readFileSync(STUDIO_FILE, 'ut
 /* ────────────────────────── router ────────────────────────── */
 
 
+
+/* ── PersonaPlex throat: voice tunnel address from this run's tunnel info; local relay on :8098 ── */
+var throatUrl = ''; // var: read by the key installer above before this line runs
+async function refreshThroat() {
+  try { const d = await discoverKaggleTunnel({ apply: false }); throatUrl = (d.ok && d.info?.voice_url) || ''; } catch {}
+  return throatUrl;
+}
 /* ── Kizzy Rhythm wiring ── */
 let rhythmInst = null;
 function rhythmApi() {
@@ -4338,6 +4347,13 @@ if (req.method === 'POST' && p === '/api/experts') {
       return json(res, 200, { ok: true, result: r.result?.value ?? null });
     }
 
+    if (req.method === 'GET' && p === '/api/throat') {
+      await refreshThroat();
+      let health = null;
+      if (throatUrl) { try { health = await (await fetch(`${throatUrl}/throat/health`, { signal: AbortSignal.timeout(8000) })).json(); } catch {} }
+      return json(res, 200, { ok: true, voiceUrl: throatUrl ? 'set' : '', ready: !!health?.personaplex, health, relay: 'http://127.0.0.1:8098/' });
+    }
+
     /* Kizzy Rhythm: Task Mode / TJ Mode by the clock, home time, prep window, Lulu render queue. */
     if (p.startsWith('/api/rhythm')) {
       const R = rhythmApi();
@@ -4645,7 +4661,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
-  if (PORT === 8099) { rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
+  if (PORT === 8099) { throatRelay({ voiceUrl: () => throatUrl }); setInterval(refreshThroat, 60000).unref(); refreshThroat(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);
