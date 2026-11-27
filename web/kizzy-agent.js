@@ -34,7 +34,7 @@
       <button class="kzIcon kzCall" id="kzCall" title="Live call: PersonaPlex full-duplex voice (talk over each other, like a phone call)">☎</button>
       <button class="kzIcon" id="kzGear" title="Schedule, home time, Lulu render queue">⚙</button>
       <button class="kzIcon" id="kzSide" title="Move Kizzy to the other side">⇄</button>
-      <button class="kzIcon" id="kzPanel" title="Show or hide the Kizzy Live panel">▤</button>
+      <button class="kzIcon" id="kzPanel" title="Show or hide the buttons (or say 'show everything')">▤</button>
     </div>
     <div class="kzPop" id="kzPop" hidden></div>`;
   document.body.append(el);
@@ -255,6 +255,7 @@
     }
     if (/^(clear it|clear the box|clear that|start over)$/.test(t)) { put(''); return; }
     if (/^(read it back|read that back|what does it say)$/.test(t)) return say(box()?.value.trim() || 'Nothing in the box yet.');
+    if (await command(t, text, opts)) return;
     if (/^(new chat|start a new chat|fresh chat)$/.test(t)) { await newChat(S.projectId || 'default'); return say('New chat. Go.'); }
     if (/^(read (that|it|the last one)|what did you say)$/.test(t)) { try { return readLastMessage(); } catch { return; } }
     if (K.dictating) return put(text, true);
@@ -270,6 +271,42 @@
     const auto = document.getElementById('autoSpeak'), was = auto?.checked;
     if (auto) auto.checked = false;
     try { await send(); } finally { if (auto) auto.checked = was; }
+  }
+
+  /* ── everything that used to be a button ── */
+  const press = (sel) => { const b = document.querySelector(sel); if (b) b.click(); return !!b; };
+  const OPEN = {
+    settings: '#settingsBtn', utilities: '#openUtilities', vultr: '#openVultr', 'vulture': '#openVultr',
+    beryl: '#openBeryl', studio: '#openKizzyStudio', preview: '#stageToggle',
+    projects: '[data-chat-tab="projects"]', brain: '[data-chat-tab="brain"]', staff: '[data-chat-tab="staff"]',
+    chat: '[data-chat-tab="chat"]', chats: '#chatsBtn',
+  };
+  const CHIPS = { 'welcome video': 0, 'portfolio portrait': 1, 'plan my day': 3 };
+  async function command(t, text, opts) {
+    const done = (line) => { if (opts.silent) caption(line, 4000); else say(line); return true; };
+    if (/^(show (everything|all|the buttons|the controls|me the buttons))$/.test(t)) { setHands(false); return done('Everything is out.'); }
+    if (/^(hide (everything|all|the buttons|the controls)|clean (it )?up|hands free)$/.test(t)) { setHands(true); return done('Clean screen.'); }
+    if (/^(show|open) (the )?(neo ?cortex|memory|node cluster|memory cluster)( node cluster)?$/.test(t) && window.openNeocortex) { window.openNeocortex(); return done('Here is my memory.'); }
+    let m = t.match(/^(?:open|show|go to|pull up)(?: me)?(?: the| my)? (settings|utilities|vultr|vulture|beryl|studio|preview|projects|brain|staff|chats|chat)$/);
+    if (m) { if (m[1] === 'preview' && !document.body.classList.contains('stage-idle')) return done('Preview is already open.'); press(OPEN[m[1]]); return done('Here you go.'); }
+    if (/^(hide|close) (the )?preview$/.test(t)) { if (!document.body.classList.contains('stage-idle')) press('#stageToggle'); return done('Closed.'); }
+    if (/^(stop|shut down|turn off) (storyville|kaggle)$/.test(t)) { press('#storyvilleStop'); return done('Stopping Storyville.'); }
+    if (/^(start|turn on|wake up) (storyville|kaggle)$/.test(t)) {
+      try { await post('/api/kaggle/power', { action: 'start', reason: 'voice' }); return done('Storyville is warming up.'); }
+      catch (e) { return done('Storyville would not start: ' + e.message); }
+    }
+    m = t.match(/^(chat|image|video|code) mode$/);
+    if (m) { press(m[1] === 'code' ? '#kcCode' : `.ckind[data-create="${m[1]}"]`); return done(m[1] + ' mode.'); }
+    if (t in CHIPS) { document.querySelectorAll('.kc-suggest button')[CHIPS[t]]?.click(); if (t === 'plan my day') await send(); else return done('It is in the box. Say "send it".'); return true; }
+    m = text.match(/^(?:make|create|generate|draw|render)(?: me)? (?:a |an )?(image|picture|photo|video|clip)(?: of| showing| with|:)? (.+)$/i);
+    if (m) {
+      const kind = /video|clip/i.test(m[1]) ? 'video' : 'image';
+      press(`.ckind[data-create="${kind}"]`); put(m[2]);
+      await send();
+      press('.ckind[data-create="chat"]');
+      return true;
+    }
+    return false;
   }
 
   /* ── Rhythm: mode, home time, prep ── */
@@ -371,7 +408,7 @@
   $q('#kzSide').addEventListener('click', () => side(!el.classList.contains('left')));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$q('#kzPop').hidden) closePop(); });
   document.addEventListener('pointerdown', (e) => { if (!$q('#kzPop').hidden && !el.contains(e.target)) closePop(); });
-  $q('#kzPanel').addEventListener('click', () => document.body.classList.toggle('kz-float'));
+  $q('#kzPanel').addEventListener('click', () => setHands(!document.body.classList.contains('kz-hands')));
   addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggle(); } });
 
   /* ── Claude-style composer: one tidy box; the extra tools sit behind one button ── */
@@ -386,6 +423,13 @@
     const i = document.getElementById('input');
     if (i) { i.rows = 1; i.placeholder = 'Message Kizzy…'; try { autosize(); } catch {} }
   })();
+
+  /* ── hands-free screen: buttons stay hidden because they can be asked for ── */
+  function setHands(on) {
+    document.body.classList.toggle('kz-hands', on);
+    localStorage.setItem('kzShowAll', on ? '' : '1');
+  }
+  setHands(!localStorage.getItem('kzShowAll'));
 
   window.KizzyAgent = { start, stop, toggle, handle, refresh };
   ui('idle');

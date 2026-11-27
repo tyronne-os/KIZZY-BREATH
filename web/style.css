@@ -1338,3 +1338,18 @@ body.kz-claude .composer.kc:not(.kz-tools) details.kc-pop,
 body.kz-claude .composer.kc:not(.kz-tools) .kc-suggest{display:none!important}
 body.kz-claude .composer.kc .kc-tabs{margin:0 -8px 2px;border-radius:13px 13px 0 0}
 body.kz-claude .composer.kc .kc-tabs button{padding:6px 4px;font-size:11.5px}
+
+/* ── hands-free screen: ask for it instead of clicking it ── */
+body.kz-claude .composer.kc .kc-suggest{display:none!important}
+body.kz-hands #modelBtn,body.kz-hands #presetBtn,
+body.kz-hands #stageToggle,body.kz-hands #openUtilities,body.kz-hands #openVultr,body.kz-hands #openBeryl,body.kz-hands #openKizzyStudio,body.kz-hands #dvSettings,
+body.kz-hands #chatTabs,body.kz-hands #chatpane .headtools,
+body.kz-hands .composer.kc #kzTools,body.kz-hands .composer.kc #composerModelWrap{display:none!important}
+body.kz-hands .composer.kc .kc-card{flex-direction:row;align-items:flex-end;flex-wrap:wrap}
+body.kz-hands .composer.kc .kc-write{flex:1 1 0;min-width:0}
+body.kz-hands .composer.kc .kc-bar{flex:0 0 auto;flex-wrap:nowrap;padding-bottom:6px}
+body.kz-hands .composer.kc .kc-bar .kc-space{display:none}
+body.kz-hands .composer.kc .attachments{flex-basis:100%}
+body.kz-claude .composer.kc #input{overflow-y:auto;scrollbar-width:none}
+body.kz-claude .composer.kc #input::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.kz-claude .composer.kc #input:placeholder-shown{height:40px!important;overflow:hidden}
