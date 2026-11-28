@@ -24,6 +24,7 @@ const REGIONS = ['ord', 'atl', 'ewr', 'sjc'];
 export const LIVE_PLANS = {
   a16: { id: 'vcg-a16-6c-60g-16vram', label: 'A16 16 GB', hourly: 0.471 },
   l40s: { id: 'vcg-l40s-16c-180g-48vram', label: 'L40S 48 GB', hourly: 1.671 },
+  a100: { id: 'vcg-a100-12c-120g-80vram', label: 'A100 80 GB', hourly: 2.397 },
 };
 /* A GPU is rented for live voice only; computer use and models stay on NVIDIA. */
 export const NEEDS = { voice: { planKey: 'a16', label: 'live voice' } };
@@ -116,6 +117,86 @@ for i in $(seq 1 400); do (echo > /dev/tcp/127.0.0.1/7801) 2>/dev/null && break;
 say "ready"
 `;
 }
+/* Kizzy Loft on our own Vultr GPU: the same Lite model and app as the free Space, public weights, no token. */
+export const LOFT_PORT = 18786;
+export function loftInit(root) {
+  const read = (f) => fs.readFileSync(path.join(root, 'beryl-vanity', 'lite', f), 'utf8');
+  /* 16 GB card: the text encoder alone overflows it, so it streams layer by layer; the rest moves in whole. */
+  const app = read('app.py').replace('pipe.to("cuda")', ['from accelerate import cpu_offload',
+    'big = [n for n, m in pipe.components.items() if n.startswith("text_encoder") and isinstance(m, torch.nn.Module)]',
+    'pipe._exclude_from_cpu_offload = list(pipe._exclude_from_cpu_offload) + big',
+    'pipe.enable_model_cpu_offload()',
+    'for n in big:',
+    '    cpu_offload(pipe.components[n], execution_device=torch.device("cuda"))'].join('\n'));
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  return `#!/bin/bash
+exec >> /var/log/loft.log 2>&1
+mkdir -p /var/lib/storyville /opt/loft /root/kizzy-out
+say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
+trap 'say "failed: $(tail -n 4 /var/log/loft.log | tr "\\n" " " | tail -c 300)"' ERR
+set -e
+say "installing packages"
+export DEBIAN_FRONTEND=noninteractive HOME=/root
+apt-get update -qq && apt-get install -y -qq python3-venv rsync ffmpeg
+nvidia-smi
+echo ${b64(app)} | base64 -d > /opt/loft/app.py
+echo ${b64(read('requirements.txt'))} | base64 -d > /opt/loft/requirements.txt
+say "getting Python 3.12"
+python3 -m venv /opt/uv
+/opt/uv/bin/pip install -q uv
+/opt/uv/bin/uv venv -q --python 3.12 /opt/loftenv
+say "installing the model software"
+/opt/uv/bin/uv pip install -q --python /opt/loftenv/bin/python -r /opt/loft/requirements.txt gradio==6.32.0 spaces
+say "loading Kizzy Loft (27 GB download)"
+cd /opt/loft && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True GRADIO_SERVER_NAME=127.0.0.1 GRADIO_SERVER_PORT=7860 nohup /opt/loftenv/bin/python app.py > /var/log/loft-app.log 2>&1 &
+for i in $(seq 1 600); do (echo > /dev/tcp/127.0.0.1/7860) 2>/dev/null && break; sleep 3; done
+(echo > /dev/tcp/127.0.0.1/7860) 2>/dev/null
+say "ready"
+`;
+}
+export const LOFT = {
+  tag: 'loft-gpu', state: 'vultr-loft.json', label: 'kizzy-loft', stopWords: 'stop the loft server', planKey: 'a16', needsToken: false,
+  localPort: LOFT_PORT, remotePort: 7860, idleMin: 20, outDirs: ['/root/kizzy-out'],
+  userData: ({ root }) => loftInit(root),
+};
+
+/* Kizzy Highclere on our own GPU. The owner's cap for this tier is $3.50 an hour. */
+export const HIGHCLERE_PORT = 18787;
+export function highclereInit(root) {
+  const app = fs.readFileSync(path.join(root, 'beryl-vanity', 'highclere', 'app.py'), 'utf8');
+  const reqs = fs.readFileSync(path.join(root, 'beryl-vanity', 'lite', 'requirements.txt'), 'utf8');
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  return `#!/bin/bash
+exec >> /var/log/highclere.log 2>&1
+mkdir -p /var/lib/storyville /opt/hc /root/kizzy-out
+say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
+trap 'say "failed: $(tail -n 4 /var/log/highclere.log | tr "\\n" " " | tail -c 300)"' ERR
+set -e
+say "installing packages"
+export DEBIAN_FRONTEND=noninteractive HOME=/root
+apt-get update -qq && apt-get install -y -qq python3-venv rsync ffmpeg
+nvidia-smi
+echo ${b64(app)} | base64 -d > /opt/hc/app.py
+echo ${b64(reqs)} | base64 -d > /opt/hc/requirements.txt
+say "getting Python 3.12"
+python3 -m venv /opt/uv
+/opt/uv/bin/pip install -q uv
+/opt/uv/bin/uv venv -q --python 3.12 /opt/hcenv
+say "installing the model software"
+/opt/uv/bin/uv pip install -q --python /opt/hcenv/bin/python -r /opt/hc/requirements.txt gradio==6.32.0
+say "loading Kizzy Highclere (large download)"
+cd /opt/hc && GRADIO_SERVER_NAME=127.0.0.1 GRADIO_SERVER_PORT=7860 nohup /opt/hcenv/bin/python app.py > /var/log/highclere-app.log 2>&1 &
+for i in $(seq 1 900); do (echo > /dev/tcp/127.0.0.1/7860) 2>/dev/null && break; sleep 3; done
+(echo > /dev/tcp/127.0.0.1/7860) 2>/dev/null
+say "ready"
+`;
+}
+export const HIGHCLERE = {
+  tag: 'highclere-gpu', state: 'vultr-highclere.json', label: 'kizzy-highclere', stopWords: 'stop the highclere server', planKey: 'a100', needsToken: false,
+  localPort: HIGHCLERE_PORT, remotePort: 7860, idleMin: 15, bootMin: 45, capHourly: 3.5, outDirs: ['/root/kizzy-out'],
+  userData: ({ root }) => highclereInit(root),
+};
+
 export const VANITY = {
   tag: 'beryl-gpu', state: 'vultr-vanity.json', label: 'beryl-vanity', stopWords: 'stop the Vanity server', planKey: 'a16', needsToken: false,
   localPort: VANITY_PORT, remotePort: 7801, idleMin: 20, outDirs: ['/root/SwarmUI/Output'],
@@ -229,7 +310,8 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
     const planKey = chosen || wants.planKey;
     const plan = LIVE_PLANS[planKey];
     if (!plan) throw new Error('unknown plan');
-    if (plan.hourly > CAP_HOURLY) throw new Error(`${plan.label} is $${plan.hourly} an hour, over your $${CAP_HOURLY.toFixed(2)} cap`);
+    const cap = K.capHourly || CAP_HOURLY;
+    if (plan.hourly > cap) throw new Error(`${plan.label} is $${plan.hourly} an hour, over your $${cap.toFixed(2)} cap`);
     if (K.needsToken && !fs.existsSync(tokenFile)) throw new Error(`save a read-only Hugging Face token in ${tokenFile} first: the voice model is gated`);
     busy = true;
     try {
@@ -353,7 +435,7 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
       if (now >= s.deadline) return void await stop('session limit');
       if (s.phase === 'ready' && K.busy && tunnel && await K.busy(fetchImpl)) { s.lastActive = Date.now(); save(); }
       if (s.phase === 'ready' && Date.now() - s.lastActive > K.idleMin * 60000 && now - s.lastActive > K.idleMin * 60000) return void await stop(`${K.idleMin} quiet minutes`);
-      if (s.phase !== 'ready' && now - s.startedAt > BOOT_MIN * 60000) return void await stop(`not ready after ${BOOT_MIN} minutes: ${s.phase}`);
+      if (s.phase !== 'ready' && now - s.startedAt > (K.bootMin || BOOT_MIN) * 60000) return void await stop(`not ready after ${K.bootMin || BOOT_MIN} minutes: ${s.phase}`);
       const inst = await api('GET', `/instances/${s.instanceId}`, null, true);
       if (!inst) { log('Vultr server is gone', 'off'); closeTunnel(); s = {}; save(); return; }
       const i = inst.instance;
@@ -365,6 +447,8 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
         s.phase = String(stdout).trim() || 'starting';
       } catch { s.phase = 'waiting for the server to accept SSH'; }
       if (s.phase.startsWith('failed')) { const why = s.phase; await stop(why, { force: true }); s = { error: why }; save(); return; }
+      /* Quiet time counts from the moment it is ready, not from the rental. */
+      if (s.phase === 'ready' && !s.readyAt) s.readyAt = s.lastActive = Date.now();
       if (s.phase === 'ready') openTunnel();
       save();
     } catch (e) { s.error = String(e.message || e); save(); } finally { ticking = false; }

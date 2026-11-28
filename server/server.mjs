@@ -19,6 +19,7 @@ import * as crewAgent from './crew.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
+import { lead as kizzyLead } from './lead.mjs';
 import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
 import { usage as usageLedger, SESSION } from './usage.mjs';
 import { planTeam } from './team.mjs';
@@ -37,8 +38,11 @@ let gpuAgentInst = null;
 import { factory } from '../tools/factory.mjs';
 const factoryApi = factory();
 const clawApi = claw();
-import { vultrLive, needOf, VANITY } from './vultr-live.mjs';
+const clawApiRef = () => clawApi;
+import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE } from './vultr-live.mjs';
+let highclereGpuInst = null;
 let vanityGpuInst = null;
+let loftGpuInst = null;
 import * as computerAgent from './computer.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
@@ -1786,6 +1790,26 @@ function parseToolBlock(text) {
   return null;
 }
 
+let leadBusy = false;
+async function runLead(res, task, shape, tail = []) {
+  const stop = new AbortController();
+  res.on('close', () => stop.abort());
+  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+  const write = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+  const send = (e) => write(shape(e));
+  const off = ['write', 'shell'].filter((k) => settings.permissions?.[k] !== true);
+  if (off.length) send({ type: 'error', text: `Turn on the ${off.join(' and ')} permission in Settings, then ask again.` });
+  else if (leadBusy) send({ type: 'error', text: 'Kizzy is already working on a task. Stop it or wait.' });
+  else {
+    leadBusy = true;
+    try { await kizzyLead({ task, root: ROOT, krewe: clawApiRef(), send, signal: stop.signal }); }
+    catch (e) { send({ type: 'error', text: String(e.message || e) }); }
+    finally { leadBusy = false; builderAudit({ action: 'lead.task', ok: true }); }
+  }
+  tail.forEach(write);
+  res.end();
+}
+
 async function runAgent(req, res, messages, opts) {
   res.writeHead(200, {
     'content-type': 'application/x-ndjson; charset=utf-8',
@@ -2200,7 +2224,10 @@ const server = http.createServer(async (req, res) => {
     const hfSpace = settings.providers?.hfVideo?.spaceUrl;
     const hfImageSpace = settings.providers?.hfImage?.spaceUrl;
     const berylSpace = settings.providers?.beryl?.spaceUrl;
-    const liteSpace = settings.providers?.beryl?.liteUrl || 'https://aibruh-beryl-lite.hf.space';
+    /* Our own Loft GPU wins while it is up; otherwise the free Space. */
+    const loftUp = loftGpuInst?.target();
+    if (loftUp) loftGpuInst.touch();
+    const liteSpace = loftUp?.url || settings.providers?.beryl?.liteUrl || 'https://aibruh-beryl-lite.hf.space';
     /* flagship = paid Pro, lite = free with sound, standard = free silent Wan. Paid only when asked for by name. */
     const berylEngine = (b) => (['flagship', 'lite', 'standard'].includes(b.engine) ? b.engine : b.flagship === true ? 'flagship' : 'lite');
     const berylLastFrame = async (video) => {
@@ -2228,6 +2255,28 @@ const server = http.createServer(async (req, res) => {
     /* Flagship runs on the Top tier's card from beryl-vanity/tiers.json, within its cap; every run is logged. */
     const vanityTiers = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'beryl-vanity', 'tiers.json'), 'utf8')); } catch { return { capHourlyUsd: 0.8, tiers: {} }; } };
     const berylFlagship = async (reqBody) => {
+      /* Our own Highclere server wins while it is up; otherwise the Hugging Face job. */
+      const own = highclereGpuInst?.target();
+      if (own) {
+        highclereGpuInst.touch();
+        const began = Date.now(), T_ = (trialsInst ||= flagTrials({ dataDir: DATA }));
+        const hourly = highclereGpuInst.status().hourly;
+        const beat = setInterval(() => highclereGpuInst.touch(), 60000);
+        try {
+          const out = await hfClient(own.url).lite({ image: reqBody.image, prompt: reqBody.prompt, ratio: reqBody.ratio, seed: reqBody.seed });
+          const minutes = (Date.now() - began) / 60000;
+          const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'hc-'));
+          const video = path.join(dir, 'clip.mp4'), last = path.join(dir, 'last.png');
+          await fsp.writeFile(video, out.video);
+          await fsp.writeFile(last, await berylLastFrame(out.video));
+          const cost = Math.round(hourly * minutes / 60 * 1000) / 1000;
+          T_.add({ flavor: 'vultr-a100', hourly, ok: true, minutes, cost });
+          return { ok: true, video, last_frame: last, meta: { seed: out.seed, cost_usd_est: cost, job: 'vultr' } };
+        } catch (e) {
+          T_.add({ flavor: 'vultr-a100', hourly, ok: false, minutes: (Date.now() - began) / 60000, cost: 0, error: String(e.message || e).slice(0, 200) });
+          throw e;
+        } finally { clearInterval(beat); }
+      }
       const T_ = (trialsInst ||= flagTrials({ dataDir: DATA }));
       const cfg = vanityTiers();
       const flavor = reqBody.flavor || cfg.tiers.top?.flavor || 'l4x1';
@@ -3577,6 +3626,13 @@ if (req.method === 'POST' && p === '/api/experts') {
       const b = await body(req);
       return json(res, 200, { ok: crewAgent.approve(String(b.id || ''), b.ok === true) });
     }
+    /* Kizzy Lead (server/lead.mjs): she builds in this IDE, on this computer. */
+    if (req.method === 'POST' && p === '/api/lead') {
+      const b = await body(req);
+      const task = String(b.task || '').trim();
+      if (!task) return json(res, 400, { ok: false, error: 'task required' });
+      return runLead(res, task, (e) => e);
+    }
     if (req.method === 'POST' && p === '/api/crew') {
       const b = await body(req);
       const task = String(b.task || '').trim();
@@ -4449,6 +4505,20 @@ if (req.method === 'POST' && p === '/api/experts') {
         };
         b.model = b.cfg.model;
       }
+      /* TASK mode is Kizzy Lead; the screen gets the same events it already draws. */
+      if (b.expert === 'task') {
+        const said = (b.messages || []).filter((m) => m.content);
+        const last = [...said].reverse().find((m) => m.role === 'user')?.content;
+        if (last) {
+          const before = said.slice(-5, -1).map((m) => `${m.role === 'user' ? 'TJ' : 'You'}: ${String(m.content).slice(0, 600)}`).join('\n');
+          return runLead(res, before ? `${last}\n\n(Earlier in this chat:\n${before})` : String(last), (e) =>
+            e.type === 'step' ? { type: 'tool', name: e.tool, args: { detail: e.detail, why: e.thought } }
+              : e.type === 'result' ? { type: 'tool_result', name: e.tool, ok: e.ok, output: e.text }
+                : e.type === 'answer' ? { type: 'delta', text: e.text }
+                  : e.type === 'brain' ? { type: 'tool', name: 'brain', args: { model: e.model } }
+                  : { type: 'error', message: e.text }, [{ type: 'done' }, { type: 'end' }]);
+        }
+      }
       return await runAgent(req, res, b.messages || [], b);
     }
 
@@ -4602,6 +4672,26 @@ if (req.method === 'POST' && p === '/api/experts') {
         return res.end();
       }
       return json(res, 404, { ok: false, error: 'unknown route' });
+    }
+    if (p === '/api/highclere-gpu') {
+      const G = (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Highclere)' }) }));
+      try {
+        if (req.method === 'GET') return json(res, 200, G.status());
+        const b = await body(req);
+        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'a100', hours: b.hours }));
+        if (b.action === 'stop') return json(res, 200, await G.stop('you asked', { force: b.force === true }));
+        return json(res, 400, { ok: false, error: 'unknown action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p === '/api/loft-gpu') {
+      const G = (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Loft)' }) }));
+      try {
+        if (req.method === 'GET') return json(res, 200, G.status());
+        const b = await body(req);
+        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'a16', hours: b.hours }));
+        if (b.action === 'stop') return json(res, 200, await G.stop('you asked', { force: b.force === true }));
+        return json(res, 400, { ok: false, error: 'unknown action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
     if (p === '/api/strategist') {
       const G = (gpuAgentInst ||= gpuAgent({ dataDir: DATA }));
@@ -4963,7 +5053,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
-  if (PORT === 8099) { throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
+  if (PORT === 8099) { throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT })).reconcile(); (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE })).reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);

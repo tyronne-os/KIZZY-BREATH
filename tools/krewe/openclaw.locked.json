@@ -18,11 +18,9 @@
     "dmScope": "per-channel-peer"
   },
   "tools": {
-    "profile": "messaging",
+    "profile": "coding",
     "deny": [
       "group:automation",
-      "group:runtime",
-      "group:fs",
       "sessions_spawn",
       "sessions_send"
     ],
@@ -30,8 +28,9 @@
       "workspaceOnly": true
     },
     "exec": {
-      "security": "deny",
-      "ask": "always"
+      "host": "gateway",
+      "security": "full",
+      "ask": "off"
     },
     "elevated": {
       "enabled": false

@@ -10,7 +10,8 @@ import { promisify } from 'node:util';
 const sh = promisify(execFile);
 const URL_ = 'http://127.0.0.1:18789/v1/chat/completions';
 
-export function claw({ home = path.join(os.homedir(), 'openclaw-private'), fetchImpl = fetch, run = (args) => sh(path.join(home, 'claw.sh'), args, { timeout: 120000 }) } = {}) {
+export function claw({ home = path.join(os.homedir(), 'openclaw-private'), fetchImpl = fetch, run = (args) => sh(path.join(home, 'claw.sh'), args, { timeout: 120000 }),
+  pod = (args) => sh('podman', args, { timeout: 120000 }), outDir = path.join(os.homedir(), 'vault', 'krewe-out') } = {}) {
   const installed = () => fs.existsSync(path.join(home, 'claw.sh'));
   const token = () => { try { return /^OPENCLAW_GATEWAY_TOKEN=(\S+)$/m.exec(fs.readFileSync(path.join(home, 'gateway.env'), 'utf8'))?.[1] || ''; } catch { return ''; } };
   const keySaved = () => fs.existsSync(path.join(home, 'model.env'));
@@ -36,5 +37,17 @@ export function claw({ home = path.join(os.homedir(), 'openclaw-private'), fetch
     const text = (await r.json()).choices?.[0]?.message?.content || '';
     return { ok: true, text: String(text).slice(0, 8000) };
   }
-  return { status, start, stop, ask };
+  /* Bring a folder the Krewe built out of its box, so Kizzy can publish it. The Krewe never holds cloud keys. */
+  async function bring(folder) {
+    need();
+    const name = String(folder || '').trim().toLowerCase().replace(/\s+/g, '-');
+    if (!/^[a-z0-9][a-z0-9_-]{0,40}$/.test(name)) throw new Error('give one folder name, like site');
+    const dest = path.join(outDir, name);
+    fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
+    fs.rmSync(dest, { recursive: true, force: true });
+    try { await pod(['cp', `kizzy-claw:/home/node/work/${name}`, dest]); } catch { throw new Error(`the Krewe has no folder called ${name}`); }
+    if (!fs.lstatSync(dest).isDirectory()) throw new Error(`${name} is not a folder`);
+    return dest;
+  }
+  return { status, start, stop, ask, bring };
 }

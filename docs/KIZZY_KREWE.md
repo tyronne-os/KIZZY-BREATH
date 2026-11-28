@@ -13,10 +13,13 @@ Kizzy Krewe is our private OpenClaw: a builder crew sealed in a rootless Podman 
 
 In a terminal: `~/openclaw-private/claw.sh key | start | stop | status | check`
 
-## What the Krewe can and cannot do today
-- Can: think, plan, write and draft.
-- Cannot yet: run commands or change files. REA and CLI-Anything are installed inside the container, but the Krewe is not allowed to execute them until TJ switches that on.
-- Cannot see the laptop, its files, keys, Kizzy's memory or the screen. It can reach the internet.
+## What the Krewe can and cannot do today (2026-11-28)
+- Can: take Kizzy's orders, run commands, and read, change and test this project (`ide/` inside its box), including REA and CLI-Anything.
+- Network: GitHub, Hugging Face and NVIDIA over HTTPS only, through the `kizzy-gate` container. Everything else has no road out.
+- Cannot see: keys, `data/`, logs, memory, voices, private docs or Git history (covered inside the box), or the rest of the computer.
+- Its changes to the project are real files on this computer: review them in Git before saving.
+- Deployment means finishing TJ's task on this computer. Nothing is published.
+- Earlier setups: `claw.sh.open-net` (no gate) and `openclaw.locked.json.chat-only` (no commands) are in `~/openclaw-private/`.
 
 ## Installed capabilities
 | Capability | Package | Version | What it is for |
@@ -45,6 +48,10 @@ A failed build or test changes nothing. Upgrade one tool at a time.
 Adding one means a line in `~/openclaw-private/build/Containerfile` with a pinned version, then a rebuild.
 
 ## Test record, 2026-11-28
-Passed: container starts; refuses calls without the token; answers and plans; refuses to run commands; `rea` and `cli-hub` run inside the container; system folders are read-only.
+Later the same day: random sites and direct connections blocked; GitHub, Hugging Face and NVIDIA reached; project readable and writable; private folders empty inside the box; ran the project's tests on Kizzy's order.
+Note: the first version of the covering copied `data/` into the box's temporary memory for a few minutes. Fixed (`notmpcopyup`); that box was destroyed.
+
+### Earlier record
+Passed: container starts; refuses calls without the token; answers and plans; runs commands inside its box (switched on 2026-11-28); `rea` and `cli-hub` run inside the container; system folders are read-only.
 Fixed: `cli-hub` could not write its folder.
-Not tested: a real "team … go" run with the Krewe, and command execution (switched off).
+Not tested: a real "team … go" run with the Krewe.

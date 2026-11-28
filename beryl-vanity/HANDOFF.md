@@ -5,6 +5,23 @@ Private repo. Keep this document private. It contains no keys or tokens; never a
 
 ---
 
+## Pick up here (2026-11-28, early morning)
+**All Vultr GPU servers are destroyed** (Vultr showed 0 instances). Rent nothing without TJ's confirm.
+
+**Done today**
+- **Kizzy Lead** (`server/lead.mjs`): Kizzy builds in this IDE. TASK mode, voice "carry on" / "lead, …", or `node tools/lead.mjs "…"`. Write and shell permissions are on. Brain order: DeepSeek V4.1 Flash (OpenCode Go; its weekly limit resets about 2026-11-29 afternoon), then Nemotron 3 Ultra 550B, MiniMax M3.1, Nemotron Super. Proven on a real task from the terminal; TASK mode and voice not yet tried on screen.
+- **Kizzy Krewe**: works on this project (`ide/` in its box), reaches only GitHub, Hugging Face and NVIDIA through `kizzy-gate`. Keys, data, memory, voices and Git history are covered. Scripts in `tools/krewe/`.
+- **Blind-date renders** of TJ's portrait: Loft (free engine, 5 s and 30 s) and Chateau (5 s). The Loft server boots now (Python 3.12, text encoder streamed) but never finished a render on it. Highclere on Vultr has never booted.
+- Idle timer on rented GPUs now counts from ready.
+
+**Open**
+1. Fast start voice for TASK mode: an NVIDIA hosted voice first, then swap to Kizzy's own. Candidates: Nemotron VoiceChat (full duplex) or Magpie TTS. Neither is in the chat API model list; endpoint, price and limits unconfirmed. Not built.
+2. TJ mode: later.
+3. Highclere test, Loft render on its own server: only on TJ's go.
+4. Deploying apps and models on Vultr: later, not now.
+
+**Words:** "deployment" = Kizzy and the Krewe finish TJ's task on this computer. Nothing is published. Claude Code in the terminal does most model logistics.
+
 ## Update 2026-11-27 (read this first; it overrides older sections below)
 
 Branch `feat/beryl-studio-preview`. `main` is behind this branch.
@@ -36,6 +53,10 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
 **Model reference: [docs/KIZZY_VANITY_MODELS.md](../docs/KIZZY_VANITY_MODELS.md)** (names, limits, round-one results, GPU rules). Master portrait: `~/vault/masters/kizzy-master.png`.
+
+### Tests move to Vultr (2026-11-28; owner: test all three on the new platform, Highclere first)
+- "start the loft server" + "confirm": Kizzy Loft on a Vultr A16 ($0.47/h); Loft renders use it while it is up, otherwise the free Space. "stop the loft server". Never booted; 16 GB with offload is unproven.
+- Highclere on Vultr: `beryl-vanity/highclere/app.py` on an A100 80 GB ($2.397/h, cap $3.50). "start the highclere server" + "confirm"; flagship renders use it while up. Never booted. HF credit is being reloaded 2026-11-29.
 
 ### Tier names (owner, 2026-11-28)
 - Kizzy Loft (Floor/Lite), Kizzy Château (Mid/Standard), Kizzy Highclere (Top/Flagship, confirmed by the owner). Internal ids stay floor/mid/top and lite/standard/flagship.

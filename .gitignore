@@ -81,3 +81,7 @@ data/flagship-trials.jsonl
 data/vanity-rag.json
 data/vanity-runs.jsonl
 data/krewe-log.jsonl
+
+# Rented server state (holds session keys), builder-session folder
+data/vultr-*.json
+.claude/

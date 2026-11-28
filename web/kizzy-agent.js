@@ -299,6 +299,8 @@
   /* "deploy the relay" quotes, "confirm" rents; "factory status"; "take down the relay". */
   const F = { name: null, price: 0, until: 0 };
   const VG = { until: 0 };
+  const LG = { until: 0 };
+  const HG = { until: 0 };
   const strategistQuote = () => post('/api/strategist', { action: 'plan', text: 'beryl vanity render', hours: 2 });
   async function teamVoice(t, text, opts) {
     const done = (line) => { if (opts.silent) caption(line, 15000); else say(line); return true; };
@@ -379,7 +381,7 @@
       const action = /^(start|wake)/.test(t) ? 'start' : 'stop';
       try { return done((await post('/api/claw', { action })).say); } catch (e) { return done('The claw: ' + e.message); }
     }
-    const c = text.match(/^(?:ask (?:the )?(?:claw|kizzy krewe|krewe)(?: to)?|claw|kizzy krewe|krewe)[,:]?\s+(.{4,})$/is);
+    const c = text.match(/^(?:ask (?:the )?(?:claw|kizzy krewe|kizzy crew|krewe)(?: to)?|claw|kizzy krewe|kizzy crew|krewe)[,:]?\s+(.{4,})$/is);
     if (c) { askClaw(c[1], opts); return true; }
     if (T.plan && !V.ask && !C.ask) {
       if (/^(go|go ahead|do it|run it|run the plan|confirm|yes)$/.test(t)) { const plan = T.plan; T.plan = null; runTeam(plan, opts); return done('On it.'); }
@@ -499,6 +501,9 @@
       if (/^(no|nope|cancel|don'?t|stop|skip)\b/.test(t)) { const id = C.ask; C.ask = null; await post('/api/crew/approve', { id, ok: false }).catch(() => {}); return done("Okay, I won't."); }
     }
     if (C.run && /^(stop|cancel|kill|abort) (the )?(build|crew|job|task)$/.test(t)) { C.run.abort(); return done('Stopping the crew.'); }
+    /* Kizzy Lead: "lead, …" or "carry on" works in this IDE, from the handoff. */
+    const ld = text.match(/^(?:kizzy[,:]? )?lead[,:]\s*(.{4,})$/is) || (/^(kizzy[,]? )?(carry on|pick up)( (the )?(work|handoff))?[.!]?$/.test(t) && !C.last && ['carry on']);
+    if (ld) { runLead(ld[1] || 'carry on', opts); return true; }
     if (/^(keep going|continue|carry on)( (the )?build)?$/.test(t) && C.last && !C.run) { runCrew(`Continue the work in this project: ${C.last.task}`, opts, C.last.path); return true; }
     const m = text.match(/^(?:can you |please |kizzy,? )?((?:build|code|program|develop|write|make|create)(?: me| us)? (?:a |an |the |some )?(?:app|tool|script|program|website|site|page|game|bot|api|server|cli|function|class|module|dashboard|calculator|tracker|parser|scraper|landing page|web ?app|.*\b(?:in python|in javascript|in html)\b).*)$/i)
       || text.match(/^(?:kizzy,? )?(build (?:me |us )?.+)$/i);
@@ -509,6 +514,29 @@
     }
     return false;
   }
+  async function runLead(task, opts = {}) {
+    const speakIt = (line) => (opts.silent ? caption(line, 12000) : say(line));
+    caption('Kizzy is working in the IDE…', 0);
+    ui('thinking');
+    try {
+      const r = await fetch('/api/lead', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task }) });
+      if (!r.ok) throw new Error((await r.json()).error || r.status);
+      const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n'); buf = lines.pop();
+        for (const line of lines.filter(Boolean)) {
+          const e = JSON.parse(line);
+          if (e.type === 'step') caption(`${e.step}. ${e.tool} ${e.detail}`, 0);
+          if (e.type === 'answer') { caption(e.text, 60000); speakIt(e.text.slice(0, 400)); }
+          if (e.type === 'error') speakIt(e.text);
+        }
+      }
+    } catch (e) { speakIt('I could not do it: ' + e.message); }
+  }
+
   async function runCrew(task, opts = {}, continueIn) {
     C.run = new AbortController();
     if (!S.activeChatId) await newChat(S.projectId || 'default');
@@ -626,7 +654,7 @@
     }
     if (/^(what('?s| is)|how much is) (the |my )?(server|vultr)( costing| cost| doing| status)?( me| now| today)?$|^(server|vultr) status$/.test(t)) return done(await liveReport());
     /* The server agent picks the cheapest fit for what he asks for, and quotes before anything is rented. */
-    if (!/\b(vanity|beryl)\b/.test(t) && /^(start|turn on|wake up|launch|rent|spin up|i need|get me)\b.*\b(kizzy live|live voice|live server|server|vultr|storyville|gpu)\b/.test(t)) return done(await liveAsk('voice', t));
+    if (!/\b(vanity|beryl|loft|highclere)\b/.test(t) && /^(start|turn on|wake up|launch|rent|spin up|i need|get me)\b.*\b(kizzy live|live voice|live server|server|vultr|storyville|gpu)\b/.test(t)) return done(await liveAsk('voice', t));
     /* Vanity GPU: "start the vanity server" quotes, "confirm" rents; "vanity server status"; "stop the vanity server". */
     const vgpu = (b) => post('/api/render-gpu', b);
     if (/^(start|rent|spin up) (the )?(vanity|beryl)( vanity)? (server|gpu)$/.test(t)) {
@@ -650,6 +678,17 @@
     if (/^flagship (report|trials|results|price)$/.test(t)) {
       try { const d = await (await fetch('/api/flagship-trials')).json(); return done(d.say || d.error); } catch (e) { return done(e.message); }
     }
+    if (/^(start|rent|spin up) (the )?(kizzy )?highclere (server|gpu)$/.test(t)) { HG.until = Date.now() + 60000; return done('The Highclere server is the A100 at $2.40 an hour, 2 hours at most, so up to $4.80. Say confirm, or no.'); }
+    if (HG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { HG.until = 0; try { await post('/api/highclere-gpu', { action: 'start', confirm: true, hours: 2 }); return done('The Highclere server is starting. First setup is long.'); } catch (e) { return done('It would not start: ' + e.message); } }
+    if (HG.until > Date.now() && /^(no|nope|cancel)$/.test(t)) { HG.until = 0; return done('Nothing rented.'); }
+    if (/^(kizzy )?highclere (server|gpu) status$/.test(t)) { try { const st = await (await fetch('/api/highclere-gpu')).json(); return done(st.up ? `Highclere server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Highclere server is off.'); } catch (e) { return done(e.message); } }
+    if (/^(stop|destroy|shut down) (the )?(kizzy )?highclere (server|gpu)$/.test(t)) { try { await post('/api/highclere-gpu', { action: 'stop' }); return done('The Highclere server is destroyed.'); } catch (e) { return done(e.message); } }
+    /* Kizzy Loft on Vultr: "start the loft server" quotes, "confirm" rents. */
+    if (/^(start|rent|spin up) (the )?(kizzy )?loft (server|gpu)$/.test(t)) { LG.until = Date.now() + 60000; return done('The Loft server is the A16 at 47 cents an hour, 2 hours at most. Say confirm, or no.'); }
+    if (LG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { LG.until = 0; try { await post('/api/loft-gpu', { action: 'start', confirm: true, hours: 2 }); return done('The Loft server is starting. First setup takes a while.'); } catch (e) { return done('It would not start: ' + e.message); } }
+    if (LG.until > Date.now() && /^(no|nope|cancel)$/.test(t)) { LG.until = 0; return done('Nothing rented.'); }
+    if (/^(kizzy )?loft (server|gpu) status$/.test(t)) { try { const st = await (await fetch('/api/loft-gpu')).json(); return done(st.up ? `Loft server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Loft server is off.'); } catch (e) { return done(e.message); } }
+    if (/^(stop|destroy|shut down) (the )?(kizzy )?loft (server|gpu)$/.test(t)) { try { await post('/api/loft-gpu', { action: 'stop' }); return done('The Loft server is destroyed.'); } catch (e) { return done(e.message); } }
     if (/^(cpu|cpu server) (report|research|options|plans)$|^research (the )?(vultr )?cpu.*$/.test(t)) {
       try { return done((await post('/api/strategist', { action: 'cpu' })).say); } catch (e) { return done('Strategist: ' + e.message); }
     }

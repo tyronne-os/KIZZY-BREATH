@@ -93,3 +93,40 @@ await vg.stop('you asked'); check('destroyed', instances.length === 0);
 fs.writeFileSync(path.join(base, 'v.sh'), vanityInit()); const { execFileSync } = await import('node:child_process');
 check('setup script parses', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'v.sh')]))));
 vg.close();
+
+// Kizzy Loft on our own GPU: same guards, no token anywhere.
+const { LOFT, loftInit } = await import('../../server/vultr-live.mjs');
+instances = []; phase = 'ready';
+const lg = vultrLive({ vaultDir: path.join(base, 'vault3'), dataDir: base, root, fetchImpl, keyOf: () => 'fake', exec, spawnImpl, sshDir, tokenFile, tickMs: 600000, myIp: async () => '198.51.100.7', kind: LOFT });
+check('Loft server needs a confirm', /confirm/.test(await refused(() => lg.start({}))));
+await lg.start({ confirm: true }); await lg.tick();
+check('Loft: A16, own tag, own port', instances[0].sent.plan === 'vcg-a16-6c-60g-16vram' && instances[0].sent.tags[0] === 'loft-gpu' && lg.target()?.url === 'http://127.0.0.1:18786');
+await lg.stop('you asked'); check('Loft destroyed', instances.length === 0);
+const li = loftInit(root);
+fs.writeFileSync(path.join(base, 'loft.sh'), li);
+check('Loft setup parses, uses offload, holds no token', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'loft.sh')]))) && Buffer.from(/echo (\S+) \| base64 -d > \/opt\/loft\/app.py/.exec(li)[1], 'base64').toString().includes('enable_model_cpu_offload') && !/hf_[A-Za-z0-9]{10}/.test(li));
+lg.close();
+const { hfVideoClient } = await import('../../server/hfvideo.mjs');
+const seen = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (u, o) => { seen.push([String(u), o?.headers?.authorization || '']); throw new Error('stop here'); };
+await refused(() => hfVideoClient('http://127.0.0.1:18786', 'hf_secret').lite({ prompt: 'x', ratio: '1:1', seed: 1 }));
+await refused(() => hfVideoClient('https://aibruh-beryl-lite.hf.space', 'hf_secret').lite({ prompt: 'x', ratio: '1:1', seed: 1 }));
+globalThis.fetch = realFetch;
+check('the Hugging Face token never reaches the rented server', seen[0]?.[1] === '' && seen[1]?.[1] === 'Bearer hf_secret');
+
+// Kizzy Highclere on our own GPU: A100, its own $3.50 cap.
+const { HIGHCLERE, highclereInit } = await import('../../server/vultr-live.mjs');
+instances = []; phase = 'ready';
+const fi = async (url, o) => (String(url).includes('/availability') ? { ok: true, status: 200, text: async () => JSON.stringify({ available_plans: ['vcg-a100-12c-120g-80vram'] }) } : fetchImpl(url, o));
+const hc = vultrLive({ vaultDir: path.join(base, 'vault4'), dataDir: base, root, fetchImpl: fi, keyOf: () => 'fake', exec, spawnImpl, sshDir, tokenFile, tickMs: 600000, myIp: async () => '198.51.100.7', kind: HIGHCLERE });
+check('Highclere needs a confirm', /confirm/.test(await refused(() => hc.start({ plan: 'a100' }))));
+await hc.start({ confirm: true, plan: 'a100' }); await hc.tick();
+check('Highclere: A100 within its cap, own tag and port', instances[0].sent.plan === 'vcg-a100-12c-120g-80vram' && instances[0].sent.tags[0] === 'highclere-gpu' && hc.target()?.url === 'http://127.0.0.1:18787');
+await hc.stop('you asked'); check('Highclere destroyed', instances.length === 0);
+fs.writeFileSync(path.join(base, 'hc.sh'), highclereInit(root));
+check('Highclere setup parses and holds no token', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'hc.sh')]))) && !/hf_[A-Za-z0-9]{10}/.test(highclereInit(root)));
+hc.close();
+
+// The server image ships Python 3.10; the model packages need 3.12.
+check('Loft and Highclere setups bring their own Python 3.12', [loftInit(root), highclereInit(root)].every((x) => x.includes('--python 3.12')));

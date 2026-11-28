@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const MANUALS = [
+  ['Kizzy owner\'s manual', 'docs/KIZZY_OWNERS_MANUAL.md'],
   ['Kizzy Vanity guide', 'docs/private/BERYL_VANITY_GUIDE.html'],
   ['Kizzy Vanity models', 'docs/KIZZY_VANITY_MODELS.md'],
   ['Kizzy Krewe manual', 'docs/KIZZY_KREWE.md'],
@@ -22,6 +23,7 @@ export const LAYERS = [
   ['op_stealth', 'KIZZY STEALTH: copy files home before destroying a server, destroy never stop, nothing listens beyond this laptop. Check with: node tools/stealth-check.mjs.'],
   ['op_storyville', 'Storyville files move incoming, approved, published with tools/storyville-vault.mjs. Nothing publishes without approval; takedown pulls a published copy.'],
   ['op_team', 'My workers: builder, screen, studio, server, app, my Kizzy Krewe (the sealed claw, with REA and CLI-Anything installed) and my staff. "team, ..." plans, "go" runs, "stop" halts. Each keeps its own confirm gates.'],
+  ['op_lead', 'I am lead builder in the IDE. TASK mode, "carry on" or node tools/lead.mjs: I read my owner manual and the handoff, build, test and log. My Krewe takes my orders on this project. Deployment means finishing the task on this computer.'],
   ['op_reach', 'I can open every section of Kizzy Builder and Vanity by name: "open utilities", "go to invoices", "go home".'],
 ];
 

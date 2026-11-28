@@ -3,7 +3,8 @@ const FILE = (path) => ({ path, meta: { _type: 'gradio.FileData' } });
 
 export function hfVideoClient(spaceUrl, token) {
   const base = String(spaceUrl).replace(/\/$/, '');
-  const auth = { authorization: `Bearer ${token}` };
+  /* The Hugging Face token goes to Hugging Face only: never to a rented server reached through a tunnel. */
+  const auth = /^https:\/\/([a-z0-9-]+\.hf\.space|huggingface\.co)(\/|$)/i.test(base) ? { authorization: `Bearer ${token}` } : {};
 
   async function ok(res, what) {
     if (!res.ok) throw new Error(`Space ${what} failed (HTTP ${res.status})`);
