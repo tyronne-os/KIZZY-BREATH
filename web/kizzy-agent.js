@@ -574,7 +574,8 @@
     github: '#composerGit', git: '#composerGit', neocortex: 'neocortex', memory: 'neocortex',
     'script studio': 'vanity:[data-view="script"]', 'image edit': 'vanity:[data-view="image"]', generate: 'vanity:[data-view="create"]', code: 'vanity:[data-view="code"]',
     gallery: 'vanity:[data-dock="gallery"]', engines: 'vanity:[data-dock="engines"]', invoices: 'vanity:#invBtn',
-    'vanity backend': 'page:/vanity-backend.html', backend: 'page:/vanity-backend.html', 'kizzy vanity': '#openBeryl',
+    'vanity backend': 'vanity:[data-view="backend"]', backend: 'vanity:[data-view="backend"]', 'kizzy vanity': '#openBeryl',
+    krewe: 'page:/krewe.html', 'krewe dashboard': 'page:/krewe.html', 'kizzy krewe': 'page:/krewe.html',
     'job hunt': 'page:/job-hunt-live.html', report: 'page:/report.html',
   };
   function goSection(name) {

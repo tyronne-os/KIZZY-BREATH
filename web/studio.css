@@ -269,3 +269,10 @@ body.focus .showHist{display:none!important}
 .fvbar input[type=range]{width:min(34vw,320px);padding:0}
 #fvZoom{min-width:48px;text-align:center;font-size:12px;color:var(--muted)}
 .homebtn{align-self:center;white-space:nowrap;font-weight:600;border-color:var(--gold-line);color:var(--gold2);padding:5px 12px}
+
+/* ── the backend canvas fills the studio, side panels step aside ── */
+body[data-view=backend] .work{grid-template-columns:0 minmax(0,1fr) 0!important}
+body[data-view=backend] .params,body[data-view=backend] .history,body[data-view=backend] .showHist,body[data-view=backend] .showParams,body[data-view=backend] .dock,body[data-view=backend] .ctitle{display:none!important}
+body[data-view=backend] .center{padding:0;grid-column:2}
+#v-backend.view.on{flex:1}
+#backendFrame{flex:1;width:100%;border:0;background:#07030f}

@@ -40,7 +40,8 @@
   const head = el('header');
   const stamp = el('span', 'utl-note');
   const again = el('button', '', 'Refresh'); const close = el('button', '', 'Close');
-  const tools = el('div'); tools.style.cssText = 'display:flex;gap:10px;align-items:center'; tools.append(stamp, again, close);
+    const krewe = el('button', '', 'Kizzy Krewe'); krewe.title = 'Observatory and audit trail'; krewe.addEventListener('click', () => { location.href = '/krewe.html'; });
+  const tools = el('div'); tools.style.cssText = 'display:flex;gap:10px;align-items:center'; tools.append(stamp, krewe, again, close);
   head.append(el('h2', '', 'UTILITIES · POWER'), tools);
   const pair = el('div', 'utl-pair');
   const kaggle = card('KAGGLE · free'); const vultr = card('VULTR · paid');

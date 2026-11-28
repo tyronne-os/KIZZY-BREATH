@@ -1,0 +1,23 @@
+// Server-renders the Krewe page and checks the audit trail hides key-like strings.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { EventEmitter } from 'node:events';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { auditLog } from '../../server/audit.mjs';
+const root = path.resolve(import.meta.dirname, '../..');
+const check = (n, ok) => { console.log(ok ? 'PASS' : 'FAIL', n); if (!ok) process.exitCode = 1; };
+let html = '';
+vm.runInNewContext(fs.readFileSync(path.join(root, 'web', 'krewe.js'), 'utf8'), { React, ReactDOM: { createRoot: () => ({ render: (e) => { html = renderToStaticMarkup(e); } }) }, document: { getElementById: () => ({}) } });
+check('Krewe page renders', html.includes('Observatory'));
+const a = auditLog({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'au-')) });
+const req = new EventEmitter(), res = new EventEmitter(); res.statusCode = 200;
+a.watch(req, res, '/api/claw'); req.emit('data', JSON.stringify({ action: 'ask', task: 'use hf_abc123secret now' })); res.emit('finish');
+const [row] = a.recent();
+check('action recorded', row.area === 'Krewe' && row.action === 'ask' && row.ok);
+check('key-like strings are masked', !row.subject.includes('abc123') && row.subject.includes('[key]'));
+const req2 = new EventEmitter(), res2 = new EventEmitter(); res2.statusCode = 200;
+a.watch(req2, res2, '/api/other'); res2.emit('finish');
+check('other routes are not logged', a.recent().length === 1);

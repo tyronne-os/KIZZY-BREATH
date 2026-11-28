@@ -25,7 +25,9 @@ import { planTeam } from './team.mjs';
 import { claw } from './claw.mjs';
 import { manual as opsManual, seedOperations } from './opsbrain.mjs';
 import { staff } from './staff.mjs';
-import { kvPipeline } from './kvpipeline.mjs';
+import { kvPipeline, STAGES } from './kvpipeline.mjs';
+import { auditLog } from './audit.mjs';
+let auditInst = null;
 let kvInst = null;
 import { flagTrials } from './flagtrials.mjs';
 let trialsInst = null;
@@ -4567,6 +4569,13 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 200, { ok: true, rated: T_.rate(b.score) });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
+    const audit = (auditInst ||= auditLog({ dataDir: DATA }));
+    if (req.method === 'POST') audit.watch(req, res, p);
+    if (p === '/api/krewe' && req.method === 'GET') {
+      const soft = async (fn, other) => { try { return await fn(); } catch (e) { return { ...other, error: String(e.message || e) }; } };
+      return json(res, 200, { ok: true, krewe: await soft(() => clawApi.status(), { up: false }), servers: await soft(() => factoryApi.status(), []),
+        voice: kizzyLive().status(), vanity: (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).status(), events: audit.recent(150) });
+    }
     if (p.startsWith('/api/kv/')) {
       const K = (kvInst ||= kvPipeline({ dataDir: DATA, root: ROOT, outputs: path.join(ROOT, 'diffusion', 'outputs'),
         call: async (method, url_, b_) => {
@@ -4576,6 +4585,13 @@ if (req.method === 'POST' && p === '/api/experts') {
           return d;
         } }));
       if (req.method === 'GET' && p === '/api/kv/session') return json(res, 200, { ok: true, items: K.recent() });
+      if (req.method === 'GET' && p === '/api/kv/learn') return json(res, 200, { ok: true, stages: STAGES, ...K.stats() });
+      /* Renders started anywhere (studio, voice, canvas) so the cluster can follow them. */
+      if (req.method === 'GET' && p === '/api/kv/live') {
+        const jobs = [...LONG_JOBS.values()].slice(-6).map((j) => ({ id: j.id, status: j.status, engine: j.engine || '', done: j.segments?.length || 0, total: j.segmentsTotal || 1,
+          file: (j.stitched || j.segments?.[j.segments.length - 1])?.name || null, error: j.error || '' }));
+        return json(res, 200, { ok: true, jobs });
+      }
       if (req.method === 'POST' && p === '/api/kv/run') {
         const b = await body(req, 16 * 1024 * 1024);
         const stop = new AbortController();

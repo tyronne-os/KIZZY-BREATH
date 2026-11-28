@@ -168,7 +168,7 @@ $('#continueLast').onclick = guard('#note', async () => {
 for (const id of Object.keys(FIELDS)) $(`#${id}`).addEventListener('input', () => shareShot());
 
 /* ───────── views and mode ───────── */
-const TITLES = { create: 'What are we shooting today?', script: 'Script Studio', image: 'Image Edit', assets: 'Assets', code: 'Code' };
+const TITLES = { create: 'What are we shooting today?', script: 'Script Studio', image: 'Image Edit', assets: 'Assets', code: 'Code', backend: 'Backend' };
 function show(view) {
   S.view = view;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === `v-${view}`));
@@ -176,6 +176,7 @@ function show(view) {
   $('#title').textContent = TITLES[view];
   if (view === 'assets') renderAssets();
   if (view === 'code') loadTree();
+  if (view === 'backend' && !$('#backendFrame').src) $('#backendFrame').src = $('#backendFrame').dataset.src;
 }
 $('#nav').onclick = (e) => { const v = e.target.dataset.view; if (v) show(v); };
 const ENGINE_BUTTONS = [['#mLite', 'lite'], ['#mStandard', 'standard'], ['#mFlagship', 'flagship']];

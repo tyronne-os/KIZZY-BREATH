@@ -75,6 +75,40 @@
         h('div', { style: { fontSize: 12, color: '#3b3b44', padding: '6px 4px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, info?.say || desc)));
   }
 
+  const SEQUENCE = ['Ingestion', 'Safety Gate', 'Text Encoder', 'Orchestrator', 'JEV Inspector', 'Render', 'Post-Process'];
+  const secs = (ms) => (ms == null ? '' : `${(ms / 1000).toFixed(1)} s`);
+
+  /* The launch sequence: where the run is, how long each step took, what it is doing and what to learn from it. */
+  function Progress({ info, running, elapsed, percent, log, learn, tab, setTab, focus }) {
+    const rendering = ['Floor Model', 'Mid Model', 'Top Model'].map((n) => info[n]).find(Boolean);
+    const stepInfo = (n) => (n === 'Render' ? rendering || info.Render : info[n]);
+    const done = SEQUENCE.filter((n) => { const i = stepInfo(n); return i && !i.running; }).length;
+    const pct = !Object.keys(info).length ? 0 : Math.round(((done + (rendering?.running ? (rendering.percent || 30) / 100 : 0)) / SEQUENCE.length) * 100);
+    const current = focus || SEQUENCE.map((n) => (n === 'Render' ? ['Floor Model', 'Mid Model', 'Top Model'].find((m) => info[m]) || 'Render' : n)).filter((n) => info[n]).pop() || 'Ingestion';
+    const stage = learn?.stages?.[current];
+    const tabs = [['now', 'Launch sequence'], ['log', 'Live log'], ['learned', 'What we have learned']];
+    return h('div', { className: 'kvPanel', style: { position: 'absolute', left: 840, top: 96, width: 1120, height: 180, zIndex: 7 } },
+      h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+        tabs.map(([k, label]) => h('button', { key: k, className: `kvTab${tab === k ? ' on' : ''}`, onClick: () => setTab(k) }, label)),
+        h('span', { className: 'kvMono', style: { marginLeft: 'auto', color: '#f6d77a', fontSize: 14 } }, running ? `${secs(elapsed)} · ${pct}%` : pct === 100 ? `complete in ${secs(elapsed)}` : 'ready')),
+      h('div', { className: 'kvBar', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: { width: `${pct}%` } })),
+      tab === 'now' ? h(React.Fragment, null,
+        h('div', { style: { display: 'flex', gap: 6 } }, SEQUENCE.map((n) => {
+          const i = stepInfo(n), state = !i ? 'wait' : i.running ? 'run' : 'ok';
+          return h('div', { key: n, className: `kvStep ${state}` }, h('b', null, `${state === 'ok' ? '✓' : state === 'run' ? '▶' : '○'} ${n}`), h('span', null, i ? (i.running ? (i.say || 'working').replace('Rendering · ', '') : secs(i.ms)) : 'waiting'));
+        })),
+        h('div', { className: 'kvExplain' },
+          h('div', null, h('b', null, `${current}: `), stage?.what || ''),
+          h('div', { style: { color: '#f6d77a' } }, stage?.learn ? `Learn: ${stage.learn}` : ''),
+          info[current]?.say ? h('div', { className: 'kvMono', style: { color: '#a7f3d0' } }, info[current].say) : null))
+        : tab === 'log' ? h('div', { className: 'kvScroll kvMono' }, log.length ? log.map((l, i) => h('div', { key: i }, `${secs(l.elapsed).padStart(8)}  ${l.node.padEnd(13)} ${l.say || ''}`)) : 'Start a run to see each step here.')
+          : h('div', { className: 'kvScroll' }, !learn?.total ? 'No finished runs yet. Every run you make teaches this panel: timing per tier, realness, your best shots and the reviewer’s notes.' : [
+            h('div', { key: 't', className: 'kvMono' }, Object.entries(learn.tiers).map(([t, s]) => `${t.toUpperCase()}: ${s.runs} runs, about ${s.renderSeconds} s, realness ${s.realness ?? '—'}`).join('   |   ')),
+            ...learn.best.map((b, i) => h('div', { key: `b${i}` }, h('b', { style: { color: '#34d399' } }, `${b.score}/10 `), b.prompt)),
+            ...learn.notes.filter((n) => n.note).map((n, i) => h('div', { key: `n${i}`, style: { color: '#b9a8dd' } }, `Reviewer (${n.score}/10): ${n.note}`)),
+          ]));
+  }
+
   function App() {
     const [scale, setScale] = useState(0.5);
     const [open, setOpen] = useState(false);
@@ -89,6 +123,50 @@
     const [gallery, setGallery] = useState([]);
     const [picked, setPicked] = useState(null);
     const abort = useRef(null);
+    const [log, setLog] = useState([]);
+    const [elapsed, setElapsed] = useState(0);
+    const [learn, setLearn] = useState(null);
+    const [tab, setTab] = useState('now');
+    const [focus, setFocus] = useState(null);
+    const [outside, setOutside] = useState(null);
+    const embed = typeof location !== 'undefined' && /embed=1/.test(location.search);
+    const teach = () => fetch('/api/kv/learn').then((r) => r.json()).then(setLearn).catch(() => {});
+    useEffect(() => { teach(); }, []);
+    /* Follow renders started in the studio or by voice, so the cluster never sits silent while work happens. */
+    useEffect(() => {
+      if (running) return undefined;
+      const look = () => fetch('/api/kv/live').then((r) => r.json()).then((d) => {
+        const job = (d.jobs || []).filter((j) => j.status === 'rendering').pop();
+        setOutside((was) => {
+          if (job) { setStage(4); setLine(`RENDERING FROM THE STUDIO · ${job.engine.toUpperCase()} · SHOT ${job.done} OF ${job.total}`); return job.id; }
+          if (was) {
+            const ended = (d.jobs || []).find((j) => j.id === was);
+            setStage(6); setLine(ended?.status === 'done' ? 'BACKEND · STUDIO RENDER COMPLETE' : 'BACKEND · STUDIO RENDER STOPPED');
+            if (ended?.file) setInfo((o) => ({ ...o, Render: { say: 'Rendered in the studio', frameUrl: `/api/diffusion/view/${ended.file}` } }));
+          }
+          return null;
+        });
+      }).catch(() => {});
+      const t = setInterval(look, 5000);
+      return () => clearInterval(t);
+    }, [running]);
+    useEffect(() => {
+      if (!running) return undefined;
+      const began = Date.now() - elapsed;
+      const t = setInterval(() => setElapsed(Date.now() - began), 500);
+      return () => clearInterval(t);
+    }, [running]);
+    /* Drag a finished clip onto the gold node: its last frame becomes the next starting picture. */
+    function reseed(item) {
+      const v = document.createElement('video');
+      v.muted = true; v.preload = 'auto'; v.src = `/api/diffusion/view/${item.file}`;
+      v.onloadedmetadata = () => { v.currentTime = Math.max(0, v.duration - 0.05); };
+      v.onseeked = () => {
+        const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+        c.getContext('2d').drawImage(v, 0, 0);
+        setImage(c.toDataURL('image/jpeg', 0.94)); setFile(`last frame of ${item.file}`); setPrompt(item.prompt); setOpen(true);
+      };
+    }
 
     useEffect(() => {
       let raf;
@@ -106,7 +184,7 @@
       const wantsTop = tier === 'top' || /(\[\s*(top|flagship|kandinsky pro)\s*\]|(^|\n)\s*(use|model|engine|tier)\s*[:=]?\s+(the\s+)?(top|flagship|kandinsky pro)\b)/i.test(prompt);
       const confirm = wantsTop ? window.confirm('The Top model runs a paid GPU job. Start it?') : false;
       if (wantsTop && !confirm) return;
-      setOpen(false); setInfo({}); setStage(0); setRunning(true); setLine('BACKEND · PIPELINE RUNNING');
+      setOpen(false); setInfo({}); setLog([]); setElapsed(0); setFocus(null); setTab('now'); setStage(0); setRunning(true); setLine('BACKEND · PIPELINE RUNNING');
       abort.current = new AbortController();
       try {
         const r = await fetch('/api/kv/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, image, tier, confirm }), signal: abort.current.signal });
@@ -123,8 +201,10 @@
             if (ev.error) throw new Error(ev.error);
             setStage(ev.stage);
             setInfo((old) => ({ ...old, [ev.node]: ev }));
+            if (ev.elapsed != null) setElapsed(ev.elapsed);
+            if (!ev.heartbeat && ev.say) setLog((old) => [...old, { node: ev.node, say: ev.say, elapsed: ev.elapsed }]);
             if (ev.say) setLine(ev.say.toUpperCase().slice(0, 90));
-            if (ev.stage === 6) load();
+            if (ev.stage === 6) { load(); teach(); }
           }
         }
         setLine('BACKEND · RENDER COMPLETE');
@@ -150,16 +230,20 @@
             h('div', { style: { height: 2, background: 'linear-gradient(90deg,#f6d77a,rgba(246,215,122,0))' } }),
             h('div', { className: 'kvMono', role: 'status', style: { display: 'flex', gap: 10, alignItems: 'center', fontSize: 13, color: '#d9c8ff', whiteSpace: 'nowrap' } }, line, h('div', { className: 'kvDot' }))),
           h('img', { src: `${A}woman.png`, alt: '', style: { height: 150, width: 'auto', marginLeft: -6, filter: 'drop-shadow(0 0 14px rgba(255,200,70,.35)) drop-shadow(0 8px 12px rgba(0,0,0,.6))' } })),
-        h('div', { style: { position: 'absolute', right: 40, top: 40, display: 'flex', gap: 12, zIndex: 6 } },
+        h('div', { style: { position: 'absolute', right: 40, top: 30, display: 'flex', gap: 12, zIndex: 6 } },
           running ? h('button', { className: 'kvBtn', onClick: () => abort.current?.abort() }, 'Stop') : null,
-          h('a', { className: 'kvBtn', href: '/studio.html' }, 'Studio'),
-          h('a', { className: 'kvBtn', href: '/' }, '⌂ Home')),
+          embed ? null : h('a', { className: 'kvBtn', href: '/studio.html' }, 'Studio'),
+          embed ? null : h('a', { className: 'kvBtn', href: '/' }, '⌂ Home')),
+        h(Progress, { info, running, elapsed, log, learn, tab, setTab, focus }),
         h(Edges, { status: line }),
-        DEFS.map((d) => h(Node, { key: d[0], d, stage, info: info[d[0]], running, onOpen: () => setOpen(true) })),
-        h(Node, { d: RENDER, stage, info: info.Render, big: true, running }),
+        DEFS.map((d) => h('div', { key: d[0], onClick: d[0] === 'Ingestion' ? undefined : () => { setFocus(d[0]); setTab('now'); },
+          onDragOver: d[0] === 'Ingestion' ? (e) => e.preventDefault() : undefined,
+          onDrop: d[0] === 'Ingestion' ? (e) => { e.preventDefault(); const item = gallery.find((g) => g.file === e.dataTransfer.getData('text/plain')); if (item) reseed(item); } : undefined },
+          h(Node, { d, stage, info: info[d[0]], running, onOpen: () => setOpen(true) }))),
+        h('div', { onClick: () => { setFocus('Render'); setTab('now'); } }, h(Node, { d: RENDER, stage, info: info.Render, big: true, running })),
         h('div', { style: { position: 'absolute', left: 50, right: 60, bottom: 8, height: 66, display: 'flex', gap: 10, alignItems: 'center', overflowX: 'auto' } },
           h('div', { className: 'kvMono', style: { fontSize: 13, color: '#d9c8ff', whiteSpace: 'nowrap' } }, `SESSION GALLERY · ${gallery.length}`),
-          gallery.map((g) => h('button', { key: g.file, className: 'kvThumb', title: g.prompt, onClick: () => setPicked(g) },
+          gallery.map((g) => h('button', { key: g.file, className: 'kvThumb', title: `${g.prompt} (drag onto the gold node to continue it)`, onClick: () => setPicked(g), draggable: true, onDragStart: (e) => e.dataTransfer.setData('text/plain', g.file) },
             h('video', { src: `/api/diffusion/view/${g.file}#t=0.5`, muted: true, preload: 'metadata' }), g.score ? h('span', { className: 'kvMono' }, `${g.score}/10`) : null))),
         picked ? h('div', { className: 'kvVeil', onClick: () => setPicked(null) },
           h('div', { className: 'kvCard', onClick: (e) => e.stopPropagation() },

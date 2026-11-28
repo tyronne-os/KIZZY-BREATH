@@ -13,6 +13,18 @@ import { sections } from './opsbrain.mjs';
 const sh = promisify(execFile);
 export const BRAIN = 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning';
 export const EMBEDDER = 'nvidia/nemotron-3.5-embed-1b';
+export const STAGES = {
+  'Ingestion': { what: 'Takes your words and picture exactly as given.', learn: 'Name the model in the prompt ("use flagship", "[wan]"). The naming words are removed; the rest goes through untouched.' },
+  'Safety Gate': { what: 'A model checks only for sexual content involving anyone under 18.', learn: 'If the gate does not answer, nothing renders.' },
+  'Text Encoder': { what: 'Turns your prompt into a vector and finds your most similar past shots and guide notes (the RAG).', learn: 'The matches show what you have already tried. Reuse the wording of high-realness shots.' },
+  'Orchestrator': { what: 'Hands your shot to the model you named. It does not choose or rewrite.', learn: 'Nothing named means the free Floor.' },
+  'JEV Inspector': { what: 'Scores how human the reference picture looks, 1 to 10.', learn: 'The reference sets face, wardrobe and set. A weak reference limits every frame after it.' },
+  'Floor Model': { what: 'Lite distill: text or picture to 5 seconds with sound, free.', learn: 'Draft here. One action per 5 seconds, and end with "Audio:".' },
+  'Mid Model': { what: 'Wan 2.2 animates your picture, free and silent.', learn: 'Describe movement, not looks: the picture already holds the looks.' },
+  'Top Model': { what: 'Kandinsky Pro with upscaling on a paid GPU job.', learn: 'Send only shots you have already proven on Floor.' },
+  'Post-Process': { what: 'Takes the last frame and scores its realness.', learn: 'A clean, still last frame continues well; a blurred hand does not.' },
+  'Render': { what: 'The finished clip, saved to your session.', learn: 'Drag a finished clip onto the gold node to continue from it.' },
+};
 export const TIERS = {
   floor: { engine: 'lite', label: 'Floor · Lite distill · free, with sound' },
   mid: { engine: 'standard', label: 'Mid · Wan 2.2 · free, needs a picture' },
@@ -85,7 +97,7 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
   async function run({ prompt, image, tier, confirm }, emit, signal) {
     const began = Date.now();
     let mark = Date.now();
-    const step = (stage, node, extra = {}) => { const ms = Date.now() - mark; mark = Date.now(); emit({ stage, node, ms, ...extra }); };
+    const step = (stage, node, extra = {}) => { const ms = Date.now() - mark; mark = Date.now(); emit({ stage, node, ms, elapsed: Date.now() - began, ...extra }); };
     const stop = () => { if (signal?.aborted) throw new Error('stopped'); };
 
     const named = modelIn(String(prompt || '').slice(0, 4000));
@@ -118,11 +130,19 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
     emit({ stage: 4, node, running: true, say: 'Rendering' });
     const job = await call('POST', '/api/diffusion/long', { prompt: text, shots: [text], seconds: 5, engine: TIERS[chosen].engine, mode: 'cut', width: 1024, height: 576, audio: true, upscale: true, refImages: image ? [image] : [], project: 'default' });
     let state;
+    /* A heartbeat while it renders: time so far against what this tier has really taken before. */
+    const typical = stats().tiers[chosen]?.renderSeconds || null;
+    const started = Date.now();
     for (let i = 0; i < 600; i++) {
       await wait(4000); stop();
       state = await call('GET', `/api/diffusion/long/${job.job}`);
+      const sec = Math.round((Date.now() - started) / 1000);
+      emit({ stage: 4, node, running: true, heartbeat: true, elapsed: Date.now() - began, renderSeconds: sec, typical,
+        percent: typical ? Math.min(95, Math.round((sec / typical) * 100)) : null,
+        say: `Rendering · ${sec} s${typical ? ` of about ${typical} s` : ' (no past timing yet)'}` });
       if (state.status === 'done' || state.status === 'error') break;
     }
+    const renderSeconds = Math.round((Date.now() - started) / 1000);
     if (state?.status !== 'done') throw new Error(state?.error || 'the render did not finish');
     const file = (state.stitched || state.segments[0]).name;
     const url = `/api/diffusion/view/${file}`;
@@ -138,12 +158,27 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
     finally { fs.rmSync(png, { force: true }); }
     step(5, 'Post-Process', { say: score ? `Realness ${score}/10: ${note}` : note, score, frameUrl: url });
 
-    const record = { at: Date.now(), file, prompt: text, tier: chosen, engine: TIERS[chosen].engine, score, note, seconds: Math.round((Date.now() - began) / 1000) };
+    const record = { at: Date.now(), file, prompt: text, tier: chosen, engine: TIERS[chosen].engine, score, note, seconds: Math.round((Date.now() - began) / 1000), renderSeconds };
     fs.appendFileSync(logFile, JSON.stringify(record) + '\n', { mode: 0o600 });
     step(6, 'Render', { say: 'Render complete', frameUrl: url, score, record });
     return record;
   }
 
   const recent = () => runs().slice(-24).reverse().filter((r) => fs.existsSync(path.join(outputs, r.file)));
-  return { run, search, recent };
+  /* What our own runs have taught us: timing and realness per tier, the best shots and the reviewer's notes. */
+  function stats() {
+    const all = runs(), tiers = {};
+    const avg = (a) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : null);
+    for (const t of Object.keys(TIERS)) {
+      const mine = all.filter((r) => r.tier === t);
+      if (mine.length) tiers[t] = { runs: mine.length, renderSeconds: Math.round(avg(mine.map((r) => r.renderSeconds || r.seconds))), realness: avg(mine.map((r) => r.score).filter(Boolean)) };
+    }
+    const scored = all.filter((r) => r.score);
+    return {
+      total: all.length, tiers,
+      best: [...scored].sort((a, b) => b.score - a.score).slice(0, 3).map((r) => ({ score: r.score, tier: r.tier, prompt: r.prompt.slice(0, 160) })),
+      notes: scored.slice(-5).reverse().map((r) => ({ score: r.score, note: r.note })),
+    };
+  }
+  return { run, search, recent, stats };
 }

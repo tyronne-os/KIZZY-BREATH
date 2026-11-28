@@ -18,7 +18,7 @@
     <button data-gallery="1">Gallery</button>
     <button data-view="code">Code</button>
     <button data-invoices="1" id="invBtn">Invoices</button>
-    <button id="backendBtn" type="button">Backend</button>
+    <button data-view="backend">Backend</button>
   </nav>
   <div class="modes" role="group" aria-label="Engine">
     <button id="mStandard" aria-pressed="false" title="Wan 2.2 · free · silent · needs a reference">Standard</button>
@@ -121,6 +121,10 @@
 
     <section id="v-create" class="view on">
       <div class="stage" id="stage"><div class="empty">Your render appears here</div></div>
+    </section>
+
+    <section id="v-backend" class="view">
+      <iframe id="backendFrame" title="Kizzy Vanity backend" data-src="/vanity-backend.html?embed=1"></iframe>
     </section>
 
     <section id="v-script" class="view">

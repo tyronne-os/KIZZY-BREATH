@@ -35,6 +35,11 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
+### Canvas, Krewe dashboard, audit (2026-11-28)
+- The backend canvas is a view inside the studio (Backend tab). Progress panel: launch sequence, live log, what we have learned. Click a node to learn it; drag a gallery clip onto the gold node to continue it; studio renders light the cluster.
+- `/krewe.html` (Utilities, "Kizzy Krewe"): status, deployments, audit trail (`server/audit.mjs`, data/krewe-log.jsonl).
+- Still open: Mid INT8 engine; Vanity SwarmUI server not connected to the Render button; first real Kizzy Live start (owner's last test); Krewe commands inside the container stay off until the owner says yes.
+
 ### Tiers and cap (2026-11-28; overrides the older $0.80 Flagship notes)
 - `beryl-vanity/tiers.json`: Floor Lite distill ($0.30-0.50), Mid INT8 Pro ($0.80-1.50), Top Pro distill ($2.50-3.50). Cap for Kizzy Vanity renders: $3.50/h. Other GPUs (voice, Vanity SwarmUI server) keep the $0.80 cap.
 - Top runs on HF Jobs `rtx-pro-6000` ($2.75/h; HF Jobs lists no H100). Mid INT8 is not built (Wan renders it). `t8mars` repo not found.

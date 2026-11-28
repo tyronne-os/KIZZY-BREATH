@@ -146,5 +146,3 @@ document.getElementById('homeBtn')?.addEventListener('click', () => {
   } catch {}
   location.href = '/';
 });
-
-document.getElementById('backendBtn')?.addEventListener('click', () => { location.href = '/vanity-backend.html'; });
