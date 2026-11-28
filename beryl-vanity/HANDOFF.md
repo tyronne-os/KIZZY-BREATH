@@ -35,6 +35,21 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
+### Security wrap (evening 2026-11-27)
+- `docs/STORYVILLE_SECURITY.md`: push-out publishing design, tool picks, legal gates, hosting problem.
+- `tools/storyville-vault.mjs`: add, approve, publish, takedown, verify under `~/vault/storyville/`.
+- Port 3100 (Beryl Neocortex) now binds 127.0.0.1. Chats, memory and voice samples are no longer tracked in Git
+  (history still has them; backup in `~/vault/backups/`). The owner is replacing the keys.
+- Not built: the relay, the inquiry form, WireGuard setup.
+
+### KIZZY STEALTH (owner's protocol; see docs/KIZZY_STEALTH.md)
+Run `node tools/stealth-check.mjs`. Open items on 2026-11-27, owner to decide:
+1. Rotate keys: older commits contain GitHub, Hugging Face, Kaggle and NVIDIA key strings. Current files are clean. Not checked whether they still work.
+2. Chats, memory and voice samples are tracked in Git and on GitHub.
+3. A Next.js server on port 3100 (BERYL NEOCORTEX/beryl-production) listens on all interfaces.
+4. Kizzy's `computer` permission is on for the chat path without per-action approval.
+The claw answered its first request on 2026-11-27. Vanity has a Home button.
+
 ### The claw (OpenClaw, built 2026-11-27)
 - Rootless Podman (not Docker). Files in `~/openclaw-private/`, outside this repo: `claw.sh key|start|stop|status|check`, `openclaw.locked.json`, `build/Containerfile`, `source/` (reference only).
 - Pinned npm `openclaw@2026.11.10`. Published on 127.0.0.1:18789 only, token required, no capabilities, read-only root, own volumes, no home folder. Only the memory plugin loads. It can still reach the internet and local network.

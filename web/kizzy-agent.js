@@ -495,6 +495,9 @@
     let m = t.match(/^(?:open|show|go to|pull up)(?: me)?(?: the| my)? (settings|utilities|vultr|vulture|beryl|studio|preview|projects|brain|staff|chats|chat)$/);
     if (m) { if (/^(projects|brain|staff|chats|chat)$/.test(m[1])) setFlat(false); if (m[1] === 'preview' && !document.body.classList.contains('stage-idle')) return done('Preview is already open.'); press(OPEN[m[1]]); return done('Here you go.'); }
     if (/^(hide|close) (the )?preview$/.test(t)) { if (!document.body.classList.contains('stage-idle')) press('#stageToggle'); return done('Closed.'); }
+    if (/^destroy it anyway$/.test(t)) {
+      try { await post('/api/gpu/stop', { force: true }); await liveRefresh(); return done('Destroyed.'); } catch (e) { return done('I could not destroy it: ' + e.message); }
+    }
     if (/^(stop|shut down|turn off|destroy|kill) (kizzy live|live voice|the live server|the server|vultr|storyville|private computer( use)?)$/.test(t)) {
       try { await liveStop(); return done('Stopped. The server is destroyed.'); } catch (e) { return done('I could not stop it: ' + e.message); }
     }

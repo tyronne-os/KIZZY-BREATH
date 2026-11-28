@@ -138,3 +138,11 @@
     }));
   }
 })();
+
+/* Home: back to Kizzy. Inside her preview pane it closes the preview; in its own window it opens Kizzy. */
+document.getElementById('homeBtn')?.addEventListener('click', () => {
+  try {
+    if (window.parent !== window && window.parent.stage) { window.parent.stage.idle(); return; }
+  } catch {}
+  location.href = '/';
+});

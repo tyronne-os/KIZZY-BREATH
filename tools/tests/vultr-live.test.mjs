@@ -24,10 +24,10 @@ const fetchImpl = async (url, o = {}) => {
 };
 const sshDir = path.join(base, 'ssh');
 const tokenFile = path.join(base, 'tok');
-let phase = 'installing packages';
-const exec = async (cmd, args) => { if (cmd === 'ssh-keygen') { fs.mkdirSync(sshDir, { recursive: true }); fs.writeFileSync(args.at(-1) + '.pub', 'ssh-ed25519 AAAAfake kizzy'); return {}; } return { stdout: phase }; };
+let phase = 'installing packages', remoteFiles = '', copyFails = false;
+const exec = async (cmd, args) => { if (cmd === 'ssh-keygen') { fs.mkdirSync(sshDir, { recursive: true }); fs.writeFileSync(args.at(-1) + '.pub', 'ssh-ed25519 AAAAfake kizzy'); return {}; } if (cmd === 'rsync') { if (copyFails) throw new Error('link dropped'); const to = args.at(-1); fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'clip.mp4'), 'x'); return {}; } return { stdout: String(args.at(-1)).startsWith('find ') ? remoteFiles : phase }; };
 const spawnImpl = () => { const c = new EventEmitter(); c.stdin = { end: () => setImmediate(() => c.emit('exit', 0)) }; c.kill = () => {}; return c; };
-const make = () => vultrLive({ dataDir: base, root, fetchImpl, keyOf: () => 'fake', exec, spawnImpl, sshDir, tokenFile, tickMs: 600000, myIp: async () => '198.51.100.7' });
+const make = () => vultrLive({ vaultDir: path.join(base, 'vault'), dataDir: base, root, fetchImpl, keyOf: () => 'fake', exec, spawnImpl, sshDir, tokenFile, tickMs: 600000, myIp: async () => '198.51.100.7' });
 const check = (name, ok) => { console.log(ok ? 'PASS' : 'FAIL', name); if (!ok) process.exitCode = 1; };
 const refused = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
 
@@ -73,4 +73,16 @@ const { privateThink } = await import('../../server/computer.mjs');
 const notes = []; let asked = '';
 const think = privateThink(() => ({ url: 'http://127.0.0.1:18002/x', model: 'm' }), (e) => notes.push(e.text), async (u) => { asked = u; return { ok: true, json: async () => ({ choices: [{ message: { content: '{"action":"done"}' } }] }) }; });
 check('screen tasks use the private server when up', (await think([], new AbortController().signal)) === '{"action":"done"}' && asked.endsWith('/x') && /Vultr/.test(notes[0]));
+v.close();
+
+// KIZZY STEALTH: files come home before the server is destroyed.
+fs.writeFileSync(tokenFile, 'hf_fake'); fs.rmSync(path.join(base, 'vultr-live.json'), { force: true }); instances = []; v = make();
+phase = 'ready'; await v.start({ confirm: true }); await v.tick();
+remoteFiles = '/root/kizzy-out/clip.mp4\n'; copyFails = true;
+check('a failed copy keeps the server', /Not destroyed/.test(await refused(() => v.stop('you asked'))) && instances.length === 1);
+copyFails = false; await v.stop('you asked');
+const saved = fs.readdirSync(path.join(base, 'vault'));
+check('files are in the vault, then the server is destroyed', saved.length === 1 && fs.existsSync(path.join(base, 'vault', saved[0], 'kizzy-out', 'clip.mp4')) && instances.length === 0);
+phase = 'ready'; await v.start({ confirm: true }); await v.tick(); copyFails = true;
+await v.stop('you asked', { force: true }); check('"destroy it anyway" destroys', instances.length === 0);
 v.close();

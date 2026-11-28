@@ -4540,7 +4540,7 @@ if (req.method === 'POST' && p === '/api/experts') {
     if (req.method === 'POST' && (p === '/api/gpu/start' || p === '/api/gpu/stop')) {
       try {
         const b = await body(req);
-        return json(res, 200, p.endsWith('start') ? await kizzyLive().start(b) : await kizzyLive().stop('you asked'));
+        return json(res, 200, p.endsWith('start') ? await kizzyLive().start(b) : await kizzyLive().stop('you asked', { force: b.force === true }));
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
 

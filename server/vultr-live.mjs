@@ -69,7 +69,7 @@ fail() { say "failed: $1"; exit 1; }
 say "installing packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq git python3-venv libopus-dev curl zstd
+apt-get install -y -qq git python3-venv libopus-dev curl zstd rsync
 command -v nvidia-smi >/dev/null || fail "no NVIDIA driver on this image"
 nvidia-smi || fail "the GPU is not answering"
 GPUS=$(nvidia-smi -L | wc -l)
@@ -109,7 +109,7 @@ nohup /opt/kizzy/start.sh &
 `;
 }
 
-export function vultrLive({ dataDir, root, onUsage, fetchImpl = fetch, keyOf = () => byo.keyOf('vultr'), exec = sh, spawnImpl = spawn,
+export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.homedir(), 'vault', 'renders'), fetchImpl = fetch, keyOf = () => byo.keyOf('vultr'), exec = sh, spawnImpl = spawn,
   sshDir = path.join(os.homedir(), '.config', 'kizzy', 'ssh'),
   tokenFile = path.join(os.homedir(), '.config', 'kizzy', 'hf-readonly'), tickMs = 30000, myIp } = {}) {
   const file = path.join(dataDir, 'vultr-live.json');
@@ -251,7 +251,43 @@ export function vultrLive({ dataDir, root, onUsage, fetchImpl = fetch, keyOf = (
     return false;
   }
 
-  async function stop(why = 'you asked') {
+  /* KIZZY STEALTH rule 1: bring every finished file home and check it landed before the server is destroyed. */
+  const REMOTE_OUT = ['/root/kizzy-out', '/root/SwarmUI/Output'];
+  async function pullToVault() {
+    if (!s.instanceId || !s.ip || !['ready', 'found running'].includes(s.phase)) return { files: 0 };
+    const { stdout } = await exec('ssh', [...sshArgs(), `root@${s.ip}`, `find ${REMOTE_OUT.join(' ')} -type f -size +0 2>/dev/null; true`]);
+    const files = String(stdout).split('\n').filter((l) => REMOTE_OUT.some((d) => l.startsWith(d + '/')));
+    if (!files.length) return { files: 0 };
+    const dest = path.join(vaultDir, `${new Date(s.startedAt).toISOString().slice(0, 10)}-${String(s.instanceId).slice(0, 8)}`);
+    fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+    for (const dir of REMOTE_OUT.filter((d) => files.some((f) => f.startsWith(d + '/')))) {
+      await exec('rsync', ['-a', '--protect-args', '-e', `ssh ${sshArgs().join(' ')}`, `root@${s.ip}:${dir}/`, `${path.join(dest, path.basename(dir))}/`], { timeout: 1800000 });
+    }
+    const missing = files.filter((f) => {
+      const dir = REMOTE_OUT.find((d) => f.startsWith(d + '/'));
+      try { return !fs.statSync(path.join(dest, path.basename(dir), f.slice(dir.length + 1))).size; } catch { return true; }
+    });
+    if (missing.length) throw new Error(`${missing.length} of ${files.length} files did not arrive`);
+    log(`Copied ${files.length} files to ${dest}`, 'info');
+    return { files: files.length, dest };
+  }
+
+  /* Rule 2: snapshots and block volumes keep billing after the server is gone, so say if any exist. */
+  async function leftovers() {
+    const count = async (route, key) => { try { return ((await api('GET', route))[key] || []).length; } catch { return null; } };
+    return { snapshots: await count('/snapshots?per_page=100', 'snapshots'), volumes: await count('/blocks?per_page=100', 'blocks') };
+  }
+
+  async function stop(why = 'you asked', { force = false } = {}) {
+    /* The session limit is the money cap, so it destroys even if the copy fails. Everything else waits for the files. */
+    try { await pullToVault(); }
+    catch (e) {
+      if (!force && why !== 'session limit') {
+        s.error = `Not destroyed: your files could not be copied home (${String(e.message).slice(0, 120)}). Say "destroy it anyway" to lose them.`;
+        save(); log(s.error, 'info'); throw new Error(s.error);
+      }
+      log(`Destroying without a full copy (${why}): ${String(e.message).slice(0, 120)}`, 'info');
+    }
     closeTunnel();
     const ids = new Set((await tagged()).map((i) => i.id));
     if (s.instanceId) ids.add(s.instanceId);
@@ -264,7 +300,9 @@ export function vultrLive({ dataDir, root, onUsage, fetchImpl = fetch, keyOf = (
       try { onUsage?.({ service: 'Vultr GPU server', provider: 'Vultr', what: `${plan.label} for ${s.need || 'voice'}, ${why}`, units: { minutes: (Date.now() - s.startedAt) / 60000 }, ref: s.instanceId }); } catch {}
     }
     s = {}; save();
-    return status();
+    const left = await leftovers();
+    if (left.snapshots || left.volumes) log(`Still billing storage: ${left.snapshots || 0} snapshots, ${left.volumes || 0} volumes`, 'info');
+    return { ...status(), leftovers: left };
   }
 
   const sshArgs = () => ['-i', keyPath, '-o', 'StrictHostKeyChecking=accept-new', '-o', `UserKnownHostsFile=${path.join(sshDir, 'known_' + s.instanceId)}`,
@@ -307,7 +345,7 @@ export function vultrLive({ dataDir, root, onUsage, fetchImpl = fetch, keyOf = (
         const { stdout } = await exec('ssh', [...sshArgs(), `root@${s.ip}`, 'cat /var/lib/storyville/phase 2>/dev/null || echo starting']);
         s.phase = String(stdout).trim() || 'starting';
       } catch { s.phase = 'waiting for the server to accept SSH'; }
-      if (s.phase.startsWith('failed')) { const why = s.phase; await stop(why); s = { error: why }; save(); return; }
+      if (s.phase.startsWith('failed')) { const why = s.phase; await stop(why, { force: true }); s = { error: why }; save(); return; }
       if (s.phase === 'ready') openTunnel();
       save();
     } catch (e) { s.error = String(e.message || e); save(); } finally { ticking = false; }

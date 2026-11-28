@@ -65,3 +65,12 @@ docs/private/
 data/usage.jsonl
 data/usage-rates.json
 data/vault-deletions.jsonl
+
+# Private: never on GitHub (kept on this laptop; back them up to the vault)
+data/chats/
+data/neocortex.json
+data/neocortex-sources/
+data/voices-gallery/
+data/.local_user_id
+data/session-state.json
+data/builder-audit.jsonl
