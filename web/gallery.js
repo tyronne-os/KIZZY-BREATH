@@ -13,7 +13,9 @@ async function drawGallery() {
       el('span', { textContent: f.prompt || f.name }),
       el('span', { textContent: `${f.engine || (f.video ? 'video' : 'image')} · ${new Date(f.mtime).toLocaleDateString()}` }));
     card.onclick = () => openItem(f, card);
-    return card;
+    const bin = el('button', { className: 'bin', type: 'button', title: 'Move to Trash', ariaLabel: `Move ${f.name} to Trash`, textContent: '🗑' });
+    bin.onclick = guard('#gNote', () => trashItem(f));
+    return el('div', { className: 'slot' }, card, bin);
   }));
   if (!d.items.length) $('#gGrid').replaceChildren(el('div', { className: 'empty', textContent: 'Nothing matches.' }));
   $('#gPage').textContent = `Page ${d.page} of ${d.pages} · ${d.total} item${d.total === 1 ? '' : 's'}`;
@@ -23,23 +25,20 @@ async function drawGallery() {
     : 'Backs up to your private Hugging Face vault while Kizzy runs.';
 }
 
+async function trashItem(f) {
+  await api('/api/beryl/gallery/delete', 'POST', { name: f.name });
+  for (const pr of Object.values(S.studio)) if (pr.assets) pr.assets = pr.assets.filter((n) => n !== f.name);
+  if ($('#stage').innerHTML.includes(encodeURIComponent(f.name))) $('#stage').replaceChildren(el('div', { className: 'empty', textContent: 'Your render appears here' }));
+  drawStrip();
+  await drawGallery();
+  $('#gNote').textContent = `Moved ${f.name} to your Trash. Restore it from the Files app if you need it.`;
+}
+
+/* A click plays it in the big viewer, with its actions and details under it. */
 function openItem(f, card) {
   document.querySelectorAll('#gGrid .card').forEach((c) => c.classList.toggle('on', c === card));
-  $('#gStage').hidden = false;
-  stageShow('#gStage', f.name);
-  const act = (text, fn) => { const b = el('button', { textContent: text }); b.onclick = guard('#gNote', fn); return b; };
-  const target = S.projects.find((p) => p.id === S.projectId)?.name || 'project';
-  $('#gActions').replaceChildren(
-    act(`Add to ${target}`, async () => { await savePdata({ assets: [f.name, ...(pdata().assets || []).filter((n) => n !== f.name)] }); $('#gNote').textContent = `Added to ${target}.`; }),
-    act(f.video ? 'Continue from last frame' : 'Use as reference', async () => {
-      if (f.video) setRef(await lastFrame(f.name));
-      else { const i = await loadImage(viewUrl(f.name)); setRef(toDataUrl(i, i.naturalWidth, i.naturalHeight)); }
-      show('create'); window.scrollTo({ top: 0, behavior: 'smooth' });
-    }),
-    ...(f.video ? [] : [act('Edit', async () => { await openInEditor(viewUrl(f.name)); window.scrollTo({ top: 0, behavior: 'smooth' }); })]),
-    ...(f.prompt ? [act('Reuse prompt', async () => { $('#prompt').value = f.prompt; show('create'); window.scrollTo({ top: 0, behavior: 'smooth' }); })] : []),
-    el('a', { className: 'btn', href: viewUrl(f.name), download: f.name, textContent: 'Download' }),
-  );
+  if (S.view !== 'create') show('create');
+  stageShow('#stage', f.name);
 }
 
 const refresh = guard('#gNote', drawGallery);
@@ -48,11 +47,11 @@ $('#gSearch').oninput = () => { clearTimeout(typing); typing = setTimeout(() => 
 for (const id of ['#gType', '#gProject']) $(id).onchange = () => { G.page = 1; refresh(); };
 $('#gPrev').onclick = () => { G.page -= 1; refresh(); };
 $('#gNext').onclick = () => { G.page += 1; refresh(); };
-$('#nav').addEventListener('click', (e) => { if (e.target.dataset.gallery) { refresh(); $('#gallery').scrollIntoView({ behavior: 'smooth' }); } });
+$('#nav').addEventListener('click', (e) => { if (e.target.dataset.gallery) refresh(); });
 
 (async () => {
   const c = await api('/api/chats').catch(() => ({ projects: [] }));
   for (const p of c.projects || []) $('#gProject').append(el('option', { value: p.id, textContent: p.name }));
   await refresh();
-  setInterval(() => { if (!document.hidden && $('#gStage').hidden && !$('#gSearch').value) refresh(); }, 30000);
+  setInterval(() => { if (!document.hidden && !$('#gSearch').value) refresh(); }, 30000);
 })();

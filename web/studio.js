@@ -45,29 +45,127 @@ function openProject() {
   $('#shots').replaceChildren();
   S.dir = pdata().folder || '.';
   $('#pDelete').disabled = S.projectId === 'default';
+  $('#project').value = S.projectId;
+  const latest = (pdata().assets || [])[0];
+  if (latest) stageShow('#stage', latest);
+  else $('#stage').replaceChildren(el('div', { className: 'empty', textContent: 'Your render appears here' }));
+  drawStrip();
+  say('#note', '');
   if (S.view === 'assets') renderAssets();
   if (S.view === 'code') loadTree();
 }
-$('#project').onchange = (e) => { S.projectId = e.target.value; openProject(); };
-$('#pNew').onclick = guard('#note', async () => {
-  const name = prompt('New project name');
-  if (!name?.trim()) return;
-  const d = await api('/api/projects', 'POST', { name: name.trim() });
-  store.set('beryl.project', d.project.id);
+function drawStrip() {
+  $('#strip').replaceChildren(...(pdata().assets || []).slice(0, 40).map((n) => {
+    const b = el('button', { title: n, type: 'button' }, isVideo(n) ? el('video', { src: `${viewUrl(n)}#t=0.5`, muted: true, preload: 'metadata' }) : el('img', { src: viewUrl(n), alt: n }));
+    b.onclick = () => stageShow('#stage', n);
+    return b;
+  }));
+}
+async function switchProject(id) {
+  S.projectId = id;
+  openProject();
+  applyState(await api('/api/vanity/select', 'POST', { projectId: id }), true);
+}
+$('#project').onchange = guard('#note', async (e) => switchProject(e.target.value));
+
+/* Names and confirmations stay inside the page: browser pop-ups are blocked in some panes. */
+function ask(label, value, ok, needsName = true) {
+  $('#pForm').hidden = false;
+  $('#pAsk').textContent = label;
+  $('#pName').hidden = !needsName;
+  $('#pName').value = value;
+  (needsName ? $('#pName') : $('#pOk')).focus();
+  $('#pForm').onsubmit = guard('#note', async (e) => {
+    e.preventDefault();
+    const name = $('#pName').value.trim();
+    if (needsName && !name) return;
+    $('#pForm').hidden = true;
+    await ok(name);
+  });
+}
+$('#pCancel').onclick = () => { $('#pForm').hidden = true; };
+$('#pNew').onclick = () => ask('New project name', '', async (name) => {
+  const d = await api('/api/projects', 'POST', { name });
+  await loadProjects();
+  await switchProject(d.project.id);
+  say('#note', `New project: ${d.project.name}`);
+});
+$('#pRename').onclick = () => ask('Rename project', S.projects.find((p) => p.id === S.projectId)?.name || '', async (name) => {
+  await api(`/api/projects/${S.projectId}`, 'PATCH', { name });
   await loadProjects();
 });
-$('#pRename').onclick = guard('#note', async () => {
-  const cur = S.projects.find((p) => p.id === S.projectId);
-  const name = prompt('Rename project', cur?.name || '');
-  if (!name?.trim()) return;
-  await api(`/api/projects/${S.projectId}`, 'PATCH', { name: name.trim() });
-  await loadProjects();
-});
-$('#pDelete').onclick = guard('#note', async () => {
-  if (!confirm('Delete this project? Its renders stay on disk and its chats move to General.')) return;
+$('#pClear').onclick = () => ask('Empty this shot? Renders are kept.', '', async () => {
+  applyState(await api('/api/vanity/clear', 'POST', {}), true);
+  S.studio = (await api('/api/studio')).projects || {};
+  $('#script').value = ''; $('#shots').replaceChildren(); refreshLabels();
+  say('#note', 'Cleared. Your renders are still here.');
+}, false);
+$('#pDelete').onclick = () => ask('Delete this project? Renders stay on disk.', '', async () => {
   await api(`/api/projects/${S.projectId}`, 'DELETE');
+  store.set('beryl.project', 'default');
   await loadProjects();
+  await switchProject(S.projectId);
+}, false);
+
+/* ───────── the shot is shared with Kizzy: what either of you changes shows up for both ───────── */
+const FIELDS = { prompt: 'value', ratio: 'value', seconds: 'value', filmMode: 'value', seed: 'value', audio: 'checked', upscale: 'checked', negative: 'value' };
+let rev = 0, refName = '', saving = null;
+function readShot() {
+  const shot = { engine: S.engine, ref: refName };
+  for (const [id, prop] of Object.entries(FIELDS)) shot[id] = $(`#${id}`)[prop];
+  shot.seconds = Number(shot.seconds); shot.seed = Number(shot.seed);
+  return shot;
+}
+function shareShot(extra = {}) {
+  clearTimeout(saving);
+  const send = async () => {
+    saving = null;
+    const st = await api('/api/vanity/shot', 'POST', { ...readShot(), ...extra }).catch((e) => say('#note', e.message, true));
+    if (!st) return;
+    rev = st.rev; refName = st.shot.ref;
+    (S.studio[st.projectId] ||= {}).shot = st.shot;
+  };
+  if ('refData' in extra) return send();
+  saving = setTimeout(send, 600);
+}
+async function applyState(st, force = false) {
+  if (!st || (!force && (saving || st.rev === rev))) { if (st) drawTerm(st.log); return; }
+  rev = st.rev;
+  if (!S.projects.some((p) => p.id === st.projectId)) await loadProjects();
+  S.studio = (await api('/api/studio')).projects || {};
+  if (st.projectId !== S.projectId) { S.projectId = st.projectId; openProject(); }
+  else drawStrip();
+  for (const [id, prop] of Object.entries(FIELDS)) {
+    const node = $(`#${id}`);
+    if (document.activeElement !== node) node[prop] = st.shot[id];
+  }
+  S.engine = st.shot.engine;
+  if (st.shot.ref !== refName) { refName = st.shot.ref; showRef(refName ? `/api/vanity/ref/${refName}` : null); }
+  refreshLabels();
+  drawTerm(st.log);
+  for (const [id, j] of Object.entries(st.jobs || {})) {
+    if (j.status !== 'rendering' || S.jobs[id]) continue;
+    S.jobs[id] = { project: j.project, label: j.label, done: j.done, total: j.total, saved: [...j.saved] };
+    saveJobs(); drawJobs(); watch(id);
+  }
+}
+/* No terminal: when Kizzy works the studio by voice, her changes land in the controls, and her
+   latest line shows once in the quiet status line under the prompt. */
+let termSeen = null;
+function drawTerm(log = []) {
+  const last = log.length ? log[log.length - 1] : null;
+  const key = last ? `${log.length}:${last.at}` : '';
+  if (key === termSeen) return;
+  const first = termSeen === null;
+  termSeen = key;
+  if (!first && last?.who === 'kizzy' && Date.now() - last.at < 60000) say('#note', `Kizzy: ${last.text}`);
+}
+$('#continueLast').onclick = guard('#note', async () => {
+  const r = await api('/api/vanity/say', 'POST', { text: 'continue from the last frame' });
+  say('#note', r.say);
+  applyState(await api('/api/vanity'), true);
 });
+for (const id of Object.keys(FIELDS)) $(`#${id}`).addEventListener('input', () => shareShot());
 
 /* ───────── views and mode ───────── */
 const TITLES = { create: 'What are we shooting today?', script: 'Script Studio', image: 'Image Edit', assets: 'Assets', code: 'Code' };
@@ -82,16 +180,15 @@ function show(view) {
 $('#nav').onclick = (e) => { const v = e.target.dataset.view; if (v) show(v); };
 const ENGINE_BUTTONS = [['#mLite', 'lite'], ['#mStandard', 'standard'], ['#mFlagship', 'flagship']];
 function shotCount() { return Math.ceil(Number($('#seconds').value) / 5); }
-function priceLabel(n) { return S.engine === 'flagship' ? `≈ $${(n * 0.5).toFixed(2)}` : 'free'; }
 function refreshLabels() {
   document.body.classList.toggle('standard', S.engine !== 'flagship');
   document.body.classList.toggle('lite', S.engine === 'lite');
   for (const [id, e] of ENGINE_BUTTONS) $(id).setAttribute('aria-pressed', String(S.engine === e));
-  $('#render').textContent = `Render · ${priceLabel(shotCount())}`;
+  $('#render').textContent = 'Render';
   const n = $('#shots').children.length;
-  $('#renderScript').textContent = n ? `Render film · ${n} shot${n > 1 ? 's' : ''} · ${priceLabel(n)}` : 'Render film';
+  $('#renderScript').textContent = n ? `Render film · ${n} shot${n > 1 ? 's' : ''}` : 'Render film';
 }
-for (const [id, e] of ENGINE_BUTTONS) $(id).onclick = () => { S.engine = e; refreshLabels(); };
+for (const [id, e] of ENGINE_BUTTONS) $(id).onclick = () => { S.engine = e; refreshLabels(); shareShot(); };
 $('#seconds').onchange = refreshLabels;
 
 /* ───────── reference image ───────── */
@@ -103,6 +200,10 @@ function toDataUrl(source, w, h, max = 1536) {
 }
 const loadImage = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('could not read that image')); i.src = src; });
 function setRef(dataUrl) {
+  showRef(dataUrl);
+  shareShot({ refData: dataUrl || '' });
+}
+function showRef(dataUrl) {
   S.ref = dataUrl;
   $('#refThumb').hidden = !dataUrl;
   if (dataUrl) $('#refThumb').src = dataUrl;
@@ -127,18 +228,20 @@ function lastFrame(name) {
 }
 
 /* ───────── rendering (always a background job, so long Flagship renders never time out) ───────── */
+ const urlToDataUrl = async (url) => { const i = await loadImage(url); return toDataUrl(i, i.naturalWidth, i.naturalHeight); };
 const RATIO_WH = { '16:9': [1024, 576], '9:16': [576, 1024], '1:1': [1024, 1024] };
 function saveJobs() { store.set('beryl.jobs', S.jobs); }
 function drawJobs() {
   $('#jobs').replaceChildren(...Object.values(S.jobs).map((j) => el('div', { textContent: `${j.label} · ${j.done}/${j.total} shot${j.total > 1 ? 's' : ''}` })));
 }
 async function startRender(shots, noteId) {
-  if (S.engine === 'standard' && !S.ref) throw new Error('Standard animates a reference image: add one, or switch to Lite.');
+  const ref = S.ref && !S.ref.startsWith('data:') ? await urlToDataUrl(S.ref) : S.ref;
+  if (S.engine === 'standard' && !ref) throw new Error('Standard animates a reference image: add one, or switch to Lite.');
   const [width, height] = RATIO_WH[$('#ratio').value];
   const d = await api('/api/diffusion/long', 'POST', {
     prompt: shots[0], shots, seconds: shots.length * 5, project: S.projectId, engine: S.engine, mode: $('#filmMode').value,
     seed: Number($('#seed').value), width, height, audio: $('#audio').checked, upscale: $('#upscale').checked,
-    negative: $('#negative').value, refImages: S.ref ? [S.ref] : [],
+    negative: $('#negative').value, refImages: ref ? [ref] : [],
   });
   S.jobs[d.job] = { project: S.projectId, label: { flagship: 'Flagship', lite: 'Lite', standard: 'Standard' }[S.engine], done: 0, total: d.segments, saved: [] };
   saveJobs(); drawJobs(); watch(d.job);
@@ -162,7 +265,7 @@ async function watch(id) {
       const proj = (S.studio[meta.project] ||= {});
       proj.assets = [...new Set([...fresh, ...(proj.assets || [])])];
       await api(`/api/studio/project/${meta.project}`, 'PUT', { assets: proj.assets }).catch(() => {});
-      stageShow('#stage', fresh[fresh.length - 1]);
+      if (meta.project === S.projectId) { stageShow('#stage', fresh[fresh.length - 1]); drawStrip(); }
     }
     saveJobs();
     if (j.status === 'done') { say('#note', j.stitchError ? `Shots saved; stitching failed: ${j.stitchError}` : 'Done. Saved to this project.', !!j.stitchError); break; }
@@ -365,5 +468,7 @@ $('#codeLink').onclick = guard('#codeNote', async () => { await savePdata({ fold
   S.jobs = store.get('beryl.jobs') || {};
   drawJobs();
   Object.keys(S.jobs).forEach(watch);
+  try { await api('/api/vanity/select', 'POST', { projectId: S.projectId }); applyState(await api('/api/vanity'), true); } catch (e) { say('#note', e.message, true); }
+  setInterval(async () => { if (!document.hidden) applyState(await api('/api/vanity').catch(() => null)); }, 2500);
   if (location.hash.length > 1 && TITLES[location.hash.slice(1)]) show(location.hash.slice(1));
 })();

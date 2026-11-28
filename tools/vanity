@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Direct Beryl Vanity from a terminal:  tools/vanity "new project Ocean"
+set -euo pipefail
+text="$*"
+[ -n "$text" ] || text="status"
+body=$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1]}))' "$text")
+curl -sS http://127.0.0.1:8099/api/vanity/say -H 'content-type: application/json' --data-binary "$body" |
+  python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("say") or d.get("error") or "Not a studio request.")'

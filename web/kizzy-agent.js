@@ -259,6 +259,7 @@
     if (/^(clear it|clear the box|clear that|start over)$/.test(t)) { put(''); return; }
     if (/^(read it back|read that back|what does it say)$/.test(t)) return say(box()?.value.trim() || 'Nothing in the box yet.');
     if (K.dictating) return put(text, true); // dictated words are never commands
+    if (await vanityVoice(t, text, opts)) return;
     if (await screenVoice(t, text, opts)) return;
     if (await crewVoice(t, text, opts)) return;
     if (await command(t, text, opts)) return;
@@ -277,6 +278,29 @@
     const auto = document.getElementById('autoSpeak'), was = auto?.checked;
     if (auto) auto.checked = false;
     try { await send(); } finally { if (auto) auto.checked = was; }
+  }
+
+  /* ── Beryl Vanity: "open vanity" starts a directing session; "vanity, …" works any time ── */
+  const D = { on: false };
+  async function vanityVoice(t, text, opts) {
+    const done = (line) => { if (opts.silent) caption(line, 9000); else say(line); return true; };
+    const openStudio = () => { if (!document.getElementById('dvFrame1')?.src.includes('studio.html')) press('#openBeryl'); else if (document.body.classList.contains('stage-idle')) press('#stageToggle'); };
+    if (/^(open|start|go to|show me|pull up)( the)?( beryl)? (vanity|vanity studio|beryl studio)$/.test(t) || /^open beryl( vanity)?$/.test(t)) {
+      D.on = true; openStudio(); return done('Vanity is open. Tell me the shot.');
+    }
+    if (D.on && /^(done|i'?m done|we'?re done|leave|close|exit|stop)( with)?( the)? (vanity|studio|directing)$/.test(t)) { D.on = false; return done('Out of Vanity.'); }
+    const m = text.match(/^(?:in |tell )?(?:beryl )?(?:vanity|studio)[,:]\s*(.+)$/is) || text.match(/^(?:in )?(?:beryl )?vanity\s+(.+)$/is);
+    if (!m) {
+      /* In a session, studio talk goes to Vanity; app controls, the screen and pending confirms stay where they were. */
+      if (!D.on || V.ask || C.ask || Date.now() < L.askUntil) return false;
+      if (/\b(server|vultr|gpu|kizzy live|private (computer|screen))\b/.test(t)) return false;
+      if (/^(computer|on (my|the) screen|click|scroll|build me|hide|show (the )?(chat|everything|memory|neo)|new chat|start (kizzy|live)|stop (kizzy|live|the)|private computer)/.test(t)) return false;
+    } else openStudio();
+    ui('thinking');
+    const r = await post('/api/vanity/say', { text: m ? m[1] : text }).catch((e) => ({ handled: true, say: 'Vanity problem: ' + e.message }));
+    if (!r.handled) { if (!isSpeaking()) ui(K.on ? 'listening' : 'idle'); return false; }
+    D.on = true;
+    return done(r.say);
   }
 
   /* ── computer use: "computer, …" or "on my screen, …" or "click …" ── */
@@ -405,13 +429,19 @@
     let m = t.match(/^(?:open|show|go to|pull up)(?: me)?(?: the| my)? (settings|utilities|vultr|vulture|beryl|studio|preview|projects|brain|staff|chats|chat)$/);
     if (m) { if (/^(projects|brain|staff|chats|chat)$/.test(m[1])) setFlat(false); if (m[1] === 'preview' && !document.body.classList.contains('stage-idle')) return done('Preview is already open.'); press(OPEN[m[1]]); return done('Here you go.'); }
     if (/^(hide|close) (the )?preview$/.test(t)) { if (!document.body.classList.contains('stage-idle')) press('#stageToggle'); return done('Closed.'); }
-    if (/^(stop|shut down|turn off|destroy|kill) (kizzy live|live voice|the live server|the server|vultr|storyville)$/.test(t)) {
+    if (/^(stop|shut down|turn off|destroy|kill) (kizzy live|live voice|the live server|the server|vultr|storyville|private computer( use)?)$/.test(t)) {
       try { await liveStop(); return done('Stopped. The server is destroyed.'); } catch (e) { return done('I could not stop it: ' + e.message); }
     }
-    if (/^(start|turn on|wake up|launch) (kizzy live|live voice|the live server|the server|vultr|storyville)$/.test(t)) return done(await liveAsk());
+    if (/^(what('?s| is)|how much is) (the |my )?(server|vultr)( costing| cost| doing| status)?( me| now| today)?$|^(server|vultr) status$/.test(t)) return done(await liveReport());
+    /* The server agent picks the cheapest fit for what he asks for, and quotes before anything is rented. */
+    if (/^(start|turn on|wake up|launch|rent|spin up|i need|get me)\b.*\b(kizzy live|live voice|live server|server|vultr|storyville|private computer|private screen|gpu)\b/.test(t)) {
+      const need = /computer|screen/.test(t) ? (/voice|live|both/.test(t) ? 'both' : 'computer') : /\b(both|everything)\b/.test(t) ? 'both' : /voice|live|talk|call/.test(t) ? 'voice' : null;
+      return done(await liveAsk(need, t));
+    }
     if (/^(confirm|yes|do it|go ahead)$/.test(t) && Date.now() < L.askUntil) {
       try { await liveStart(); return done('Starting. The first time takes a while.'); } catch (e) { return done('It would not start: ' + e.message); }
     }
+    if (/^(no|nope|cancel|never ?mind)$/.test(t) && Date.now() < L.askUntil) { L.askUntil = 0; liveRefresh(); return done('Nothing rented.'); }
     m = t.match(/^(chat|image|video|code) mode$/);
     if (m) { press(m[1] === 'code' ? '#kcCode' : `.ckind[data-create="${m[1]}"]`); return done(m[1] + ' mode.'); }
     if (t in CHIPS) { document.querySelectorAll('.kc-suggest button')[CHIPS[t]]?.click(); if (t === 'plan my day') await send(); else return done('It is in the box. Say "send it".'); return true; }
@@ -537,12 +567,14 @@
     if (id === 'kzOff') cfg({ offlineWan: e.target.checked });
   });
   /* ── Kizzy Live on Vultr: paid by the hour, so starting always asks first ── */
-  var L = { st: null, askUntil: 0 };
+  var L = { st: null, askUntil: 0, need: 'voice', quote: null };
   const liveBar = document.createElement('div');
   liveBar.id = 'kzLive';
-  liveBar.innerHTML = '<span class="kzDot"></span><span id="kzLiveText">KIZZY LIVE</span><button type="button" class="btn ghost" id="kzLiveBtn">Start</button>';
-  document.querySelector('#stageStrip .center-actions')?.append(liveBar);
-  const price = () => `$${(L.st?.hourly ?? 0.471).toFixed(2)} an hour`;
+  liveBar.innerHTML = '<span class="kzDot"></span><span id="kzLiveText">KIZZY LIVE</span>'
+    + '<select id="kzNeed" title="What the server is for. The cheapest fitting server is picked."><option value="voice">Voice</option><option value="computer">Computer</option><option value="both">Both</option></select>'
+    + '<button type="button" class="btn ghost" id="kzLiveBtn">Start</button>';
+  document.querySelector('.center-actions')?.append(liveBar); // stage.js moves this row, so find it wherever it is
+  const price = () => `$${((Date.now() < L.askUntil && L.quote?.hourly) || L.st?.hourly || 0.471).toFixed(2)} an hour`;
   async function liveRefresh() {
     try { L.st = await (await fetch('/api/gpu')).json(); } catch { return; }
     const st = L.st, asking = Date.now() < L.askUntil;
@@ -552,29 +584,43 @@
       : st.error ? `KIZZY LIVE · ${st.error.slice(0, 70)}` : 'KIZZY LIVE · off';
     liveBar.querySelector('#kzLiveText').textContent = text;
     liveBar.querySelector('#kzLiveBtn').textContent = st.up ? 'Stop' : asking ? `Confirm ${price()}` : 'Start';
+    liveBar.querySelector('#kzNeed').hidden = st.up;
+  }
+  async function liveReport() {
+    await liveRefresh();
+    const st = L.st;
+    if (!st?.up) return 'No server is running, so Vultr is costing you nothing.';
+    return `The ${st.plan} is ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far at $${st.hourly.toFixed(2)} an hour. It destroys itself after ${st.idleLimitMin} quiet minutes.`;
   }
   async function liveStart() {
     L.askUntil = 0;
-    await post('/api/gpu/start', { confirm: true, plan: 'a16', hours: 2 });
+    await post('/api/gpu/start', { confirm: true, need: L.need, hours: 2 });
     await liveRefresh();
   }
   async function liveStop() { L.askUntil = 0; await post('/api/gpu/stop', {}); await liveRefresh(); }
-  async function liveAsk() {
-    L.askUntil = Date.now() + 45000;
+  async function liveAsk(need = 'voice', text = '') {
     await liveRefresh();
-    return `That starts a Vultr server at ${price()}, two hours at most. Say confirm, or press the button.`;
+    if (L.st?.up) return `A ${L.st.plan} is already up for ${L.st.need}. Say stop the server first to change it.`;
+    let q;
+    try { q = await post('/api/gpu/quote', { need, text }); } catch (e) { return 'I could not check Vultr: ' + e.message; }
+    if (!q.need || !q.canStart) return q.say;
+    L.need = q.need; L.quote = q; L.askUntil = Date.now() + 45000;
+    liveBar.querySelector('#kzNeed').value = q.need;
+    await liveRefresh();
+    return q.say;
   }
+  liveBar.querySelector('#kzNeed').addEventListener('change', (e) => { L.need = e.target.value; L.askUntil = 0; liveRefresh(); });
   liveBar.querySelector('#kzLiveBtn').addEventListener('click', async () => {
     try {
       if (L.st?.up) await liveStop();
       else if (Date.now() < L.askUntil) await liveStart();
-      else await liveAsk();
+      else caption(await liveAsk(liveBar.querySelector('#kzNeed').value), 12000);
     } catch (e) { toast(e.message, 'err'); liveRefresh(); }
   });
   $q('#kzCall').addEventListener('click', async () => {
     try {
       await liveRefresh();
-      if (L.st.ready) { if (K.on) stop(); window.open('http://127.0.0.1:8098/', 'kizzy-live-call', 'width=560,height=820'); return; }
+      if (L.st.ready && L.st.voice) { if (K.on) stop(); window.open('http://127.0.0.1:8098/', 'kizzy-live-call', 'width=560,height=820'); return; }
       if (L.st.up) return say(`Kizzy Live is still getting ready: ${L.st.phase}.`);
       say(await liveAsk());
     } catch (e) { toast(e.message, 'err'); }

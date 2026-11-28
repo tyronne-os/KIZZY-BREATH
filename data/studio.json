@@ -1,1 +1,32 @@
-{}
+{
+  "default": {
+    "shot": {
+      "prompt": "",
+      "engine": "lite",
+      "ratio": "16:9",
+      "seconds": 5,
+      "filmMode": "chain",
+      "seed": -1,
+      "audio": true,
+      "upscale": true,
+      "negative": "",
+      "ref": ""
+    },
+    "script": "",
+    "assets": []
+  },
+  "proj_mwzs0pc3_je75gj": {
+    "shot": {
+      "prompt": "",
+      "engine": "lite",
+      "ratio": "16:9",
+      "seconds": 5,
+      "filmMode": "chain",
+      "seed": -1,
+      "audio": true,
+      "upscale": true,
+      "negative": "",
+      "ref": ""
+    }
+  }
+}

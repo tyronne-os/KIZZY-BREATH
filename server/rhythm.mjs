@@ -12,6 +12,7 @@ const DEFAULTS = {
   prepLeadMin: 45,             // prep starts this long before arrival
   warmStoryville: true,        // start the Kaggle backend in the prep window (free weekly GPU hours)
   offlineWan: false,           // keep rendering the queue on Wan even while TJ is away
+  holdUntil: '2026-12-15',     // the Lulu White queue waits until this date
   homeEta: null,               // ms; arrival TJ gave today
   override: null,              // { mode, until, why }
   prepFor: null,               // arrival time the prep already ran for
@@ -164,8 +165,9 @@ export function rhythm({ dataDir, startStoryville, render }) {
 
   function unqueue(id) { s.queue = s.queue.filter((q) => q.id !== id || q.status === 'running'); save(); return status(); }
 
+  const held = () => !!s.holdUntil && Date.now() < Date.parse(`${s.holdUntil}T00:00:00`);
   async function drain() {
-    if (running) return;
+    if (running || held()) return;
     running = true;
     try {
       for (let q; (q = s.queue.find((x) => x.status === 'queued'));) {
@@ -227,7 +229,7 @@ export function rhythm({ dataDir, startStoryville, render }) {
     let m = t.match(/\b(?:queue|add|render|make|save)(?: up)?(?: a| an| the)? (clip|video|image|picture|photo|still)s?(?: for (?:lulu|the lulu white project|tonight))?(?: of| with| showing|:)? (.+)/);
     if (m && /\b(queue|render|lulu|tonight|for later)\b/.test(t)) {
       const item = enqueue(/clip|video/.test(m[1]) ? 'clip' : 'image', m[2]);
-      return { handled: true, status: status(), say: `Queued for tonight: ${item.kind === 'clip' ? 'a clip' : 'an image'}. ${s.queue.filter((q) => q.status === 'queued').length} waiting.` };
+      return { handled: true, status: status(), say: held() ? `Saved. Lulu White is on hold until ${s.holdUntil}, so it waits.` : `Queued for tonight: ${item.kind === 'clip' ? 'a clip' : 'an image'}. ${s.queue.filter((q) => q.status === 'queued').length} waiting.` };
     }
     if (/\bwhat('?s| is) (the|my|our) (schedule|plan)\b|\bwhat mode\b/.test(t)) {
       const st = status();

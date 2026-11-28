@@ -6,63 +6,119 @@
 <title>Beryl Vanity Studio</title>
 <link rel="stylesheet" href="studio.css">
 </head>
-<body>
-<div class="shell">
-  <aside>
-    <div>
-      <div class="brand"><span class="bk">B</span>eryl&nbsp;<em>Vanity</em></div>
-      <div class="sub">PRIVATE DIFFUSION STUDIO</div>
-    </div>
-    <div class="proj">
-      <label class="cap" for="project">Project</label>
-      <select id="project"></select>
-      <div class="row">
-        <button id="pNew">New</button><button id="pRename">Rename</button><button id="pDelete">Delete</button>
-      </div>
-    </div>
-    <nav id="nav" aria-label="Studio">
-      <button data-view="create" class="on">Create</button>
-      <button data-view="script">Script Studio</button>
-      <button data-view="image">Image Edit</button>
-      <button data-gallery="1">Gallery</button>
-      <button data-view="code">Code</button>
-    </nav>
-    <div id="jobs" class="jobs"></div>
-  </aside>
+<body class="sw">
+<!-- ═════════ top bar: brand · workspaces · engine ═════════ -->
+<header class="topbar">
+  <div class="brand"><span class="bk">B</span>eryl&nbsp;<em>Vanity</em></div>
+  <nav id="nav" aria-label="Studio">
+    <button data-view="create" class="on">Generate</button>
+    <button data-view="script">Script Studio</button>
+    <button data-view="image">Image Edit</button>
+    <button data-gallery="1">Gallery</button>
+    <button data-view="code">Code</button>
+    <button data-invoices="1" id="invBtn">Invoices</button>
+  </nav>
+  <div class="modes" role="group" aria-label="Engine">
+    <button id="mStandard" aria-pressed="false" title="Wan 2.2 · free · silent · needs a reference">Standard</button>
+    <button id="mLite" aria-pressed="true" title="Kandinsky 6 Lite · free · with sound">◆ Lite</button>
+    <button id="mFlagship" aria-pressed="false" title="Kandinsky 6 Pro · 1080p · sound · waits for confirm">💎 Flagship</button>
+  </div>
+  <button class="iconbtn big" id="focusBtn" title="Focus: viewer only (F)" aria-label="Focus mode">◱</button>
+  <button class="iconbtn big" id="fullBtn" title="Full screen (Esc to leave)" aria-label="Full screen">⛶</button>
+  <a class="iconbtn big" href="/studio.html" target="_blank" rel="noopener" title="Open in its own window" aria-label="Open in its own window">↗</a>
+</header>
 
-  <main>
-    <header>
-      <h1 id="title">What are we shooting today?</h1>
-      <div class="modes" role="group" aria-label="Render mode">
-        <button id="mStandard" aria-pressed="false">Standard</button>
-        <button id="mLite" aria-pressed="true">◆ Lite · sound</button>
-        <button id="mFlagship" aria-pressed="false">💎 Flagship · paid</button>
+<div class="work" id="work">
+  <!-- ═════════ left: parameters ═════════ -->
+  <aside class="params" id="params" aria-label="Parameters">
+    <div class="phead">
+      <input id="pFilter" type="search" placeholder="Filter parameters…" aria-label="Filter parameters">
+      <button class="iconbtn" id="hideParams" title="Hide parameters" aria-label="Hide parameters">⇚</button>
+    </div>
+
+    <div class="composer">
+      <div class="pcount"><span class="engineTag" id="engineTag"></span><span><span id="pCount">0</span> characters</span></div>
+      <textarea id="prompt" rows="3" aria-label="Shot prompt" placeholder="Who stays in frame · one action · expression · light and camera · Audio: &quot;words&quot;, sounds. No music."></textarea>
+      <div class="genwrap">
+        <button class="go" id="render">Render</button>
       </div>
-    </header>
+    </div>
+    <div class="note" id="note" role="status"></div>
+
+    <details class="sec selSec" id="selSec" open data-keys="selected item reference download trash prompt edit details">
+      <summary>Selected Item</summary>
+      <div class="secbody">
+        <div class="actions" id="stageActions"></div>
+        <div class="chips" id="stageChips"></div>
+      </div>
+    </details>
+
+    <details class="sec" open data-keys="project new clear rename delete">
+      <summary>Project</summary>
+      <div class="secbody">
+        <select id="project" aria-label="Project"></select>
+        <div class="row">
+          <button id="pNew">＋ New</button><button id="pClear" title="Empty the shot. Renders are kept.">Clear</button><button id="pRename">Rename</button><button id="pDelete">Delete</button>
+        </div>
+        <form id="pForm" class="pform" hidden>
+          <span id="pAsk" class="cap"></span>
+          <input id="pName" maxlength="80" autocomplete="off" aria-label="Project name">
+          <div class="row"><button id="pOk" type="submit">OK</button><button id="pCancel" type="button">Cancel</button></div>
+        </form>
+      </div>
+    </details>
+
+    <details class="sec" open data-keys="core parameters ratio aspect length seconds duration seed film chain cut">
+      <summary>Core Parameters</summary>
+      <div class="secbody grid2">
+        <label class="prm" title="Shape of the frame">Aspect ratio
+          <select id="ratio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
+        <label class="prm" title="Films are joined 5-second shots">Length
+          <select id="seconds"><option value="5">5 s</option><option value="10">10 s</option><option value="15" selected>15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option></select></label>
+        <label class="prm" title="-1 picks a new seed every render">Seed
+          <span class="seedrow"><input id="seed" type="number" min="-1" value="-1"><button type="button" class="iconbtn" id="seedRand" title="Random seed" aria-label="Random seed">🎲</button></span></label>
+        <label class="prm" title="Chain: each shot continues from the last frame. Cut: every shot starts from your reference.">Film
+          <select id="filmMode"><option value="chain">Chain shots</option><option value="cut">Cut · parallel</option></select></label>
+      </div>
+    </details>
+
+    <details class="sec" open data-keys="reference init image picture continue">
+      <summary>Reference Image</summary>
+      <div class="secbody">
+        <label class="ref" title="Starting picture: sets the face, outfit and set">
+          <img id="refThumb" alt="" hidden><span id="refText">＋ Drop or pick a picture</span>
+          <input type="file" id="refFile" accept="image/png,image/jpeg,image/webp" hidden>
+        </label>
+        <div class="row"><button id="continueLast" title="Use the last frame of the newest clip">⤳ Continue last clip</button><button id="clearRef" hidden>Remove</button></div>
+      </div>
+    </details>
+
+    <details class="sec flagOnly" open data-keys="flagship audio sound upscale 1080p">
+      <summary>Flagship Finish</summary>
+      <div class="secbody">
+        <label class="tog"><input type="checkbox" id="audio" checked> Audio with the picture</label>
+        <label class="tog"><input type="checkbox" id="upscale" checked> 1080p upscale (VSR 2.0)</label>
+      </div>
+    </details>
+
+    <details class="sec stdOnly" data-keys="negative standard">
+      <summary>Negative Prompt</summary>
+      <div class="secbody"><textarea id="negative" rows="2" placeholder="Empty = built-in quality negative. Has little effect at guidance 1.0."></textarea></div>
+    </details>
+
+    <details class="sec" open data-keys="queue jobs running">
+      <summary>Queue</summary>
+      <div class="secbody"><div id="jobs" class="jobs"></div><div class="muted small" id="jobsEmpty">Nothing rendering.</div></div>
+    </details>
+  </aside>
+  <button class="showParams" id="showParams" hidden title="Show parameters" aria-label="Show parameters">⇛</button>
+
+  <!-- ═════════ center: the workspace views ═════════ -->
+  <main class="center">
+    <div class="ctitle"><span id="title">What are we shooting today?</span></div>
 
     <section id="v-create" class="view on">
       <div class="stage" id="stage"><div class="empty">Your render appears here</div></div>
-      <div class="composer">
-        <div class="inrow">
-          <label class="ref" title="Reference image">
-            <img id="refThumb" alt="" hidden><span id="refText">+ Reference</span>
-            <input type="file" id="refFile" accept="image/png,image/jpeg,image/webp" hidden>
-          </label>
-          <textarea id="prompt" rows="4" aria-label="Shot prompt" placeholder="Describe the shot: subject, action, camera, light. Add Audio: for sound."></textarea>
-        </div>
-        <div class="pills">
-          <label>Ratio <select id="ratio"><option>16:9</option><option>9:16</option><option>1:1</option></select></label>
-          <label>Length <select id="seconds"><option value="5">5 s</option><option value="10">10 s</option><option value="15" selected>15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option></select></label>
-          <label>Film <select id="filmMode"><option value="chain">Chain shots</option><option value="cut">Cut · parallel</option></select></label>
-          <label>Seed <input id="seed" type="number" min="-1" value="-1" title="-1 = random"></label>
-          <label class="flagOnly"><input type="checkbox" id="audio" checked> Audio</label>
-          <label class="flagOnly"><input type="checkbox" id="upscale" checked> 1080p</label>
-          <button id="clearRef" hidden>Remove reference</button>
-          <button class="go" id="render">Render</button>
-        </div>
-        <details class="stdOnly"><summary>Negative prompt (Standard)</summary><textarea id="negative" rows="2" placeholder="Leave empty to use the built-in quality negative"></textarea></details>
-        <div class="note" id="note" role="status"></div>
-      </div>
     </section>
 
     <section id="v-script" class="view">
@@ -73,13 +129,13 @@
         <button class="go" id="renderScript">Render film</button>
       </div>
       <ol id="shots" class="shots"></ol>
-      <div class="note" id="scriptNote" role="status">Uses the mode, ratio, film style, seed and reference from Create.</div>
+      <div class="note" id="scriptNote" role="status">Uses the engine, ratio, film style, seed and reference from the left panel.</div>
     </section>
 
     <section id="v-image" class="view">
       <div class="pills">
         <label class="btn">Open image<input type="file" id="editFile" accept="image/*" hidden></label>
-        <input id="genPrompt" class="grow" placeholder="…or describe a new picture (FLUX)">
+        <input id="genPrompt" class="grow" placeholder="…or describe a new picture">
         <button id="genImage">Generate picture</button>
       </div>
       <div class="editor">
@@ -128,24 +184,92 @@
       </div>
       <div class="note" id="codeNote" role="status">HTML preview is sandboxed and single-file. For a running app, use the preview address bar.</div>
     </section>
-    <section id="gallery" aria-label="Gallery">
-      <h2>Gallery</h2>
+  </main>
+
+  <!-- ═════════ right: this project's history ═════════ -->
+  <button class="showHist" id="showHist" title="Show this session’s renders" aria-label="Show session panel">⇚</button>
+  <aside class="history" aria-label="Session history">
+    <div class="hhead"><button class="iconbtn" id="hideHist" title="Hide this panel" aria-label="Hide session panel">⇛</button><span>This session</span><span class="dspacer"></span><span class="muted small" id="histCount"></span></div>
+    <div class="htools" role="toolbar" aria-label="Actions for the selected or shown item">
+      <button id="hSave" title="Save to your Downloads">⤓ Save</button>
+      <button id="hMove" title="Move to a project">➜ Move</button>
+      <button id="hShare" title="Copy to a share folder and open it">↗ Share</button>
+      <button id="hGroup" title="Project, tags and description">🏷 Group</button>
+      <button id="hTrash" class="trash" title="Move to Trash">🗑</button>
+      <label class="hall" title="Select every item"><input type="checkbox" id="hAll"> all</label>
+    </div>
+    <div class="strip" id="strip"></div>
+    <div class="empty small" id="histEmpty">Pictures and videos you make this session show here.</div>
+  </aside>
+</div>
+
+<!-- ═════════ bottom dock ═════════ -->
+<section class="dock" id="dock">
+  <div class="dtabs" role="tablist">
+    <button role="tab" data-dock="gallery" class="on">Gallery</button>
+    <button role="tab" data-dock="engines">Engines</button>
+    <span class="dspacer"></span>
+    <button class="iconbtn" id="dockToggle" title="Collapse the dock" aria-label="Collapse the dock">⇓</button>
+  </div>
+  <div class="dpanes">
+    <section id="gallery" class="dpane on" aria-label="Gallery">
       <div class="pills">
         <input id="gSearch" class="grow" type="search" placeholder="Search prompts, names, engine, project…" aria-label="Search gallery">
         <label>Project <select id="gProject"><option value="">All</option></select></label>
         <label>Type <select id="gType"><option value="">Everything</option><option value="video">Videos</option><option value="image">Images</option></select></label>
+        <button id="gPrev">←</button><span id="gPage" class="note" role="status"></span><button id="gNext">→</button>
       </div>
-      <div class="stage" id="gStage" hidden></div>
-      <div class="pills" id="gActions"></div>
       <div class="ggrid" id="gGrid"></div>
-      <div class="pills pager">
-        <button id="gPrev">← Previous</button><span id="gPage" class="note" role="status"></span><button id="gNext">Next →</button>
-      </div>
       <div class="note" id="gNote"></div>
     </section>
-  </main>
+
+
+    <section id="engines" class="dpane" aria-label="Engines">
+      <div class="ecards">
+        <button class="ecard" data-engine="lite"><b>◆ Lite</b><span>Kandinsky 6 Lite · 5 s · sound</span><span>Text or picture · free daily allowance</span><span class="tag ok">free</span></button>
+        <button class="ecard" data-engine="standard"><b>Standard</b><span>Wan 2.2 I2V 14B · 5 s · silent</span><span>Needs a reference picture · best motion</span><span class="tag ok">free</span></button>
+        <button class="ecard" data-engine="flagship"><b>💎 Flagship</b><span>Kandinsky 6 Pro + VSR 2.0 · 1080p · sound</span><span>H200 job · waits for your confirm</span><span class="tag gold">H200</span></button>
+      </div>
+    </section>
+  </div>
+</section>
+
+<!-- ═════════ invoices overlay ═════════ -->
+<div class="overlay" id="inv" hidden role="dialog" aria-modal="true" aria-labelledby="invTitle">
+  <div class="sheet">
+    <div class="shead">
+      <h2 id="invTitle">Invoices</h2>
+      <label>Project <select id="invProject"><option value="">All projects</option></select></label>
+      <label>Period <select id="invPeriod"><option value="session">This session</option><option value="today">Today</option><option value="week">Last 7 days</option><option value="all">All time</option></select></label>
+      <span class="dspacer"></span>
+      <button class="iconbtn big" id="invClose" aria-label="Close">✕</button>
+    </div>
+    <div class="totals" id="invTotals"></div>
+    <p class="muted small">Only real usage is listed. A dollar amount appears only where you set a confirmed rate or marked a free trial; nothing is assumed. Check each provider’s own bill for the final word.</p>
+    <div class="scroll"><table class="itable"><thead><tr><th>Service</th><th>Provider</th><th>Usage</th><th>Your rate</th><th>Estimate</th></tr></thead><tbody id="invRows"></tbody></table></div>
+    <details class="sec"><summary>Every entry</summary><div class="secbody"><div class="scroll"><table class="itable"><thead><tr><th>When</th><th>Service</th><th>What</th><th>Usage</th></tr></thead><tbody id="invItems"></tbody></table></div></div></details>
+  </div>
 </div>
+
+<div class="overlay" id="grp" hidden role="dialog" aria-modal="true" aria-labelledby="grpTitle">
+  <form class="sheet narrow" id="grpForm">
+    <div class="shead"><h2 id="grpTitle">Group</h2><span class="muted small" id="grpCount"></span><span class="dspacer"></span><button type="button" class="iconbtn big" id="grpClose" aria-label="Close">✕</button></div>
+    <label class="prm">Project <select id="grpProject"></select></label>
+    <div id="grpMore">
+      <label class="prm">Title <input id="grpName" maxlength="120" placeholder="Leave empty to keep as is"></label>
+      <label class="prm">Tags <input id="grpTags" placeholder="comma separated, e.g. harbor, hero, v2"></label>
+      <label class="prm">Description <textarea id="grpNote" rows="4" maxlength="4000" placeholder="What this is for"></textarea></label>
+    </div>
+    <div class="note" id="grpMsg" role="status"></div>
+    <div class="row"><button type="submit" class="go">Apply</button><button type="button" id="grpCancel">Cancel</button></div>
+  </form>
+</div>
+
 <script src="studio.js"></script>
 <script src="gallery.js"></script>
+<script src="studio-ui.js"></script>
+<script src="invoices.js"></script>
+<script src="history.js"></script>
+<script src="fullview.js"></script>
 </body>
 </html>

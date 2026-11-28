@@ -19,7 +19,9 @@ import * as crewAgent from './crew.mjs';
 import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
-import { vultrLive } from './vultr-live.mjs';
+import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
+import { usage as usageLedger, SESSION } from './usage.mjs';
+import { vultrLive, needOf } from './vultr-live.mjs';
 import * as computerAgent from './computer.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
@@ -1965,7 +1967,23 @@ function readStudio() { try { return JSON.parse(fs.readFileSync(STUDIO_FILE, 'ut
 /* ── Kizzy Live: one Vultr GPU server, up only while used (server/vultr-live.mjs); call relay on :8098 ── */
 var throatUrl = ''; // var: read by the key installer above before this line runs
 let kizzyLiveInst = null;
-const kizzyLive = () => (kizzyLiveInst ||= vultrLive({ dataDir: DATA, root: ROOT }));
+/* Invoices: real usage only, priced only by rates TJ confirms (server/usage.mjs). */
+const ledger = usageLedger({ dataDir: DATA });
+byo.hooks.onCall = ({ label, model, usage: u }) => ledger.record({ service: `${label} (hosted models)`, provider: label, what: model,
+  units: { calls: 1, tokens: Number(u?.total_tokens) || undefined } });
+const kizzyLive = () => (kizzyLiveInst ||= vultrLive({ dataDir: DATA, root: ROOT, onUsage: (e) => ledger.record(e) }));
+/* ── Kizzy directs Beryl Vanity (server/vanity.mjs) ── */
+let vanityInst = null;
+const vanityApi = () => (vanityInst ||= vanity({
+  dataDir: DATA, outputs: path.join(ROOT, 'diffusion', 'outputs'), think: thinkHosted,
+  call: async (method, url, b) => {
+    const r = await fetch(`http://127.0.0.1:${PORT}${url}`, { method, headers: b ? { 'content-type': 'application/json' } : undefined,
+      body: b ? JSON.stringify(b) : undefined, signal: AbortSignal.timeout(15 * 60000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+    return d;
+  },
+}));
 /* ── Kizzy Rhythm wiring ── */
 let rhythmInst = null;
 function rhythmApi() {
@@ -2196,6 +2214,14 @@ const server = http.createServer(async (req, res) => {
       }
     };
     const berylLaunch = async (reqBody) => {
+      const began = Date.now();
+      const note = (ok, why = '') => ledger.record({ service: 'Beryl Flagship (GPU job)', provider: `Hugging Face Jobs (${reqBody.flavor || 'h200'})`,
+        what: ok ? reqBody.prompt.slice(0, 80) : `failed: ${why.slice(0, 80)}`, project: reqBody.project,
+        units: { shots: ok ? 1 : 0, minutes: (Date.now() - began) / 60000 } });
+      try { const r = await berylLaunchOnce(reqBody); note(true); return r; }
+      catch (e) { note(false, String(e.message || e)); throw e; }
+    };
+    const berylLaunchOnce = async (reqBody) => {
       const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'beryl-'));
       const body = { ...reqBody, out_dir: path.join(ROOT, 'diffusion', 'outputs', 'beryl'), image: undefined };
       if (reqBody.image) { body.image = path.join(tmp, 'reference.png'); await fsp.writeFile(body.image, reqBody.image); }
@@ -2254,6 +2280,7 @@ const server = http.createServer(async (req, res) => {
           await fsp.mkdir(outDir, { recursive: true });
           await fsp.writeFile(path.join(outDir, name), out.picture);
           recordMedia(name, { prompt, engine: 'flux', project: b.project });
+          ledger.record({ service: 'Pictures (image Space)', provider: 'Hugging Face ZeroGPU', what: prompt.slice(0, 80), project: b.project, units: { images: 1, gpuSeconds: Number(out.gpuSeconds) || undefined } });
           return json(res, 200, { ok: true, image: name, url: `/api/diffusion/view/${name}`, prompt, width, height,
             engine: 'flux-schnell-zerogpu', seed: out.seed, gpuSeconds: out.gpuSeconds });
         } catch (e) { return json(res, 502, { ok: false, error: String(e.message || e) }); }
@@ -2371,7 +2398,7 @@ const server = http.createServer(async (req, res) => {
           const ratio = r > 1.2 ? '16:9' : (r < 0.83 ? '9:16' : '1:1');
           if (flagship) {
             /* FLAGSHIP launches from this machine with the `hf auth login` token: one login covers everything. */
-            const out = await berylFlagship({ prompt, image, ratio, seed: Number(b.seed ?? -1), audio: b.audio !== false,
+            const out = await berylFlagship({ prompt, image, ratio, project: b.project, seed: Number(b.seed ?? -1), audio: b.audio !== false,
                                               upscale: b.upscale !== false, enhance: !!b.enhance });
             const f = await hfSave(`beryl_flagship_${Date.now()}.mp4`, await fsp.readFile(out.video));
             return json(res, 200, { ok: true, video: f.name, url: f.url, engine: 'beryl-flagship-kandinsky6-pro',
@@ -2380,6 +2407,7 @@ const server = http.createServer(async (req, res) => {
           if (engine === 'lite') {
             const lite = await hfClient(liteSpace).lite({ image, prompt, ratio, seed: Number(b.seed ?? -1) });
             const lf = await hfSave(`beryl_lite_${Date.now()}.mp4`, lite.video);
+            ledger.record({ service: 'Beryl Lite', provider: 'Hugging Face ZeroGPU', what: prompt.slice(0, 80), project: b.project, units: { shots: 1 } });
             recordMedia(lf.name, { prompt, engine: 'lite', project: b.project });
             return json(res, 200, { ok: true, video: lf.name, url: lf.url, engine: 'beryl-lite-kandinsky6', seed: lite.seed });
           }
@@ -2390,6 +2418,7 @@ const server = http.createServer(async (req, res) => {
             audio: b.audio !== false, upscale: b.upscale !== false,
           });
           const f = await hfSave(`beryl_${flagship ? 'flagship' : 'standard'}_${Date.now()}.mp4`, out.video);
+          ledger.record({ service: 'Beryl Standard', provider: 'Hugging Face ZeroGPU', what: prompt.slice(0, 80), project: b.project, units: { shots: 1 } });
           return json(res, 200, { ok: true, video: f.name, url: f.url, engine: flagship ? 'beryl-flagship-kandinsky6-pro' : 'beryl-standard-wan2.2-14b', seed: out.seed });
         } catch (e) { return json(res, 502, { ok: false, error: String(e.message || e) }); }
       }
@@ -2555,7 +2584,7 @@ const server = http.createServer(async (req, res) => {
         LONG_JOBS.set(job.id, job);
         const renderShot = async (i, image) => {
           if (flagship) {
-            const out = await berylFlagship({ prompt: shots[i], image, ratio, seed: seed + i, audio: b.audio !== false, upscale: b.upscale !== false });
+            const out = await berylFlagship({ prompt: shots[i], image, ratio, project: b.project, seed: seed + i, audio: b.audio !== false, upscale: b.upscale !== false });
             return { video: await fsp.readFile(out.video), lastFrame: await fsp.readFile(out.last_frame) };
           }
           if (engine === 'lite') {
@@ -2567,6 +2596,7 @@ const server = http.createServer(async (req, res) => {
         };
         const keep = async (i, video) => {
           const f = await hfSave(`beryl_film_${job.id}_shot${String(i + 1).padStart(2, '0')}.mp4`, video);
+          if (!flagship) ledger.record({ service: engine === 'lite' ? 'Beryl Lite' : 'Beryl Standard', provider: 'Hugging Face ZeroGPU', what: shots[i].slice(0, 80), project: b.project, units: { shots: 1 } });
           recordMedia(f.name, { prompt: shots[i], engine, project: b.project });
           job.segments.push(f); job.done += 121; // completion order, so the previewer never sees a gap
           return path.join(ROOT, 'diffusion', 'outputs', f.name);
@@ -2598,7 +2628,7 @@ const server = http.createServer(async (req, res) => {
         })();
         return json(res, 202, { ok: true, job: job.id, frames: job.total, seconds: shots.length * 5, segments: shots.length,
                                 estimateHours: job.estimateHours, costUsd: job.costUsd, mode, engine: job.engine,
-                                where: flagship ? `on Beryl Flagship (H200, ≈ $${job.costUsd})` : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
+                                where: flagship ? 'on Beryl Flagship (H200)' : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
       }
       if (hfSpace) {
         /* Long clips = 5 s parts, each starting from the previous part's last frame. */
@@ -2835,6 +2865,62 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'POST') await backupToVault(true);
       return json(res, 200, { ok: true, ...vaultBackup });
     }
+    /* Gallery trash can: one click, no questions, and recoverable from the computer's Trash. */
+    if (p === '/api/beryl/gallery/delete' && req.method === 'POST') {
+      const b = await body(req);
+      const name = String(b.name || '');
+      if (!/^[\w][\w.-]{0,200}\.(mp4|webm|png|jpe?g|webp)$/i.test(name)) return json(res, 400, { ok: false, error: 'not a gallery file' });
+      const file = path.join(ROOT, 'diffusion', 'outputs', name);
+      const st = await fsp.lstat(file).catch(() => null);
+      if (!st?.isFile()) return json(res, 404, { ok: false, error: 'that file is already gone' });
+      try { await promisify(execFile)('gio', ['trash', '--', file], { timeout: 20000 }); }
+      catch (e) { return json(res, 500, { ok: false, error: `could not move it to the Trash: ${String(e.stderr || e.message).slice(0, 200)}` }); }
+      const studio = readStudio();
+      for (const pr of Object.values(studio)) if (pr.assets) pr.assets = pr.assets.filter((n) => n !== name);
+      await fsp.writeFile(STUDIO_FILE, JSON.stringify(studio, null, 2));
+      const media = readMedia();
+      if (media[name]) { delete media[name]; await fsp.writeFile(MEDIA_FILE, JSON.stringify(media)); }
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/beryl/gallery/group' && req.method === 'POST') {
+      const b = await body(req, 256 * 1024);
+      const dir = path.join(ROOT, 'diffusion', 'outputs');
+      const list = (Array.isArray(b.names) ? b.names : []).map(String).filter((n) => /^[\w][\w.-]{0,200}\.(mp4|webm|png|jpe?g|webp)$/i.test(n) && fs.existsSync(path.join(dir, n))).slice(0, 200);
+      if (!list.length) return json(res, 400, { ok: false, error: 'nothing selected' });
+      const project = typeof b.project === 'string' && b.project ? b.project : null;
+      if (project && !(chatStore.projects || []).some((x) => x.id === project)) return json(res, 400, { ok: false, error: 'no such project' });
+      const media = readMedia();
+      for (const n of list) {
+        const m = media[n] || { created: new Date().toISOString() };
+        if (project) m.project = project;
+        if (typeof b.title === 'string') m.title = b.title.trim().slice(0, 120);
+        if (typeof b.note === 'string') m.note = b.note.trim().slice(0, 4000);
+        if (typeof b.tags === 'string') m.tags = [...new Set(b.tags.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 20).map((t) => t.slice(0, 40));
+        media[n] = m;
+      }
+      await fsp.writeFile(MEDIA_FILE, JSON.stringify(media));
+      if (project) {
+        const studio = readStudio();
+        for (const pr of Object.values(studio)) if (pr.assets) pr.assets = pr.assets.filter((n) => !list.includes(n));
+        studio[project] = studio[project] || {};
+        studio[project].assets = [...list, ...(studio[project].assets || [])].slice(0, 500);
+        await fsp.writeFile(STUDIO_FILE, JSON.stringify(studio, null, 2));
+      }
+      return json(res, 200, { ok: true, count: list.length });
+    }
+    /* Share: puts copies in one folder you can attach or drag from. Nothing is sent anywhere. */
+    if (p === '/api/beryl/gallery/share' && req.method === 'POST') {
+      const b = await body(req);
+      const dir = path.join(ROOT, 'diffusion', 'outputs');
+      const list = (Array.isArray(b.names) ? b.names : []).map(String).filter((n) => /^[\w][\w.-]{0,200}\.(mp4|webm|png|jpe?g|webp)$/i.test(n) && fs.existsSync(path.join(dir, n))).slice(0, 100);
+      if (!list.length) return json(res, 400, { ok: false, error: 'nothing selected' });
+      const out = path.join(os.homedir(), 'Downloads', 'Beryl Share');
+      await fsp.mkdir(out, { recursive: true });
+      for (const n of list) await fsp.copyFile(path.join(dir, n), path.join(out, n));
+      let opened = true;
+      try { await promisify(execFile)('gio', ['open', out], { timeout: 15000 }); } catch { opened = false; }
+      return json(res, 200, { ok: true, count: list.length, folder: '~/Downloads/Beryl Share', opened });
+    }
     if (p === '/api/beryl/gallery' && req.method === 'GET') {
       const dir = path.join(ROOT, 'diffusion', 'outputs');
       const index = readMedia();
@@ -2842,6 +2928,7 @@ const server = http.createServer(async (req, res) => {
       const q = String(url.searchParams.get('q') || '').toLowerCase().trim().slice(0, 200);
       const type = url.searchParams.get('type') || '';
       const project = url.searchParams.get('project') || '';
+      const thisSession = url.searchParams.get('since') === 'session';
       const names = new Map((chatStore.projects || []).map((x) => [x.id, x.name]));
       const mine = new Set(studio[project]?.assets || []);
       let items = [];
@@ -2851,14 +2938,18 @@ const server = http.createServer(async (req, res) => {
         if ((type === 'video' && !video) || (type === 'image' && video)) continue;
         const m = index[e.name] || {};
         if (project && m.project !== project && !mine.has(e.name)) continue;
-        const text = `${e.name} ${m.prompt || ''} ${m.engine || ''} ${names.get(m.project) || ''}`.toLowerCase();
+        const text = `${e.name} ${m.title || ''} ${(m.tags || []).join(' ')} ${m.note || ''} ${m.prompt || ''} ${m.engine || ''} ${names.get(m.project) || ''}`.toLowerCase();
         if (q && !q.split(/\s+/).every((w) => text.includes(w))) continue;
-        items.push({ name: e.name, video, prompt: m.prompt || '', engine: m.engine || '', mtime: fs.statSync(path.join(dir, e.name)).mtimeMs });
+        const mtime = fs.statSync(path.join(dir, e.name)).mtimeMs;
+        if (thisSession && mtime < SESSION) continue;
+        items.push({ name: e.name, video, prompt: m.prompt || '', engine: m.engine || '', mtime,
+          title: m.title || '', tags: m.tags || [], note: m.note || '', project: m.project || '' });
       }
       items.sort((a, b) => b.mtime - a.mtime);
-      const pages = Math.max(1, Math.ceil(items.length / 10));
+      const size = thisSession ? 300 : 10;
+      const pages = Math.max(1, Math.ceil(items.length / size));
       const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), pages);
-      return json(res, 200, { ok: true, total: items.length, page, pages, items: items.slice((page - 1) * 10, page * 10),
+      return json(res, 200, { ok: true, total: items.length, page, pages, items: items.slice((page - 1) * size, page * size),
         backup: { at: vaultBackup.at, ok: vaultBackup.last?.ok ?? null } });
     }
     if (p === '/api/studio' && req.method === 'GET') {
@@ -2872,6 +2963,7 @@ const server = http.createServer(async (req, res) => {
       if (b.folder !== undefined) { const f = String(b.folder).slice(0, 300); if (f) safePath(f); cur.folder = f; }
       if (b.script !== undefined) cur.script = String(b.script).slice(0, 100000);
       if (b.notes !== undefined) cur.notes = String(b.notes).slice(0, 20000);
+      if (b.shot && typeof b.shot === 'object') cur.shot = cleanShot(b.shot);
       if (Array.isArray(b.assets)) cur.assets = [...new Set(b.assets.map(String).filter((n) => /^[\w.-]{1,160}$/.test(n)))].slice(0, 500);
       all[id] = cur;
       await fsp.writeFile(STUDIO_FILE, JSON.stringify(all, null, 2));
@@ -4367,6 +4459,34 @@ if (req.method === 'POST' && p === '/api/experts') {
       return json(res, 200, { ok: true, result: r.result?.value ?? null });
     }
 
+    if (req.method === 'GET' && p === '/api/usage') {
+      return json(res, 200, ledger.report({ project: url.searchParams.get('project') || '', period: url.searchParams.get('period') || 'session' }));
+    }
+    if (req.method === 'POST' && p === '/api/usage/rate') {
+      try { const b = await body(req); return json(res, 200, { ok: true, rates: ledger.setRate(String(b.service || '').slice(0, 60), b) }); }
+      catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p.startsWith('/api/vanity')) {
+      const V = vanityApi();
+      try {
+        if (req.method === 'GET' && p === '/api/vanity') return json(res, 200, await V.state());
+        if (req.method === 'GET' && p.startsWith('/api/vanity/ref/')) {
+          const f = V.refPath(p.slice('/api/vanity/ref/'.length));
+          if (!f) return json(res, 404, { ok: false, error: 'no such reference' });
+          res.writeHead(200, { 'content-type': `image/${f.endsWith('jpg') ? 'jpeg' : path.extname(f).slice(1)}`, 'cache-control': 'no-store' });
+          return res.end(await fsp.readFile(f));
+        }
+        if (req.method === 'POST') {
+          const b = await body(req, 20 * 1024 * 1024);
+          if (p === '/api/vanity/say') return json(res, 200, await V.hear(b.text));
+          if (p === '/api/vanity/select') return json(res, 200, await V.select(String(b.projectId || '')));
+          if (p === '/api/vanity/shot') return json(res, 200, await V.update(b));
+          if (p === '/api/vanity/clear') return json(res, 200, await V.clear());
+        }
+        return json(res, 404, { ok: false, error: 'unknown vanity route' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+
     /* Computer use (server/computer.mjs): one spoken task, risky steps wait for "confirm". */
     if (req.method === 'POST' && p === '/api/computer/approve') {
       const b = await body(req);
@@ -4380,13 +4500,22 @@ if (req.method === 'POST' && p === '/api/experts') {
       res.on('close', () => stop.abort());
       res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
       const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
-      try { await computerAgent.computer({ task, root: ROOT, send, signal: stop.signal }); }
+      const gpu = kizzyLive();
+      const thinkImpl = computerAgent.privateThink(() => { const t = gpu.visionTarget(); if (t) gpu.touch(); return t; }, send);
+      try { await computerAgent.computer({ task, root: ROOT, send, signal: stop.signal, thinkImpl }); }
       catch (e) { send({ type: 'error', text: String(e.message || e) }); }
       return res.end();
     }
 
     /* /api/gpu, not /api/live: the older voice Space already owns /api/live/*. */
     if (req.method === 'GET' && p === '/api/gpu') return json(res, 200, kizzyLive().status());
+    if (req.method === 'POST' && p === '/api/gpu/quote') {
+      try {
+        const b = await body(req);
+        const need = ['voice', 'computer', 'both'].includes(b.need) ? b.need : needOf(b.text);
+        return json(res, 200, await kizzyLive().quote(need, b.hours));
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (req.method === 'POST' && (p === '/api/gpu/start' || p === '/api/gpu/stop')) {
       try {
         const b = await body(req);

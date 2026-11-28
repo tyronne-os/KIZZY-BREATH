@@ -5,6 +5,44 @@ Private repo. Keep this document private. It contains no keys or tokens; never a
 
 ---
 
+## Update 2026-11-27 (read this first; it overrides older sections below)
+
+Branch `feat/beryl-studio-preview`. `main` is behind this branch.
+
+### Where things stand
+- **Beryl Vanity studio** has a new layout (`web/studio.*`): prompt, Render and item actions on the left; the centre is only the viewer; right panel = everything made since Kizzy started; Gallery in the bottom dock.
+- **Full screen:** clicking any picture or video opens it full screen with zoom, pan and frame stepping (`web/fullview.js`).
+- **Right panel** (`web/history.js`): closed until a project's first render; Save, Move, Share (copies to `~/Downloads/Beryl Share`), Group (project, title, tags, description), Trash.
+- **Gallery trash** moves files to the computer's Trash. Copies already in the private vault stay there.
+- **Invoices tab** (`web/invoices.js`, `server/usage.mjs`): real usage only. A dollar figure appears only where the owner saved a confirmed rate or marked a free trial. Ledger `data/usage.jsonl` (git-ignored).
+- **No prices on Vanity buttons.** Flagship still waits for "confirm". Its backend is still being engineered by the owner.
+- **Voice directing** (`server/vanity.mjs`, `tools/vanity "..."`): say "open vanity"; plain commands run locally; loose requests go to a hosted NVIDIA model with only the shot, project names and the sentence. No terminal panel in the UI (removed on request).
+- **Vultr** (`server/vultr-live.mjs`): picks the cheapest fit. Voice or private computer use = A16 16 GB; both = A16 32 GB. Quotes, waits for confirm, destroys when idle. Computer use otherwise runs free on NVIDIA.
+- **Lulu White is on hold until 2026-12-15** (render queue holds itself).
+- **Wording policy:** do not use or market the term "AI". The corner badge was removed from Kizzy's portrait.
+
+### Not yet proven
+- No Vultr server has ever been booted by this code. Live voice also needs a read-only Hugging Face token in `~/.config/kizzy/hf-readonly` and the PersonaPlex license accepted.
+- Nothing has been tried by actual voice with the new Vanity or Vultr commands.
+- No real render has been started through the director (tested against a fake studio). Flagship has never completed from this setup.
+- Share and Save in the right panel were not clicked. True full screen was tried only in the app's built-in browser.
+
+### Known issues
+- Server start logs "no verified model in models/": local chat may fail until a model is pinned. Not investigated.
+- The `storyville-images` Space (still pictures) is paused.
+- The `hf` git remote, `sync-mirrors.sh` and `tools/mirror_hf.py` point at a deleted Space.
+- The Kizzy Live bar on the main screen still shows Vultr's list price before renting (kept as a guard).
+- Private guide with diagrams: `docs/private/BERYL_VANITY_GUIDE.html`, on the laptop only (git-ignored).
+
+### Run and test
+```bash
+cd ~/KIZZY-BUILDER-LOCKED && ./start.sh
+node tools/tests/vanity.test.mjs      # director: money and delete gates
+node tools/tests/vultr-live.test.mjs  # server picker, limits, destroy (fake Vultr, no money)
+```
+
+---
+
 ## 0. Read this first
 
 | Item | State at time of writing |

@@ -172,10 +172,10 @@
               <option value="max">Max · 40 steps</option>
               <option value="seedance">Seedance · 50 steps · Karras</option>
             </select>
-            <select id="cEngine" class="ckSelect" title="Lite: free, with sound, text or image. Standard: free, silent, needs an image. Flagship: PAID H200, about $0.50 per 5 s." style="color:#e8c26a;font-weight:700">
+            <select id="cEngine" class="ckSelect" title="Lite: free, with sound, text or image. Standard: free, silent, needs an image. Flagship: H200, about $0.50 per 5 s." style="color:#e8c26a;font-weight:700">
               <option value="lite" selected>◆ Lite · free · sound</option>
               <option value="standard">● Standard · free · silent</option>
-              <option value="flagship">💎 Flagship · PAID</option>
+              <option value="flagship">💎 Flagship</option>
             </select>
             <select id="cFilmMode" class="ckSelect" title="Clips longer than 5 s are built from 5 s shots. Chain: each shot continues from the last frame (continuous action, renders one after another). Cut: every shot starts from your reference (same look, all shots render at once). Separate paragraphs in the prompt = one shot each.">
               <option value="chain" selected>Chain shots</option>
@@ -446,7 +446,7 @@
               <button class="btn ghost" id="dvGo1">Go</button>
               <button class="btn ghost" id="dvRefresh1">↻</button>
             </div>
-            <iframe class="dv-frame" id="dvFrame1" src="about:blank" title="directors view pane 1"></iframe>
+            <iframe class="dv-frame" id="dvFrame1" allow="fullscreen" src="about:blank" title="directors view pane 1"></iframe>
           </div>
           <div class="dv-pane hidden" id="dvPane2">
             <div class="urlrow">
@@ -454,7 +454,7 @@
               <button class="btn ghost" id="dvGo2">Go</button>
               <button class="btn ghost" id="dvRefresh2">↻</button>
             </div>
-            <iframe class="dv-frame" id="dvFrame2" src="about:blank" title="directors view pane 2"></iframe>
+            <iframe class="dv-frame" id="dvFrame2" allow="fullscreen" src="about:blank" title="directors view pane 2"></iframe>
           </div>
           <div class="dv-pane hidden" id="dvPane3">
             <div class="urlrow">
@@ -462,7 +462,7 @@
               <button class="btn ghost" id="dvGo3">Go</button>
               <button class="btn ghost" id="dvRefresh3">↻</button>
             </div>
-            <iframe class="dv-frame" id="dvFrame3" src="about:blank" title="directors view pane 3"></iframe>
+            <iframe class="dv-frame" id="dvFrame3" allow="fullscreen" src="about:blank" title="directors view pane 3"></iframe>
           </div>
           <div class="dv-pane hidden" id="dvPane4">
             <div class="urlrow">
@@ -470,7 +470,7 @@
               <button class="btn ghost" id="dvGo4">Go</button>
               <button class="btn ghost" id="dvRefresh4">↻</button>
             </div>
-            <iframe class="dv-frame" id="dvFrame4" src="about:blank" title="directors view pane 4"></iframe>
+            <iframe class="dv-frame" id="dvFrame4" allow="fullscreen" src="about:blank" title="directors view pane 4"></iframe>
           </div>
         </div>
       </div>
@@ -1181,8 +1181,8 @@
     <div class="kstudio-logo">✦ <b>Kizzy</b> Studio</div>
     <div class="kstudio-nav">
       <button class="ks-nav on" data-ks="create">✧ Create</button>
-      <button class="ks-nav" data-ks="images">🖼 AI Image</button>
-      <button class="ks-nav" data-ks="videos">🎬 AI Video</button>
+      <button class="ks-nav" data-ks="images">🖼 Image</button>
+      <button class="ks-nav" data-ks="videos">🎬 Video</button>
       <button class="ks-nav" data-ks="gallery">📁 Gallery</button>
       <button class="ks-nav" data-ks="neocortex">🧠 Neocortex</button>
     </div>
@@ -1196,8 +1196,8 @@
 
     <div class="kstudio-compose">
       <div class="ks-tabs">
-        <button class="ks-tab on" data-type="image">🖼 AI Image</button>
-        <button class="ks-tab" data-type="video">🎬 AI Video</button>
+        <button class="ks-tab on" data-type="image">🖼 Image</button>
+        <button class="ks-tab" data-type="video">🎬 Video</button>
       </div>
       <div class="ks-input-row">
         <label class="ks-ref" title="Upload reference image">

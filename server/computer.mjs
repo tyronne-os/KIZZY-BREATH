@@ -91,6 +91,29 @@ async function think(messages, signal) {
   throw last;
 }
 
+/* When TJ's own GPU server is up with the screen model, screenshots stay there. If it fails, say so and use NVIDIA. */
+export function privateThink(target, send, fetchImpl = fetch) {
+  let told = false;
+  return async (messages, signal) => {
+    const t = target?.();
+    if (t) {
+      try {
+        const r = await fetchImpl(t.url, { method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+          headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: t.model, messages, stream: false, temperature: 0.1, max_tokens: 1500 }) });
+        if (!r.ok) throw new Error(`answered ${r.status}`);
+        const out = (await r.json()).choices?.[0]?.message?.content;
+        if (!out) throw new Error('sent nothing back');
+        if (!told) { told = true; send({ type: 'note', text: 'Looking with your own Vultr server.' }); }
+        return out;
+      } catch (e) {
+        if (signal.aborted) throw e;
+        send({ type: 'note', text: `Your server's screen model ${e.message}; using NVIDIA for this step.` });
+      }
+    }
+    return think(messages, signal);
+  };
+}
+
 export async function computer({ task, root, send, signal, handsImpl, thinkImpl = think, pause = 900 }) {
   const h = handsImpl || hands(root);
   const done = [];

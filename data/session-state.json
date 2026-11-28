@@ -1,17 +1,24 @@
 {
-  "messages": [],
+  "messages": [
+    {
+      "role": "user",
+      "content": "no"
+    }
+  ],
   "mode": "task",
   "projectId": "default",
   "activeChatId": "chat_mwzj01na_7oa6fm",
   "view": "thread",
   "expert": "task",
-  "selectedModel": "local/dolphin3-qwen2.5-3b",
+  "selectedModel": "local/phi-4-mini-heretic",
   "tokens": 0,
-  "promptHistory": [],
+  "promptHistory": [
+    "no"
+  ],
   "chatTab": "dv",
   "dvMode": "default",
   "composerCollapsed": true,
   "lastRoute": "thread:dv",
-  "lastUpdate": 1795820973058,
-  "savedAt": 1795820973157
+  "lastUpdate": 1795832320589,
+  "savedAt": 1795832320661
 }

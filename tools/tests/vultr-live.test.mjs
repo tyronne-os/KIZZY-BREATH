@@ -1,0 +1,76 @@
+// Fake Vultr: no network, no money. Exercises create, limits and destroy.
+import fs from 'node:fs';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { vultrLive, cloudInit } from '../../server/vultr-live.mjs';
+
+const root = path.resolve(import.meta.dirname, '../..');
+const base = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'vl-'));
+const calls = [];
+let instances = [];
+const res = (status, body) => ({ ok: status < 300, status, text: async () => (body ? JSON.stringify(body) : '') });
+const fetchImpl = async (url, o = {}) => {
+  const u = new URL(url), m = o.method || 'GET', p = u.pathname.replace('/v2', '');
+  calls.push(`${m} ${p}`);
+  if (p === '/instances' && m === 'GET') return res(200, { instances });
+  if (p === '/instances' && m === 'POST') { const b = JSON.parse(o.body); instances = [{ id: 'i1', plan: b.plan, tags: b.tags, main_ip: '203.0.113.5', status: 'active', date_created: new Date().toISOString(), sent: b }]; return res(202, { instance: instances[0] }); }
+  if (p.startsWith('/instances/')) { const id = p.split('/')[2]; if (m === 'DELETE') { instances = instances.filter((i) => i.id !== id); return res(204); } const i = instances.find((x) => x.id === id); return i ? res(200, { instance: i }) : res(404, { error: 'gone' }); }
+  if (p === '/account') return res(200, { account: { balance: -250, pending_charges: 0 } });
+  if (p.includes('/availability')) return res(200, { available_plans: ['vcg-a16-6c-60g-16vram', 'vcg-a16-12c-120g-32vram'] });
+  if (p === '/ssh-keys') return m === 'GET' ? res(200, { ssh_keys: [] }) : res(201, { ssh_key: { id: 'k1' } });
+  if (p === '/firewalls') return m === 'GET' ? res(200, { firewall_groups: [] }) : res(201, { firewall_group: { id: 'f1' } });
+  if (p.includes('/rules')) return m === 'GET' ? res(200, { firewall_rules: [] }) : res(201, {});
+  return res(500, { error: 'unexpected ' + p });
+};
+const sshDir = path.join(base, 'ssh');
+const tokenFile = path.join(base, 'tok');
+let phase = 'installing packages';
+const exec = async (cmd, args) => { if (cmd === 'ssh-keygen') { fs.mkdirSync(sshDir, { recursive: true }); fs.writeFileSync(args.at(-1) + '.pub', 'ssh-ed25519 AAAAfake kizzy'); return {}; } return { stdout: phase }; };
+const spawnImpl = () => { const c = new EventEmitter(); c.stdin = { end: () => setImmediate(() => c.emit('exit', 0)) }; c.kill = () => {}; return c; };
+const make = () => vultrLive({ dataDir: base, root, fetchImpl, keyOf: () => 'fake', exec, spawnImpl, sshDir, tokenFile, tickMs: 600000, myIp: async () => '198.51.100.7' });
+const check = (name, ok) => { console.log(ok ? 'PASS' : 'FAIL', name); if (!ok) process.exitCode = 1; };
+const refused = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
+
+let v = make();
+check('refuses without confirm', /confirm/.test(await refused(() => v.start({}))));
+check('refuses without model token', /token/.test(await refused(() => v.start({ confirm: true }))));
+check('nothing created yet', !calls.includes('POST /instances'));
+fs.writeFileSync(tokenFile, 'hf_fake');
+await v.start({ confirm: true, hours: 99 });
+const sent = instances[0].sent;
+check('creates one A16 tagged storyville', sent.plan === 'vcg-a16-6c-60g-16vram' && sent.tags[0] === 'storyville');
+check('session capped at 4 hours', v.status().destroyAt - Date.now() <= 4 * 3600000 + 1000);
+const ud = Buffer.from(sent.user_data, 'base64').toString();
+check('no token or Vultr key in user data', !ud.includes('hf_fake') && !ud.includes('fake kizzy'));
+check('second start refused', /already/.test(await refused(() => v.start({ confirm: true }))));
+await v.tick(); check('shows setup phase', v.status().phase === 'installing packages' && !v.status().ready);
+phase = 'ready'; await v.tick(); check('ready with tunnel target', v.status().ready && v.target().url === 'http://127.0.0.1:18001' && v.target().key.length === 64);
+const st = JSON.parse(fs.readFileSync(path.join(base, 'vultr-live.json')));
+st.lastActive = Date.now() - 20 * 60000; fs.writeFileSync(path.join(base, 'vultr-live.json'), JSON.stringify(st));
+v.close(); v = make(); phase = 'ready'; await v.tick();
+check('idle server destroyed', instances.length === 0 && !v.status().up);
+await v.start({ confirm: true }); phase = 'failed: no NVIDIA driver on this image'; await v.tick();
+check('failed setup destroys server', instances.length === 0 && /NVIDIA/.test(v.status().error));
+instances = [{ id: 'old', plan: 'vcg-a16-6c-60g-16vram', date_created: new Date(Date.now() - 6 * 3600000).toISOString() }];
+v.close(); fs.rmSync(path.join(base, 'vultr-live.json')); v = make(); await v.reconcile(); await v.tick();
+check('leftover server past limit destroyed', instances.length === 0);
+const script = cloudInit({ key: 'k', throatSource: 'print(1)' });
+fs.writeFileSync(path.join(base, 'ci.sh'), script);
+for (const line of script.split('\n').filter((l) => l.startsWith('echo '))) { const parts = line.split(" "); const b64 = parts[1], file = parts.at(-1); fs.writeFileSync(path.join(base, path.basename(file)), Buffer.from(b64, 'base64')); }
+v.close();
+
+const { needOf } = await import('../../server/vultr-live.mjs');
+check('reads the need from speech', needOf('live voice') === 'voice' && needOf('private computer use') === 'computer' && needOf('voice and my screen') === 'both' && needOf('hello') === null);
+fs.rmSync(path.join(base, 'vultr-live.json'), { force: true }); instances = []; fs.rmSync(tokenFile); v = make();
+const free = await v.quote(null); check('no need means no server', !free.need && /free/i.test(free.say));
+const q = await v.quote('both'); check('both quotes the 32 GB at 0.942 and names the cheaper way', q.planKey === 'a16x2' && q.hourly === 0.942 && /0\.47/.test(q.say) && q.canStart);
+const before = calls.filter((c) => c === 'POST /instances').length; await v.quote('voice'); check('quoting creates nothing', calls.filter((c) => c === 'POST /instances').length === before);
+phase = 'ready'; await v.start({ confirm: true, need: 'computer' }); await v.tick();
+check('computer only: cheapest plan, no HF token needed', instances[0].sent.plan === 'vcg-a16-6c-60g-16vram');
+check('computer only: screen target, no voice target', v.visionTarget()?.url === 'http://127.0.0.1:18002/v1/chat/completions' && v.target() === null && v.status().vision);
+await v.stop('test'); check('stop destroys it', instances.length === 0 && v.visionTarget() === null);
+const { privateThink } = await import('../../server/computer.mjs');
+const notes = []; let asked = '';
+const think = privateThink(() => ({ url: 'http://127.0.0.1:18002/x', model: 'm' }), (e) => notes.push(e.text), async (u) => { asked = u; return { ok: true, json: async () => ({ choices: [{ message: { content: '{"action":"done"}' } }] }) }; });
+check('screen tasks use the private server when up', (await think([], new AbortController().signal)) === '{"action":"done"}' && asked.endsWith('/x') && /Vultr/.test(notes[0]));
+v.close();

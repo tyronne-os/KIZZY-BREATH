@@ -1,3 +1,18 @@
+# Pick up here (updated 2026-11-27)
+
+Branch: `feat/beryl-studio-preview`. The current state, open items and test commands are at the top of
+[`beryl-vanity/HANDOFF.md`](../beryl-vanity/HANDOFF.md).
+
+Next, when ready:
+1. Try Kizzy by voice: "open vanity", then "start private computer use" (quotes first, rents nothing without "confirm").
+2. Save the read-only Hugging Face token, then first Vultr start for live voice.
+3. Finish the Flagship backend and prove one 5-second shot.
+4. Bring `main` up to date.
+
+---
+
+## Older note (2026-11-26, superseded)
+
 # Pick up here (paused 2026-11-26, about 1:30 AM)
 
 Branch: `feat/hf-wan-video`. **Nothing is committed.**

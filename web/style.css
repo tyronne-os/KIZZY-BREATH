@@ -1386,3 +1386,6 @@ body.kz-claude #storyville,body.kz-claude #storyvilleBtns{display:none!important
 #kzLive .kzDot{width:8px;height:8px;border-radius:50%;background:#7f2d2d}
 #kzLive[data-state=starting] .kzDot{background:#d69e2e}
 #kzLive[data-state=ready] .kzDot{background:#22c55e;box-shadow:0 0 8px #22c55e}
+
+#kzNeed{background:transparent;color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;font-size:11px;padding:2px 4px}
+#kzNeed[hidden]{display:none}

@@ -57,3 +57,10 @@ data/rhythm.json
 data/rhythm.json.tmp
 data/vultr-live.json
 data/vultr-live.json.tmp
+
+# Private: Vanity director state, reference pictures and the private guide
+data/vanity.json
+data/vanity-refs/
+docs/private/
+data/usage.jsonl
+data/usage-rates.json

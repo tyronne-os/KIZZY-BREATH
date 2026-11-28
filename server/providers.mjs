@@ -302,6 +302,8 @@ export async function chat(model, history, emit, signal) {
 
 /* One non-streaming reply from a connected provider, for agents that need a whole JSON step.
    The caller decides what goes in: work text only, never Kizzy's memory or persona. */
+/* The usage ledger listens here: one entry per hosted call, with the tokens the provider reported. */
+export const hooks = { onCall: null };
 export async function complete(id, model, messages, { signal, maxTokens = 4000, temperature = 0.2 } = {}) {
   const saved = load()[id];
   if (!saved?.key) throw new Error(`${PROVIDERS[id]?.label || id} is not connected`);
@@ -311,5 +313,7 @@ export async function complete(id, model, messages, { signal, maxTokens = 4000, 
     body: JSON.stringify({ model, stream: false, max_tokens: maxTokens, temperature, messages }),
   });
   if (!r.ok) throw new Error(`${PROVIDERS[id].label} answered ${r.status}: ${(await r.text().catch(() => '')).replaceAll(saved.key, '…').slice(0, 200)}`);
-  return (await r.json()).choices?.[0]?.message?.content || '';
+  const d = await r.json();
+  try { hooks.onCall?.({ id, label: PROVIDERS[id]?.label || id, model, usage: d.usage }); } catch {}
+  return d.choices?.[0]?.message?.content || '';
 }

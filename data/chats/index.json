@@ -931,10 +931,15 @@
     {
       "id": "chat_mwzj01na_7oa6fm",
       "projectId": "default",
-      "title": "New chat",
+      "title": "no",
       "createdAt": "2026-11-27T22:01:15.862Z",
-      "updatedAt": "2026-11-27T22:01:15.862Z",
-      "messages": [],
+      "updatedAt": "2026-11-28T02:15:40.666Z",
+      "messages": [
+        {
+          "role": "user",
+          "content": "no"
+        }
+      ],
       "tokens": 0
     }
   ]
