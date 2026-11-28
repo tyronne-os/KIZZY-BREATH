@@ -10,6 +10,7 @@ export const WORKERS = {
   screen: "operates TJ's computer screen: open apps, click, type",
   studio: 'directs Beryl Vanity video and pictures: projects, shot description, settings, render',
   server: 'quotes a Vultr GPU server for live voice or private computer use (never rents without TJ)',
+  claw: 'private sealed assistant for thinking, writing, research notes and planning; it cannot see the laptop, its files or screen',
 };
 const MANAGERS = [
   ['huggingface', 'HuggingFaceTB/SmolLM3-3B'],
@@ -20,7 +21,7 @@ const SYSTEM = `You are the manager of TJ's own worker team. Split the request i
 Workers:
 ${Object.entries(WORKERS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}
 Reply with exactly ONE JSON object, nothing else:
-{"say": "one short spoken sentence", "steps": [{"worker": "builder|screen|studio|server", "task": "a complete instruction for that worker"}]}
+{"say": "one short spoken sentence", "steps": [{"worker": "builder|screen|studio|server|claw", "task": "a complete instruction for that worker"}]}
 Each task must stand alone. Use only these workers. Never add steps TJ did not ask for.`;
 
 export function parsePlan(raw) {

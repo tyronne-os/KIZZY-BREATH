@@ -22,6 +22,8 @@ import { throatRelay } from './throat-relay.mjs';
 import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
 import { usage as usageLedger, SESSION } from './usage.mjs';
 import { planTeam } from './team.mjs';
+import { claw } from './claw.mjs';
+const clawApi = claw();
 import { vultrLive, needOf } from './vultr-live.mjs';
 import * as computerAgent from './computer.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
@@ -4512,6 +4514,18 @@ if (req.method === 'POST' && p === '/api/experts') {
 
     /* /api/gpu, not /api/live: the older voice Space already owns /api/live/*. */
     if (req.method === 'GET' && p === '/api/gpu') return json(res, 200, kizzyLive().status());
+    if (p === '/api/claw') {
+      try {
+        if (req.method === 'GET') return json(res, 200, await clawApi.status());
+        const b = await body(req);
+        const stop = new AbortController();
+        res.on('close', () => stop.abort());
+        if (b.action === 'start') return json(res, 200, await clawApi.start());
+        if (b.action === 'stop') return json(res, 200, await clawApi.stop());
+        if (b.action === 'ask') return json(res, 200, await clawApi.ask(b.task, { signal: stop.signal }));
+        return json(res, 400, { ok: false, error: 'unknown claw action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (req.method === 'POST' && p === '/api/team/plan') {
       try { const b = await body(req); return json(res, 200, await planTeam(b.design)); }
       catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }

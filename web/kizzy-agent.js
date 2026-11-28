@@ -236,7 +236,7 @@
     if (/^(stop|hush|quiet|shh+|stop talking|be quiet|hold on|wait)$/.test(t)) {
       hush(); try { S.abortCtrl?.abort(); } catch {}
       V.run?.abort(); // "stop" always takes her hands off the screen
-      C.run?.abort(); T.stop = true; T.plan = null; // …and stops the crew and the team
+      C.run?.abort(); T.stop = true; T.plan = null; T.claw?.abort(); // …and stops the crew, the team and the claw's task
       return ui('listening');
     }
     if (/^(brb|be right back|i'?ll be right back|take a break|rest|go rest)$/.test(t)) return setRest(true);
@@ -283,9 +283,27 @@
   }
 
   /* ── the team: "team, …" gets a plan from the manager model; "go" runs it through Kizzy's own workers ── */
-  const T = { plan: null, running: false, stop: false };
+  const T = { plan: null, running: false, stop: false, claw: null };
+  async function askClaw(task, opts) {
+    T.claw = new AbortController();
+    caption('The claw is working…', 0);
+    try {
+      const r = await fetch('/api/claw', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'ask', task }), signal: T.claw.signal });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error);
+      caption(d.text || 'The claw had nothing to say.', 60000);
+      if (!opts.silent) say(d.text.slice(0, 400));
+    } catch (e) { if (e.name !== 'AbortError') say('The claw could not do it: ' + e.message); else caption('Stopped.', 3000); }
+    T.claw = null;
+  }
   async function teamVoice(t, text, opts) {
     const done = (line) => { if (opts.silent) caption(line, 15000); else say(line); return true; };
+    if (/^(start|stop|wake|shut down) (the )?claw$/.test(t)) {
+      const action = /^(start|wake)/.test(t) ? 'start' : 'stop';
+      try { return done((await post('/api/claw', { action })).say); } catch (e) { return done('The claw: ' + e.message); }
+    }
+    const c = text.match(/^(?:ask (?:the )?claw(?: to)?|claw)[,:]?\s+(.{4,})$/is);
+    if (c) { askClaw(c[1], opts); return true; }
     if (T.plan && !V.ask && !C.ask) {
       if (/^(go|go ahead|do it|run it|run the plan|confirm|yes)$/.test(t)) { const plan = T.plan; T.plan = null; runTeam(plan, opts); return done('On it.'); }
       if (/^(no|nope|cancel|scrap (it|that))$/.test(t)) { T.plan = null; return done('Plan dropped.'); }
@@ -308,7 +326,8 @@
       for (const [i, step] of plan.steps.entries()) {
         if (T.stop) break;
         caption(`Step ${i + 1} of ${plan.steps.length} · ${step.worker}: ${step.task}`, 12000);
-        if (step.worker === 'builder') await runCrew(step.task, opts);
+        if (step.worker === 'claw') await askClaw(step.task, opts);
+        else if (step.worker === 'builder') await runCrew(step.task, opts);
         else if (step.worker === 'screen') await runScreen(step.task, opts);
         else if (step.worker === 'studio') {
           press('#openBeryl');

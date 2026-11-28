@@ -35,6 +35,12 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
+### The claw (OpenClaw, built 2026-11-27)
+- Rootless Podman (not Docker). Files in `~/openclaw-private/`, outside this repo: `claw.sh key|start|stop|status|check`, `openclaw.locked.json`, `build/Containerfile`, `source/` (reference only).
+- Pinned npm `openclaw@2026.11.10`. Published on 127.0.0.1:18789 only, token required, no capabilities, read-only root, own volumes, no home folder. Only the memory plugin loads. It can still reach the internet and local network.
+- Kizzy: "start the claw", "claw, <task>", "stop the claw", or as a team worker (`server/claw.mjs`).
+- Needs: the owner runs `~/openclaw-private/claw.sh key` once. No task has been answered yet. Uses about 950 MB of RAM while up.
+
 ### Next direction: our own private "Open Claw" (owner's idea, not built)
 Keep it ours, on this laptop; do not install a third-party agent with broad access. Already here: voice, memory, computer use, sandboxed builder, studio and server workers, manager. Still missing:
 1. A task queue that keeps working in the background and survives restarts.
