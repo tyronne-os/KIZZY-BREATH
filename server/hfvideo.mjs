@@ -44,7 +44,7 @@ export function hfVideoClient(spaceUrl, token) {
       const [video, last, used] = await call('generate', [ref, prompt, negative, ratio, seconds, steps, seed]);
       return { video: await download(video), lastFrame: await download(last), seed: used };
     },
-    /* Beryl Vanity Space. flagship=true → Kandinsky 6 Pro job (paid, 1080p + audio); false → Wan 2.2 on ZeroGPU (needs image).
+    /* Kizzy Vanity Space. flagship=true → Kandinsky 6 Pro job (paid, 1080p + audio); false → Wan 2.2 on ZeroGPU (needs image).
        ratio is '16:9' | '9:16' | '1:1'. Returns { video: Buffer, lastFrame: Buffer, seed }. */
     async beryl({ image, prompt, flagship = true, ratio = '16:9', seconds = 5, seed = -1, negative = '', steps = 6,
                   audio = true, upscale = true, grain = 4 }) {

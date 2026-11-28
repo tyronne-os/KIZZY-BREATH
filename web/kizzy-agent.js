@@ -375,11 +375,11 @@
       try { await post('/api/factory', { action: 'down', name }); return done(`The ${name} is destroyed.`); }
       catch (e) { return done('The factory: ' + e.message); }
     }
-    if (/^(start|stop|wake|shut down) (the )?claw$/.test(t)) {
+    if (/^(start|stop|wake|shut down) (the |kizzy )?(claw|krewe|crew)$/.test(t)) {
       const action = /^(start|wake)/.test(t) ? 'start' : 'stop';
       try { return done((await post('/api/claw', { action })).say); } catch (e) { return done('The claw: ' + e.message); }
     }
-    const c = text.match(/^(?:ask (?:the )?claw(?: to)?|claw)[,:]?\s+(.{4,})$/is);
+    const c = text.match(/^(?:ask (?:the )?(?:claw|kizzy krewe|krewe)(?: to)?|claw|kizzy krewe|krewe)[,:]?\s+(.{4,})$/is);
     if (c) { askClaw(c[1], opts); return true; }
     if (T.plan && !V.ask && !C.ask) {
       if (/^(go|go ahead|do it|run it|run the plan|confirm|yes)$/.test(t)) { const plan = T.plan; T.plan = null; runTeam(plan, opts); return done('On it.'); }
@@ -423,7 +423,7 @@
     if (T.stop) caption('Team stopped.', 4000);
   }
 
-  /* ── Beryl Vanity: "open vanity" starts a directing session; "vanity, …" works any time ── */
+  /* ── Kizzy Vanity: "open vanity" starts a directing session; "vanity, …" works any time ── */
   const D = { on: false };
   async function vanityVoice(t, text, opts) {
     const done = (line) => { if (opts.silent) caption(line, 9000); else say(line); return true; };
@@ -574,6 +574,7 @@
     github: '#composerGit', git: '#composerGit', neocortex: 'neocortex', memory: 'neocortex',
     'script studio': 'vanity:[data-view="script"]', 'image edit': 'vanity:[data-view="image"]', generate: 'vanity:[data-view="create"]', code: 'vanity:[data-view="code"]',
     gallery: 'vanity:[data-dock="gallery"]', engines: 'vanity:[data-dock="engines"]', invoices: 'vanity:#invBtn',
+    'vanity backend': 'page:/vanity-backend.html', backend: 'page:/vanity-backend.html', 'kizzy vanity': '#openBeryl',
     'job hunt': 'page:/job-hunt-live.html', report: 'page:/report.html',
   };
   function goSection(name) {
@@ -642,6 +643,11 @@
     }
     if (/^(stop|destroy|shut down) (the )?(vanity|beryl)( vanity)? (server|gpu)$/.test(t)) {
       try { await vgpu({ action: 'stop' }); return done('The Vanity server is destroyed.'); } catch (e) { return done(e.message); }
+    }
+    let fr = t.match(/^rate (?:the )?(?:last )?flagship(?: clip)?(?: at)? (\d+)(?: out of 10)?$/);
+    if (fr) { try { await post('/api/flagship-trials', { score: Number(fr[1]) }); return done('Rated.'); } catch (e) { return done(e.message); } }
+    if (/^flagship (report|trials|results|price)$/.test(t)) {
+      try { const d = await (await fetch('/api/flagship-trials')).json(); return done(d.say || d.error); } catch (e) { return done(e.message); }
     }
     if (/^(cpu|cpu server) (report|research|options|plans)$|^research (the )?(vultr )?cpu.*$/.test(t)) {
       try { return done((await post('/api/strategist', { action: 'cpu' })).say); } catch (e) { return done('Strategist: ' + e.message); }

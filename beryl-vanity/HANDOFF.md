@@ -35,6 +35,31 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
+### Tiers and cap (2026-11-28; overrides the older $0.80 Flagship notes)
+- `beryl-vanity/tiers.json`: Floor Lite distill ($0.30-0.50), Mid INT8 Pro ($0.80-1.50), Top Pro distill ($2.50-3.50). Cap for Kizzy Vanity renders: $3.50/h. Other GPUs (voice, Vanity SwarmUI server) keep the $0.80 cap.
+- Top runs on HF Jobs `rtx-pro-6000` ($2.75/h; HF Jobs lists no H100). Mid INT8 is not built (Wan renders it). `t8mars` repo not found.
+
+### Kizzy Vanity (renamed from Beryl Vanity) and its backend canvas
+- Product name is Kizzy Vanity; internal names, folders and tags keep the old word.
+- `/vanity-backend.html` (React, from the owner's design handoff) driven by `server/kvpipeline.mjs`: safety gate, retrieval (NVIDIA embeddings) over past shots and the guide, NVIDIA router, free tiers by default, realness score.
+- Owner's rule: helper models only hand off; they never choose or rewrite. The model is named in the prompt ("use flagship", "[wan]", "model: lite"). Quality here is worth paying for: these clips are the base layer for future live human avatars.
+- DeepSeek V4.1 Flash returns 410 on the owner's NVIDIA key, so the router is Nemotron Nano Omni.
+- No real render has been run through it yet. The Krewe dashboard in Utilities is requested and not built.
+
+### Kizzy Krewe (the claw, renamed by the owner)
+- Container has `rea-agents@6.10.1` (upstream morluto/rea; avoid look-alike repos) and `cli-anything-hub==0.4.1`. Voice: "start the krewe", "krewe, <task>", "stop the krewe".
+- Not switched on: shell/file tools inside the container are still denied, so the Krewe cannot yet run REA or cli-hub. No 24-hour loop is built. Both await the owner's yes.
+- Owner context: videos are made in house only; customers get no generation feature.
+
+### Flagship on a cheaper card (late 2026-11-27)
+- Flagship now launches on HF Jobs `l4x1` (L4 24 GB, $0.80/h) with CPU offload; the H200 requirement and the RTX retry are gone. Never run: it may run out of memory. HF Jobs also needs prepaid credit (a 402 was seen before).
+- Every run is logged (`server/flagtrials.mjs`). "rate the last flagship 8", "flagship report".
+
+### GPU rules (latest, owner)
+- Hard cap $0.80 an hour (`CAP_HOURLY`). Always start on the smallest GPU that can try the job: today that is the A16 16 GB at $0.47 for both Kizzy's voice and Vanity.
+- The Vanity server runs SwarmUI (MIT), not the ComfyUI interface. SwarmUI uses ComfyUI as its engine underneath; its first run shows a setup page. Never booted for real.
+- A Hugging Face token is needed only to download the gated PersonaPlex voice weights. Free Lite and Standard also use the owner's Hugging Face login.
+
 ### GPU spend: two things only (owner, late 2026-11-27)
 - Kizzy's live voice on the GPU while her skills are perfected (A16, $0.47/h), and Beryl Vanity on a GPU while the human-realness signature is worked out (L40S 48 GB, $1.67/h). Computer use and models stay on NVIDIA.
 - Vanity server: "start the vanity server" then "confirm"; "vanity server status"; "stop the vanity server". ComfyUI on 127.0.0.1:18188 through SSH; outputs copied to `~/vault/renders/` before destroy.

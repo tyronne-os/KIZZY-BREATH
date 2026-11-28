@@ -1,4 +1,4 @@
-/* Beryl Vanity layout behaviour: preview actions and info chips, parameter filter, panels, dock, drag-and-drop.
+/* Kizzy Vanity layout behaviour: preview actions and info chips, parameter filter, panels, dock, drag-and-drop.
    Loads after studio.js and gallery.js and builds on their functions (stageShow, setRef, trashItem…). */
 'use strict';
 (() => {
@@ -146,3 +146,5 @@ document.getElementById('homeBtn')?.addEventListener('click', () => {
   } catch {}
   location.href = '/';
 });
+
+document.getElementById('backendBtn')?.addEventListener('click', () => { location.href = '/vanity-backend.html'; });

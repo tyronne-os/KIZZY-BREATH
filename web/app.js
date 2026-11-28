@@ -384,13 +384,13 @@ function updateBerylLights() {
       if (!d.ok) return;
       const wrap = document.getElementById('berylLight');
       if (!wrap) return;
-      /* One Beryl Vanity light: green when either engine is ready, amber while one is starting. */
+      /* One Kizzy Vanity light: green when either engine is ready, amber while one is starting. */
       const states = [d.flagship, d.standard].filter(Boolean);
       const dot = states.some((e) => e.state === 'ready') ? 'green'
         : states.some((e) => ['starting', 'partial'].includes(e.state)) ? 'amber'
         : states.every((e) => e.state === 'fault') ? 'fault' : 'red';
       wrap.querySelector('.kaggle-light').className = `kaggle-light kaggle-light-${dot}`;
-      wrap.title = `Beryl Vanity\nFlagship: ${d.flagship?.detail || '—'}\nStandard: ${d.standard?.detail || '—'}`;
+      wrap.title = `Kizzy Vanity\nFlagship: ${d.flagship?.detail || '—'}\nStandard: ${d.standard?.detail || '—'}`;
     })
     .catch(() => {});
 }
@@ -970,7 +970,7 @@ function updateLenLabel() {
   if (!lab) return;
   const t = sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` : `${sec}s`;
   const eng = document.getElementById('cEngine')?.value;
-  if (eng) { // Beryl Vanity: 5 s shots
+  if (eng) { // Kizzy Vanity: 5 s shots
     const shots = Math.ceil(sec / 5);
     const cut = document.getElementById('cFilmMode')?.value === 'cut';
     const mins = eng === 'flagship' ? (cut ? 7 : shots * 6.5) : shots;
@@ -1026,7 +1026,7 @@ async function createFromComposer(text, kind) {
       const engine = $('#cEngine')?.value || 'lite';
       const flagship = engine === 'flagship';
       if (engine === 'standard' && window.REF_IMAGES.length && !hasScenes && seconds <= 5) {
-        // Beryl Vanity: one 5 s shot. FLAGSHIP = Kandinsky 6 Pro 1080p + audio; off = Wan 2.2 Standard (needs a reference).
+        // Kizzy Vanity: one 5 s shot. FLAGSHIP = Kandinsky 6 Pro 1080p + audio; off = Wan 2.2 Standard (needs a reference).
         msg.content = '● Standard render on ZeroGPU (~40 s)…';
         updateLastMessage();
         r = await api('/api/diffusion/video', { method: 'POST', body: {
@@ -1827,7 +1827,7 @@ for (let i = 1; i <= 4; i++) {
   if (url) url.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (go) go.click(); } });
 }
 
-/* ◆ BERYL: the studio lives in preview pane 1. */
+/* ◆ VANITY: the studio lives in preview pane 1. */
 $('#openBeryl')?.addEventListener('click', () => {
   const frame = $('#dvFrame1');
   if (!frame) return;

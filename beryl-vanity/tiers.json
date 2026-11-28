@@ -1,0 +1,23 @@
+{
+  "updated": "2026-11-28",
+  "capHourlyUsd": 3.5,
+  "note": "Owner's tiers for Kizzy Vanity. gpuUsdPerHour is the target range; 'runs' says what renders this tier today.",
+  "tiers": {
+    "floor": {
+      "label": "Floor", "model": "Kandinsky 6 Lite distill (3B) + light LoRAs", "gpuUsdPerHour": [0.30, 0.50], "memory": "16-24 GB",
+      "use": "fast drafts, A/B tests, minor scenes",
+      "runs": "Beryl Lite on Hugging Face ZeroGPU (free). LoRAs not added.", "engine": "lite", "built": true
+    },
+    "mid": {
+      "label": "Mid", "model": "INT8 Pro distill (shadwosii/Kandinsky-6.0 or kabachuha/Kandinsky-6.0-Pro-distill-5s-int8-convrot)",
+      "gpuUsdPerHour": [0.80, 1.50], "memory": "24 GB + offload", "flavor": "a10g-small",
+      "use": "production quality with audio and lip sync",
+      "runs": "Not built. Wan 2.2 (free, silent, needs a picture) renders this tier for now.", "engine": "standard", "built": false
+    },
+    "top": {
+      "label": "Top", "model": "Kandinsky 6 Pro distill + VSR 2.0", "gpuUsdPerHour": [2.50, 3.50], "memory": "80-96 GB", "flavor": "rtx-pro-6000",
+      "use": "premium scenes: complex multi-character, long dialogue",
+      "runs": "Hugging Face Job on RTX PRO 6000 ($2.75/h; no H100 is offered there). Needs prepaid credit.", "engine": "flagship", "built": true
+    }
+  }
+}

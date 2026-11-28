@@ -10,12 +10,12 @@ import * as byo from './providers.mjs';
 
 const API = 'https://api.vultr.com/v2';
 /* Owner's rule (2026-11-27): computer use and models stay on NVIDIA (Enterprise and startup programme, under
-   Kizzy's management). GPU money goes on two things only: how Kizzy sounds and how Beryl Vanity looks. */
+   Kizzy's management). GPU money goes on two things only: how Kizzy sounds and how Kizzy Vanity looks. */
 export const JOBS = {
   chat: { vram: 0, label: 'chat, planning and writing', first: 'NVIDIA handles it' },
   computer: { vram: 0, label: 'computer use', first: 'it stays on NVIDIA' },
   speech: { vram: 0, label: 'text to speech', first: 'her everyday voice runs on this laptop' },
-  video: { vram: 48, label: 'Beryl Vanity rendering' },
+  video: { vram: 16, label: 'Kizzy Vanity rendering' },
   voice: { vram: 16, label: 'live voice' },
 };
 
@@ -43,7 +43,7 @@ export const vramOf = (p) => Number(p.gpu_vram_gb) || Number(/-(\d+)vram$/.exec(
 
 export function gpuAgent({ dataDir, fetchImpl = fetch, keyOf = () => byo.keyOf('vultr') }) {
   const file = path.join(dataDir, 'gpu-policy.json');
-  const policy = () => { try { return { monthly: null, maxHourly: 2.5, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { return { monthly: null, maxHourly: 2.5 }; } };
+  const policy = () => { try { return { monthly: null, maxHourly: 0.8, ...JSON.parse(fs.readFileSync(file, 'utf8')) }; } catch { return { monthly: null, maxHourly: 0.8 }; } };
   function setPolicy(patch) {
     const next = policy();
     for (const k of ['monthly', 'maxHourly']) if (patch[k] !== undefined) { const n = Number(patch[k]); if (!(n >= 0)) throw new Error('give a number of dollars'); next[k] = n; }
@@ -65,20 +65,21 @@ export function gpuAgent({ dataDir, fetchImpl = fetch, keyOf = () => byo.keyOf('
 
   async function plan(text, hours = 2) {
     const job = JOBS[text] ? text : jobOf(text);
-    if (!job) return { ok: true, rent: false, say: 'A GPU is for live voice or Beryl Vanity. Computer use and models stay on NVIDIA.' };
+    if (!job) return { ok: true, rent: false, say: 'A GPU is for live voice or Kizzy Vanity. Computer use and models stay on NVIDIA.' };
     const j = JOBS[job], span = Math.min(24, Math.max(1, Number(hours) || 2)), p = policy();
     if (!j.vram) return { ok: true, job, rent: false, say: `No GPU for ${j.label}: ${j.first}.` };
     const plans = ((await get('/plans?type=all&per_page=500')).plans || []).filter((x) => x.id.startsWith('vcg-') && vramOf(x) >= j.vram)
       .map((x) => ({ id: x.id, vram: vramOf(x), hourly: Number(x.hourly_cost) || Math.round((x.monthly_cost / 672) * 1000) / 1000, locations: x.locations || [] }))
-      .filter((x) => x.locations.length && x.hourly > 0).sort((a, b) => a.hourly - b.hourly);
+      .filter((x) => x.locations.length && x.hourly > 0).sort((a, b) => a.vram - b.vram || a.hourly - b.hourly); // smallest first
     const pick = plans.find((x) => x.hourly <= p.maxHourly);
+    const bigger = plans.find((x) => pick && x.vram > pick.vram);
     if (!pick) return { ok: true, job, rent: false, say: `${plans.length ? `The cheapest ${j.vram} GB GPU is $${plans[0].hourly.toFixed(2)} an hour, over your $${p.maxHourly} limit.` : `No ${j.vram} GB GPU is in stock.`}` };
     const cost = Math.round(pick.hourly * span * 100) / 100, m = await money();
     const left = p.monthly == null ? null : Math.round((p.monthly - m.pending) * 100) / 100;
     const blocked = cost > m.credit ? `credit is only $${m.credit.toFixed(2)}` : left != null && cost > left ? `only $${Math.max(0, left).toFixed(2)} is left in your $${p.monthly} budget` : '';
     return {
       ok: true, job, rent: !blocked, plan: pick.id, vram: pick.vram, hourly: pick.hourly, hours: span, cost, region: pick.locations[0], credit: m.credit,
-      say: `For ${j.label}: ${pick.id}, ${pick.vram} GB, $${pick.hourly.toFixed(2)} an hour, $${cost.toFixed(2)} for ${span} hours.${blocked ? ` Hold: ${blocked}.` : ''}`,
+      say: `For ${j.label}: ${pick.id}, ${pick.vram} GB, $${pick.hourly.toFixed(2)} an hour, $${cost.toFixed(2)} for ${span} hours. This is the smallest that can try the job.${bigger ? ` The next size up is ${bigger.vram} GB at $${bigger.hourly.toFixed(2)}${bigger.hourly > p.maxHourly ? ', over your cap' : ''}.` : ''}${blocked ? ` Hold: ${blocked}.` : ''}`,
     };
   }
 
@@ -121,11 +122,11 @@ export function gpuAgent({ dataDir, fetchImpl = fetch, keyOf = () => byo.keyOf('
 }
 
 export const NODE_LEAVES = [
-  ['gpu_role', 'I am the GPU Strategist. GPU money goes on two things: live voice and Beryl Vanity. Computer use and models stay on NVIDIA, under my management. Say "GPU plan for live voice", "GPU audit" or "CPU report".'],
+  ['gpu_role', 'I am the GPU Strategist. GPU money goes on two things: live voice and Kizzy Vanity. Computer use and models stay on NVIDIA, under my management. Say "GPU plan for live voice", "GPU audit" or "CPU report".'],
   ['gpu_products', 'TJ has NVIDIA Enterprise and the NVIDIA startup programme; that model selection is enough. Vultr Cloud GPU: the A16 16 GB starts at $0.471 an hour and carries live voice.'],
-  ['gpu_sizes', 'Live voice needs 16 GB; Beryl Vanity rendering 48 GB. CPU servers carry relays, my claw, builds and everyday speech, never live voice or video.'],
+  ['gpu_sizes', 'Always start on the smallest GPU that can try the job: live voice and Kizzy Vanity both start at 16 GB, and step up only if it does not fit and the price is within the cap. CPU servers carry relays, my claw, builds and everyday speech, never live voice or video.'],
   ['gpu_waste', 'Waste rules: a stopped Vultr server is charged as if running, so destroy, never stop. Copy files home first. Hunt for snapshots, unattached volumes and unused reserved IPs. Idle GPUs are destroyed after 15 quiet minutes.'],
-  ['gpu_money', 'Money rules: nothing is rented without TJ saying confirm. "Set GPU budget 50" sets a monthly ceiling I will not recommend past; my default hourly ceiling is $2.50.'],
+  ['gpu_money', 'Money rules: nothing is rented without TJ saying confirm. "Set GPU budget 50" sets a monthly ceiling I will not recommend past; the hourly cap is $0.80.'],
 ];
 
 export function seedGpuNode(file, { ensureTrees, cleanLeaf }) {

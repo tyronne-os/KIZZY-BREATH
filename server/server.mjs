@@ -25,6 +25,10 @@ import { planTeam } from './team.mjs';
 import { claw } from './claw.mjs';
 import { manual as opsManual, seedOperations } from './opsbrain.mjs';
 import { staff } from './staff.mjs';
+import { kvPipeline } from './kvpipeline.mjs';
+let kvInst = null;
+import { flagTrials } from './flagtrials.mjs';
+let trialsInst = null;
 import { gpuAgent, seedGpuNode } from './gpuagent.mjs';
 let staffInst = null;
 let gpuAgentInst = null;
@@ -1990,7 +1994,7 @@ const ledger = usageLedger({ dataDir: DATA });
 byo.hooks.onCall = ({ label, model, usage: u }) => ledger.record({ service: `${label} (hosted models)`, provider: label, what: model,
   units: { calls: 1, tokens: Number(u?.total_tokens) || undefined } });
 const kizzyLive = () => (kizzyLiveInst ||= vultrLive({ dataDir: DATA, root: ROOT, onUsage: (e) => ledger.record(e) }));
-/* ── Kizzy directs Beryl Vanity (server/vanity.mjs) ── */
+/* ── Kizzy directs Kizzy Vanity (server/vanity.mjs) ── */
 let vanityInst = null;
 const vanityApi = () => (vanityInst ||= vanity({
   dataDir: DATA, outputs: path.join(ROOT, 'diffusion', 'outputs'), think: thinkHosted,
@@ -2219,21 +2223,27 @@ const server = http.createServer(async (req, res) => {
       return buf;
     };
     /* Runs beryl-vanity/flagship_local.py: uploads the reference, starts the H200 job, waits, downloads the clip. */
+    /* Flagship runs on the Top tier's card from beryl-vanity/tiers.json, within its cap; every run is logged. */
+    const vanityTiers = () => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'beryl-vanity', 'tiers.json'), 'utf8')); } catch { return { capHourlyUsd: 0.8, tiers: {} }; } };
     const berylFlagship = async (reqBody) => {
-      try { return await berylLaunch(reqBody); }
-      catch (e) {
-        const why = String(e.message || e);
-        // Retry once, and only when the GPU job itself failed; never for login, input or local errors.
-        if (!/flagship job \S+ (ended|never started)/.test(why)) throw e;
-        console.warn(`[beryl] H200 failed, retrying once on RTX PRO 6000: ${why}`);
-        const out = await berylLaunch({ ...reqBody, flavor: 'rtx-pro-6000' });
-        lastFlagshipFallback = { at: new Date().toISOString(), why: why.slice(0, 200) };
+      const T_ = (trialsInst ||= flagTrials({ dataDir: DATA }));
+      const cfg = vanityTiers();
+      const flavor = reqBody.flavor || cfg.tiers.top?.flavor || 'l4x1';
+      const hourly = (await T_.prices())[flavor];
+      if (!(hourly <= cfg.capHourlyUsd)) throw new Error(`${flavor} is $${hourly} an hour, over your $${cfg.capHourlyUsd} cap`);
+      const began = Date.now();
+      try {
+        const out = await berylLaunch({ ...reqBody, flavor });
+        T_.add({ flavor, hourly, ok: true, minutes: (Date.now() - began) / 60000, cost: Number(out.meta?.cost_usd_est) || 0, stages: out.meta?.seconds });
         return out;
+      } catch (e) {
+        T_.add({ flavor, hourly, ok: false, minutes: (Date.now() - began) / 60000, cost: 0, error: String(e.message || e).slice(0, 200) });
+        throw e;
       }
     };
     const berylLaunch = async (reqBody) => {
       const began = Date.now();
-      const note = (ok, why = '') => ledger.record({ service: 'Beryl Flagship (GPU job)', provider: `Hugging Face Jobs (${reqBody.flavor || 'h200'})`,
+      const note = (ok, why = '') => ledger.record({ service: 'Beryl Flagship (GPU job)', provider: `Hugging Face Jobs (${reqBody.flavor || 'rtx-pro-6000'})`,
         what: ok ? reqBody.prompt.slice(0, 80) : `failed: ${why.slice(0, 80)}`, project: reqBody.project,
         units: { shots: ok ? 1 : 0, minutes: (Date.now() - began) / 60000 } });
       try { const r = await berylLaunchOnce(reqBody); note(true); return r; }
@@ -2397,7 +2407,7 @@ const server = http.createServer(async (req, res) => {
         caps.note = caps.video ? 'Video models loaded' : `Only image checkpoint(s) present (${ckpts.join(', ')}). Video weights (clip_vision + SVD/LTX VAE) not yet baked into this kernel — see notebook update.`;
       }
       if (hfSpace) { caps.video = true; caps.note = 'Video: Wan 2.2 on Hugging Face ZeroGPU'; }
-      if (berylSpace) { caps.video = true; caps.note = 'Video: Beryl Vanity (Flagship Kandinsky 6 Pro / Standard Wan 2.2 14B)'; }
+      if (berylSpace) { caps.video = true; caps.note = 'Video: Kizzy Vanity (Flagship Kandinsky 6 Pro / Standard Wan 2.2 14B)'; }
       return json(res, 200, caps);
     }
 
@@ -2406,7 +2416,7 @@ const server = http.createServer(async (req, res) => {
       const prompt = berylPrompt(b.prompt);
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
       if (berylSpace) {
-        /* Beryl Vanity: FLAGSHIP (Kandinsky 6 Pro, paid job) unless the caller turns it off and gives an image. */
+        /* Kizzy Vanity: FLAGSHIP (Kandinsky 6 Pro, paid job) unless the caller turns it off and gives an image. */
         try {
           const image = berylImage(hfRef(b.firstImage || b.refImages?.[0]));
           const engine = berylEngine(b);
@@ -2646,7 +2656,7 @@ const server = http.createServer(async (req, res) => {
         })();
         return json(res, 202, { ok: true, job: job.id, frames: job.total, seconds: shots.length * 5, segments: shots.length,
                                 estimateHours: job.estimateHours, costUsd: job.costUsd, mode, engine: job.engine,
-                                where: flagship ? 'on Beryl Flagship (H200)' : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
+                                where: flagship ? 'on Flagship, the Top tier GPU' : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
       }
       if (hfSpace) {
         /* Long clips = 5 s parts, each starting from the previous part's last frame. */
@@ -4538,16 +4548,44 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 400, { ok: false, error: 'unknown factory action' });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
-    /* The Beryl Vanity GPU: same confirm, limits and files-come-home rules as Kizzy's. */
+    /* The Kizzy Vanity GPU: same confirm, limits and files-come-home rules as Kizzy's. */
     if (p === '/api/render-gpu') {
       const G = (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Vanity)' }) }));
       try {
         if (req.method === 'GET') return json(res, 200, G.status());
         const b = await body(req);
-        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'l40s', hours: b.hours }));
+        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'a16', hours: b.hours }));
         if (b.action === 'stop') return json(res, 200, await G.stop('you asked', { force: b.force === true }));
         return json(res, 400, { ok: false, error: 'unknown action' });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p === '/api/flagship-trials') {
+      const T_ = (trialsInst ||= flagTrials({ dataDir: DATA }));
+      try {
+        if (req.method === 'GET') return json(res, 200, T_.report());
+        const b = await body(req);
+        return json(res, 200, { ok: true, rated: T_.rate(b.score) });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p.startsWith('/api/kv/')) {
+      const K = (kvInst ||= kvPipeline({ dataDir: DATA, root: ROOT, outputs: path.join(ROOT, 'diffusion', 'outputs'),
+        call: async (method, url_, b_) => {
+          const r = await fetch(`http://127.0.0.1:${PORT}${url_}`, { method, headers: b_ ? { 'content-type': 'application/json' } : undefined, body: b_ ? JSON.stringify(b_) : undefined, signal: AbortSignal.timeout(15 * 60000) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+          return d;
+        } }));
+      if (req.method === 'GET' && p === '/api/kv/session') return json(res, 200, { ok: true, items: K.recent() });
+      if (req.method === 'POST' && p === '/api/kv/run') {
+        const b = await body(req, 16 * 1024 * 1024);
+        const stop = new AbortController();
+        res.on('close', () => stop.abort());
+        res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+        const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+        try { await K.run(b, send, stop.signal); } catch (e) { send({ error: String(e.message || e) }); }
+        return res.end();
+      }
+      return json(res, 404, { ok: false, error: 'unknown route' });
     }
     if (p === '/api/strategist') {
       const G = (gpuAgentInst ||= gpuAgent({ dataDir: DATA }));

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const MANUALS = [
-  ['Beryl Vanity guide', 'docs/private/BERYL_VANITY_GUIDE.html'],
+  ['Kizzy Vanity guide', 'docs/private/BERYL_VANITY_GUIDE.html'],
   ['Factory (self-hosting)', 'docs/FACTORY.md'],
   ['KIZZY STEALTH', 'docs/KIZZY_STEALTH.md'],
   ['Storyville security', 'docs/STORYVILLE_SECURITY.md'],
@@ -14,12 +14,12 @@ export const MANUALS = [
 
 /* One short leaf per layer, so she knows what she is responsible for even before she looks anything up. */
 export const LAYERS = [
-  ['op_vanity', 'I run Beryl Vanity. TJ says "open vanity"; I handle projects, the shot, settings and rendering. Lite and Standard are free engines; Flagship waits for confirm. Manual: Beryl Vanity guide.'],
-  ['op_vultr', 'I run the Vultr layer. A GPU is for live voice or Beryl Vanity: I quote it and wait for confirm; it destroys itself when idle. Computer use and models stay on NVIDIA, never on a rented GPU.'],
+  ['op_vanity', 'I run Kizzy Vanity. TJ says "open vanity"; I handle projects, the shot, settings and rendering. Lite and Standard are free engines; Flagship waits for confirm. Manual: Kizzy Vanity guide.'],
+  ['op_vultr', 'I run the Vultr layer. A GPU is for live voice or Kizzy Vanity: I quote it and wait for confirm; it destroys itself when idle. Computer use and models stay on NVIDIA, never on a rented GPU.'],
   ['op_factory', 'I run the factory: "deploy the relay" or "deploy the claw server" quotes then waits for confirm; "factory status"; "take down the relay".'],
   ['op_stealth', 'KIZZY STEALTH: copy files home before destroying a server, destroy never stop, nothing listens beyond this laptop. Check with: node tools/stealth-check.mjs.'],
   ['op_storyville', 'Storyville files move incoming, approved, published with tools/storyville-vault.mjs. Nothing publishes without approval; takedown pulls a published copy.'],
-  ['op_team', 'My workers: builder, screen, studio, server, app, claw and my staff. "team, ..." plans, "go" runs, "stop" halts. Each keeps its own confirm gates.'],
+  ['op_team', 'My workers: builder, screen, studio, server, app, my Kizzy Krewe (the sealed claw, with REA and CLI-Anything installed) and my staff. "team, ..." plans, "go" runs, "stop" halts. Each keeps its own confirm gates.'],
   ['op_reach', 'I can open every section of Kizzy Builder and Vanity by name: "open utilities", "go to invoices", "go home".'],
 ];
 

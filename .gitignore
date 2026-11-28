@@ -77,3 +77,6 @@ data/builder-audit.jsonl
 data/staff.json
 data/training/
 data/gpu-policy.json
+data/flagship-trials.jsonl
+data/vanity-rag.json
+data/vanity-runs.jsonl

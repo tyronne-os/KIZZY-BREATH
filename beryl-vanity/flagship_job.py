@@ -63,6 +63,7 @@ def main():
     ap.add_argument("--image", default="")
     ap.add_argument("--audio", type=int, default=1)
     ap.add_argument("--upscale", type=int, default=1)
+    ap.add_argument("--offload", type=int, default=0)  # small cards: keep idle parts in system memory
     ap.add_argument("--enhance", type=int, default=1)
     ap.add_argument("--grain", type=int, default=4)
     a = ap.parse_args()
@@ -92,7 +93,11 @@ def main():
     vsr_dir = snapshot_download(VSR[0], revision=VSR[1], ignore_patterns=SKIP) if a.upscale else None
     t["download"] = time.time()
 
-    pipe = Kandinsky6TI2VAPipeline.from_pretrained(pro_dir, torch_dtype=torch.bfloat16, use_safetensors=True).to("cuda")
+    pipe = Kandinsky6TI2VAPipeline.from_pretrained(pro_dir, torch_dtype=torch.bfloat16, use_safetensors=True)
+    if a.offload:
+        pipe.enable_model_cpu_offload()
+    else:
+        pipe.to("cuda")
     sample_rate = pipe.audio_sample_rate
     kwargs = dict(prompt=a.prompt, height=height, width=width, num_frames=121, num_inference_steps=10,
                   guidance_scale=1.0, generator=torch.Generator("cuda").manual_seed(a.seed))

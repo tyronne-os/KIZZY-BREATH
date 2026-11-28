@@ -85,43 +85,47 @@ nohup /opt/kizzy/start.sh &
 `;
 }
 
-/* Money goes on two things: how she sounds (Kizzy) and how TJ looks on screen (Beryl Vanity). */
+/* Money goes on two things: how she sounds (Kizzy) and how TJ looks on screen (Kizzy Vanity). */
 export const VOICE = {
   tag: TAG, state: 'vultr-live.json', label: 'kizzy-live', stopWords: 'stop Kizzy Live', planKey: 'a16', needsToken: true,
   localPort: LOCAL_PORT, remotePort: 8001, idleMin: IDLE_MIN, outDirs: ['/root/kizzy-out', '/root/SwarmUI/Output'],
   userData: ({ key, root }) => cloudInit({ key, throatSource: fs.readFileSync(path.join(root, 'kaggle', 'throat.py'), 'utf8') }),
 };
 export const VANITY_PORT = 18188;
+/* Owner's cap: no GPU over this per hour. */
+export const CAP_HOURLY = 0.8;
 export function vanityInit() {
   return `#!/bin/bash
 exec >> /var/log/vanity.log 2>&1
-mkdir -p /var/lib/storyville /root/kizzy-out
+mkdir -p /var/lib/storyville
 say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
 trap 'say "failed: see /var/log/vanity.log"' ERR
 set -e
 say "installing packages"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq git python3-venv rsync ffmpeg
+export DEBIAN_FRONTEND=noninteractive HOME=/root
+apt-get update -qq && apt-get install -y -qq git python3-full python3-pip python3-venv rsync ffmpeg wget
 nvidia-smi
-say "installing ComfyUI"
-git clone -q --depth 1 https://github.com/comfyanonymous/ComfyUI /opt/comfy
-python3 -m venv /opt/comfyenv
-/opt/comfyenv/bin/pip install -q --upgrade pip
-/opt/comfyenv/bin/pip install -q torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
-/opt/comfyenv/bin/pip install -q -r /opt/comfy/requirements.txt
-say "starting the studio engine"
-nohup /opt/comfyenv/bin/python /opt/comfy/main.py --listen 127.0.0.1 --port 8188 --output-directory /root/kizzy-out > /var/log/comfy.log 2>&1 &
-for i in $(seq 1 200); do (echo > /dev/tcp/127.0.0.1/8188) 2>/dev/null && break; sleep 3; done
-(echo > /dev/tcp/127.0.0.1/8188) 2>/dev/null
+say "installing SwarmUI"
+git clone -q --depth 1 https://github.com/mcmonkeyprojects/SwarmUI /root/SwarmUI
+cd /root/SwarmUI
+./launchtools/linux-dotnet-install.sh
+say "starting SwarmUI"
+nohup ./launch-linux.sh --launch_mode none --host 127.0.0.1 --port 7801 > /var/log/swarm.log 2>&1 &
+for i in $(seq 1 400); do (echo > /dev/tcp/127.0.0.1/7801) 2>/dev/null && break; sleep 3; done
+(echo > /dev/tcp/127.0.0.1/7801) 2>/dev/null
 say "ready"
 `;
 }
 export const VANITY = {
-  tag: 'beryl-gpu', state: 'vultr-vanity.json', label: 'beryl-vanity', stopWords: 'stop the Vanity server', planKey: 'l40s', needsToken: false,
-  localPort: VANITY_PORT, remotePort: 8188, idleMin: 20, outDirs: ['/root/kizzy-out'],
+  tag: 'beryl-gpu', state: 'vultr-vanity.json', label: 'beryl-vanity', stopWords: 'stop the Vanity server', planKey: 'a16', needsToken: false,
+  localPort: VANITY_PORT, remotePort: 7801, idleMin: 20, outDirs: ['/root/SwarmUI/Output'],
   userData: () => vanityInit(),
-  /* A render in the queue keeps the server alive. */
-  busy: async (f) => { try { const q = await (await f(`http://127.0.0.1:${VANITY_PORT}/queue`, { signal: AbortSignal.timeout(5000) })).json(); return !!(q.queue_running?.length || q.queue_pending?.length); } catch { return false; } },
+  /* A generation running or waiting in SwarmUI keeps the server alive. */
+  busy: async (f) => {
+    const call = async (route, body) => (await f(`http://127.0.0.1:${VANITY_PORT}/API/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) })).json();
+    try { const { session_id: id } = await call('GetNewSession', {}); const st = (await call('GetCurrentStatus', { session_id: id })).status; return (st?.live_gens || 0) + (st?.waiting_gens || 0) > 0; }
+    catch { return false; }
+  },
 };
 
 export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.homedir(), 'vault', 'renders'), fetchImpl = fetch, keyOf = () => byo.keyOf('vultr'), exec = sh, spawnImpl = spawn,
@@ -225,6 +229,7 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
     const planKey = chosen || wants.planKey;
     const plan = LIVE_PLANS[planKey];
     if (!plan) throw new Error('unknown plan');
+    if (plan.hourly > CAP_HOURLY) throw new Error(`${plan.label} is $${plan.hourly} an hour, over your $${CAP_HOURLY.toFixed(2)} cap`);
     if (K.needsToken && !fs.existsSync(tokenFile)) throw new Error(`save a read-only Hugging Face token in ${tokenFile} first: the voice model is gated`);
     busy = true;
     try {

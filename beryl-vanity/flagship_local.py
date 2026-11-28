@@ -20,7 +20,8 @@ from huggingface_hub import HfApi, get_token, hf_hub_download
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VAULT = os.environ.get("BERYL_VAULT", "AIBRUH/beryl-vanity-vault")
-PRICE_PER_HOUR = {"h200": 5.00, "rtx-pro-6000": 2.75, "a100-large": 2.50}
+PRICE_PER_HOUR = {"l4x1": 0.80, "h200": 5.00, "rtx-pro-6000": 2.75, "a100-large": 2.50}
+SMALL_CARDS = {"l4x1"}  # 24 GB or less: the job offloads to system memory
 DONE = {"COMPLETED"}
 FAILED = {"ERROR", "CANCELED", "CANCELLED", "DELETED"}
 
@@ -37,7 +38,7 @@ def main():
         raise ValueError("prompt required")
     if req.get("ratio") not in (None, "16:9", "9:16", "1:1"):
         raise ValueError("ratio must be 16:9, 9:16 or 1:1")
-    if req.get("flavor") not in (None, "h200", "rtx-pro-6000", "a100-large"):
+    if req.get("flavor") not in (None, "l4x1", "h200", "rtx-pro-6000", "a100-large"):
         raise ValueError("unsupported flavor")
     if req.get("image") and not os.path.isfile(req["image"]):
         raise ValueError("reference image not found")
@@ -45,13 +46,15 @@ def main():
     if not token:
         raise RuntimeError("not logged in: run `hf auth login` once on this machine")
     api = HfApi(token=token)
-    flavor = req.get("flavor") or os.environ.get("BERYL_FLAGSHIP_FLAVOR", "h200")
+    flavor = req.get("flavor") or os.environ.get("BERYL_FLAGSHIP_FLAVOR", "rtx-pro-6000")
     seed = int(req.get("seed", -1))
     seed = seed if seed >= 0 else random.randrange(2**31 - 1)
     clip_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     args = ["--id", clip_id, "--vault", VAULT, "--ratio", req.get("ratio") or "16:9", "--seed", str(seed),
             "--audio", str(int(req.get("audio", True))), "--upscale", str(int(req.get("upscale", True))),
             "--enhance", str(int(req.get("enhance", False))), "--grain", str(int(req.get("grain", 4)))]
+    if flavor in SMALL_CARDS:
+        args += ["--offload", "1"]
     if req.get("image"):
         api.upload_file(path_or_fileobj=req["image"], path_in_repo=f"inputs/{clip_id}.png", repo_id=VAULT,
                         repo_type="dataset", commit_message=f"beryl input {clip_id}")

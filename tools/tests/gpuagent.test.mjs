@@ -29,6 +29,6 @@ world['/plans'].plans.push({ id: 'vc2-1c-1gb', ram: 1024, monthly_cost: 5, hourl
 const c = await a.cpu();
 check('CPU report from live plans', c.tiers.length === 2 && c.tiers[0].cheapest.monthly === 5 && /cannot run live voice/.test(c.say));
 check('still only reads', calls.every((m) => m === 'GET'));
-a.setPolicy({ maxHourly: 2.5, monthly: 100 });
+a.setPolicy({ maxHourly: 0.8, monthly: 100 });
 const vr = await a.plan('beryl vanity render', 2);
-check('Vanity gets the 48 GB GPU', vr.vram === 48 && vr.rent && vr.cost === 3.34);
+check('Vanity starts on the smallest GPU, within the cap', vr.vram === 16 && vr.rent && vr.cost === 0.94 && /over your cap/.test(vr.say));
