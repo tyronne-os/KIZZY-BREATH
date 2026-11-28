@@ -14,12 +14,11 @@ field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev
 
 # 1. Rented servers first, while the app is still up to reach them.
 if curl -sf -o /dev/null --max-time 3 "$APP/api/health"; then
-  if curl -s --max-time 10 "$APP/api/tj-cpu" | grep -q '"up":true'; then
-    if [ -n "$DRY" ]; then note "Would destroy her GPU server."
-    else
-      gone=$(curl -s --max-time 200 -H 'content-type: application/json' -d '{"action":"stop","force":true}' "$APP/api/tj-cpu" | field "not d['up']")
-      [ "$gone" = True ] && note "Her GPU server is destroyed." || note "HER GPU SERVER IS STILL BILLING: destroy it in the Vultr console."
-    fi
+  # Every rented server, not only her brain.
+  if [ -n "$DRY" ]; then note "Would destroy every rented server."
+  else
+    said=$(curl -s --max-time 280 -X POST -H 'content-type: application/json' -d '{}' "$APP/api/bye" | field "d['say']")
+    note "${said:-RENTED SERVERS NOT CONFIRMED OFF: check console.vultr.com}"
   fi
   running=$(curl -s -m 100 "$APP/api/kaggle/power" | field "d['running']")
   if [ "$running" = True ]; then
@@ -38,6 +37,8 @@ if curl -sf -o /dev/null --max-time 3 "$APP/api/health"; then
   esac
 else
   note "Kizzy was already off, so Kaggle was not checked."
+  # With the app off, the rented servers are destroyed straight from here.
+  [ -n "$DRY" ] || note "$(timeout 280 node tools/bye.mjs 2>&1 | head -3)"
   left=$(timeout 40 node -e "import('./server/providers.mjs').then(async b=>{const r=await fetch('https://api.vultr.com/v2/instances',{headers:{authorization:'Bearer '+b.keyOf('vultr')}});console.log((await r.json()).instances.length)})" 2>/dev/null)
   case "$left" in
     0) note "Vultr: nothing billing." ;;

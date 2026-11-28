@@ -1,4 +1,11 @@
-# Pick up here (updated 2026-11-27)
+# Pick up here (updated 2026-11-28 12:50 CST)
+
+Everything built on 2026-11-28 is in `docs/KIZZY_OWNERS_MANUAL.md` (pages, estates, models, open items).
+Safety first: `node tools/bye.mjs` destroys every rented GPU and reports what Vultr shows.
+
+---
+
+## Older note (2026-11-27, superseded)
 
 Branch: `feat/beryl-studio-preview`. The current state, open items and test commands are at the top of
 [`beryl-vanity/HANDOFF.md`](../beryl-vanity/HANDOFF.md).

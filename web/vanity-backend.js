@@ -42,7 +42,7 @@
     }));
   }
 
-  function Node({ d, stage, info, big, onOpen, running }) {
+  function Node({ d, stage, info, big, onOpen, running, intake }) {
     const [name, desc, , , st, face, bgpos, tf] = d;
     const p = pos[name], isIn = name === 'Ingestion';
     const reached = stage >= st && !(info && info.running);
@@ -65,8 +65,10 @@
             : [
               video
                 ? h('video', { key: 'v', src: video, muted: true, loop: true, autoPlay: true, playsInline: true, controls: big, style: { ...media, inset: 0, width: '100%', height: '100%', objectFit: big ? 'contain' : 'cover' } })
-                : h('div', { key: 'i', style: { ...media, inset: '-6%', background: `url(${A}${face === 'C' ? 'close.jpg' : 'face.jpg'}) ${bgpos}/cover no-repeat`, transform: tf } }),
-              h('div', { key: 's', className: 'kvScan' }),
+                : intake
+                  ? h('img', { key: 'i', src: intake, alt: '', style: { ...media, inset: 0, width: '100%', height: '100%', objectFit: big ? 'contain' : 'cover' } })
+                  : h('div', { key: 'i', style: { position: 'absolute', inset: 0, background: 'transparent' } }), // clear until there is something real to show
+              video || intake ? h('div', { key: 's', className: 'kvScan' }) : null,
               h('div', { key: 'b', className: 'kvMono', style: { position: 'absolute', left: 8, bottom: 18, fontSize: 11, color: '#eafff3', background: 'rgba(0,0,0,.6)', padding: '3px 8px', borderRadius: 99 } },
                 info?.running ? 'RUNNING' : info ? '✓ DONE' : stage >= st ? 'IDLE' : 'QUEUED'),
               h('div', { key: 'p', style: { position: 'absolute', left: 8, right: 8, bottom: 8, height: 4, background: 'rgba(255,255,255,.25)', borderRadius: 9 } },
@@ -77,6 +79,8 @@
 
   const SEQUENCE = ['Ingestion', 'Safety Gate', 'Text Encoder', 'Orchestrator', 'JEV Inspector', 'Render', 'Post-Process'];
   const secs = (ms) => (ms == null ? '' : `${(ms / 1000).toFixed(1)} s`);
+  /* The estate picked in the studio (same page origin). */
+  const estate = () => { try { return localStorage.getItem('kv.estate'); } catch { return null; } };
 
   /* The launch sequence: where the run is, how long each step took, what it is doing and what to learn from it. */
   function Progress({ info, running, elapsed, percent, log, learn, tab, setTab, focus }) {
@@ -111,6 +115,7 @@
 
   function App() {
     const [scale, setScale] = useState(0.5);
+    const [left, setLeft] = useState(0);
     const [open, setOpen] = useState(false);
     const [stage, setStage] = useState(6);
     const [info, setInfo] = useState({});
@@ -129,6 +134,39 @@
     const [tab, setTab] = useState('now');
     const [focus, setFocus] = useState(null);
     const [outside, setOutside] = useState(null);
+    const [consent, setConsent] = useState(false);
+    const box = useRef(null);
+    /* The front screen of the studio shows what the cluster is given and what it makes. */
+    const front = (what) => { if (window.parent !== window) window.parent.postMessage({ ...{ kv: 'stage' }, ...what }, location.origin); };
+    /* The front studio and this lab mirror each other: what is there appears here, and the other way round. */
+    useEffect(() => {
+      if (window.parent === window) return undefined;
+      const hear = (ev) => {
+        if (ev.origin !== location.origin || ev.source !== window.parent || ev.data?.kv !== 'mirror') return;
+        const d = ev.data;
+        setImage(/^data:image\//.test(d.image || '') ? d.image : null);
+        setFile(d.image ? 'from the studio' : '');
+        setPrompt(String(d.prompt || ''));
+        setConsent(!!d.ok);
+        if (/^\/api\/diffusion\/view\//.test(d.clip || '')) setInfo((o) => ({ ...o, Render: { say: 'From the studio', frameUrl: d.clip } }));
+      };
+      addEventListener('message', hear);
+      front({ kv: 'ready' });
+      return () => removeEventListener('message', hear);
+    }, []);
+    const take = (f) => {
+      if (!f || !f.type.startsWith('image/')) return;
+      const fr = new FileReader();
+      fr.onload = () => { setImage(fr.result); setFile(f.name || 'pasted picture'); setInfo({}); setConsent(false); front({ image: fr.result }); };
+      fr.readAsDataURL(f);
+    };
+    useEffect(() => {
+      if (!open) return undefined;
+      box.current?.focus();
+      const paste = (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); take(f); } };
+      addEventListener('paste', paste);
+      return () => removeEventListener('paste', paste);
+    }, [open]);
     const embed = typeof location !== 'undefined' && /embed=1/.test(location.search);
     const teach = () => fetch('/api/kv/learn').then((r) => r.json()).then(setLearn).catch(() => {});
     useEffect(() => { teach(); }, []);
@@ -170,7 +208,7 @@
 
     useEffect(() => {
       let raf;
-      const fit = () => { const w = innerWidth, ht = innerHeight; if (!w || !ht) { raf = requestAnimationFrame(fit); return; } setScale(Math.max(0.1, Math.min(w / 2000, ht / 1250))); };
+      const fit = () => { const w = innerWidth, ht = innerHeight; if (!w || !ht) { raf = requestAnimationFrame(fit); return; } const k = Math.max(0.1, Math.min(w / 2000, ht / 1250)); setScale(k); setLeft(Math.max(0, (w - 2000 * k) / 2)); };
       fit(); addEventListener('resize', fit);
       const ro = new ResizeObserver(fit); ro.observe(document.documentElement);
       return () => { removeEventListener('resize', fit); ro.disconnect(); cancelAnimationFrame(raf); };
@@ -180,14 +218,15 @@
     useEffect(() => { const esc = (e) => { if (e.key === 'Escape') { setOpen(false); setPicked(null); } }; addEventListener('keydown', esc); return () => removeEventListener('keydown', esc); }, []);
 
     async function start() {
-      if (!prompt.trim() || running) return;
+      if (running) return;
+      if (!prompt.trim()) { setOpen(true); return; }
+      if (image && !consent) { setOpen(true); setLine('BACKEND · TICK THE BOX UNDER THE PICTURE'); return; }
       const wantsTop = tier === 'top' || /(\[\s*((kizzy )?(highclere|blenheim)|top|flagship|kandinsky pro)\s*\]|(^|\n)\s*(use|model|engine|tier)\s*[:=]?\s+(the\s+)?((kizzy )?(highclere|blenheim)|top|flagship|kandinsky pro)\b)/i.test(prompt);
-      const confirm = wantsTop ? window.confirm('Kizzy Highclere runs a paid GPU job. Start it?') : false;
-      if (wantsTop && !confirm) return;
+      const confirm = wantsTop; // it can only run on the server Hi Bebe already rented
       setOpen(false); setInfo({}); setLog([]); setElapsed(0); setFocus(null); setTab('now'); setStage(0); setRunning(true); setLine('BACKEND · PIPELINE RUNNING');
       abort.current = new AbortController();
       try {
-        const r = await fetch('/api/kv/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, image, tier, confirm }), signal: abort.current.signal });
+        const r = await fetch('/api/kv/run', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, image, tier: tier || { loft: 'floor', chateau: 'mid', highclere: 'top' }[estate()] || '', confirm, own: true, consent }), signal: abort.current.signal });
         if (!r.ok) throw new Error((await r.json()).error);
         const reader = r.body.getReader(), dec = new TextDecoder();
         let buf = '';
@@ -204,24 +243,18 @@
             if (ev.elapsed != null) setElapsed(ev.elapsed);
             if (!ev.heartbeat && ev.say) setLog((old) => [...old, { node: ev.node, say: ev.say, elapsed: ev.elapsed }]);
             if (ev.say) setLine(ev.say.toUpperCase().slice(0, 90));
-            if (ev.stage === 6) { load(); teach(); }
+            if (ev.stage === 6) { load(); teach(); if (ev.record?.file) front({ file: ev.record.file }); }
           }
         }
         setLine('BACKEND · RENDER COMPLETE');
       } catch (e) { setLine(`BACKEND · ${String(e.message).toUpperCase().slice(0, 100)}`); }
       setRunning(false);
     }
-    const pick = (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      const fr = new FileReader();
-      fr.onload = () => { setImage(fr.result); setFile(f.name); };
-      fr.readAsDataURL(f);
-    };
+    const pick = (e) => { take(e.target.files[0]); e.target.value = ''; };
     const [ix, iy] = centre('Ingestion');
 
     return h('div', { style: { width: '100vw', height: '100vh', overflow: 'hidden', background: `#07030f url(${A}canvas.jpg) center/cover`, color: '#eee' } },
-      h('div', { style: { position: 'relative', width: 2000, height: 1250, transformOrigin: '0 0', transform: `scale(${scale})` } },
+      h('div', { style: { position: 'relative', width: 2000, height: 1250, transformOrigin: '0 0', transform: `scale(${scale})`, marginLeft: left } },
         h('div', { style: { position: 'absolute', inset: 0, backgroundImage: 'radial-gradient(rgba(190,150,255,.18) 1px,transparent 1px)', backgroundSize: '32px 32px' } }),
         h('div', { style: { position: 'absolute', left: 32, top: 14, display: 'flex', alignItems: 'center', gap: 12, zIndex: 5 } },
           h('div', { className: 'kvK' }, 'K'),
@@ -239,8 +272,8 @@
         DEFS.map((d) => h('div', { key: d[0], onClick: d[0] === 'Ingestion' ? undefined : () => { setFocus(d[0]); setTab('now'); },
           onDragOver: d[0] === 'Ingestion' ? (e) => e.preventDefault() : undefined,
           onDrop: d[0] === 'Ingestion' ? (e) => { e.preventDefault(); const item = gallery.find((g) => g.file === e.dataTransfer.getData('text/plain')); if (item) reseed(item); } : undefined },
-          h(Node, { d, stage, info: info[d[0]], running, onOpen: () => setOpen(true) }))),
-        h('div', { onClick: () => { setFocus('Render'); setTab('now'); } }, h(Node, { d: RENDER, stage, info: info.Render, big: true, running })),
+          h(Node, { d, stage, info: info[d[0]], running, intake: image, onOpen: () => setOpen(true) }))),
+        h('div', { onClick: () => { setFocus('Render'); setTab('now'); } }, h(Node, { d: RENDER, stage, info: info.Render, big: true, running, intake: image })),
         h('div', { style: { position: 'absolute', left: 50, right: 60, bottom: 8, height: 66, display: 'flex', gap: 10, alignItems: 'center', overflowX: 'auto' } },
           h('div', { className: 'kvMono', style: { fontSize: 13, color: '#d9c8ff', whiteSpace: 'nowrap' } }, `SESSION GALLERY · ${gallery.length}`),
           gallery.map((g) => h('button', { key: g.file, className: 'kvThumb', title: `${g.prompt} (drag onto the gold node to continue it)`, onClick: () => setPicked(g), draggable: true, onDragStart: (e) => e.dataTransfer.setData('text/plain', g.file) },
@@ -257,11 +290,14 @@
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
                 h('div', { style: { fontSize: 22, fontWeight: 700, color: '#f6d77a', letterSpacing: '.06em' } }, 'INGESTION · TEXT OR IMAGE'),
                 h('button', { onClick: () => setOpen(false), 'aria-label': 'Close', style: { cursor: 'pointer', fontSize: 26, color: '#d9c8ff', background: 'none', border: 0 } }, '×')),
-              h('textarea', { placeholder: 'Describe the shot. Name the model if you want one: "use highclere", "[chateau]", "model: loft"', value: prompt, onChange: (e) => setPrompt(e.target.value), style: { height: 130, resize: 'none', borderRadius: 12, border: '1px solid rgba(246,215,122,.4)', background: '#160b2a', color: '#fff', padding: 14, font: "16px 'Geist',system-ui,sans-serif" } }),
+              h('textarea', { ref: box, placeholder: 'Paste your prompt (and a picture if you like), then press Enter. Shift+Enter for a new line.', value: prompt, onChange: (e) => { setPrompt(e.target.value); front({ prompt: e.target.value }); }, onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); start(); } }, style: { height: 130, resize: 'none', borderRadius: 12, border: '1px solid rgba(246,215,122,.4)', background: '#160b2a', color: '#fff', padding: 14, font: "16px 'Geist',system-ui,sans-serif" } }),
               h('label', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 110, borderRadius: 12, border: '1px dashed rgba(246,215,122,.6)', color: '#d9c8ff', cursor: 'pointer', fontSize: 15 } }, file ? `Image: ${file}` : 'Drop or choose an image (optional)', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onChange: pick, style: { display: 'none' } })),
+              image ? h('label', { style: { color: '#d9c8ff', fontSize: 14, display: 'flex', gap: 10, alignItems: 'center' } },
+                h('input', { type: 'checkbox', checked: consent, onChange: (e) => { setConsent(e.target.checked); front({ ok: e.target.checked }); } }), 'This picture is a synthetic character I made, or an adult who agreed to explicit use.') : null,
+              h('div', { style: { color: '#b9a8dd', fontSize: 13 } }, 'Renders only on your own estate server: press Hi Bebe in the studio first.'),
               h('label', { style: { color: '#d9c8ff', fontSize: 14, display: 'flex', gap: 10, alignItems: 'center' } }, 'Tier',
                 h('select', { value: tier, onChange: (e) => setTier(e.target.value), style: { background: '#160b2a', color: '#fff', borderRadius: 8, padding: '6px 10px' } },
-                  h('option', { value: '' }, 'As named in the prompt (Floor if none)'), h('option', { value: 'floor' }, 'Kizzy Loft · free, with sound'), h('option', { value: 'mid' }, 'Kizzy Château · free, needs an image'), h('option', { value: 'top' }, 'Kizzy Highclere · paid job'))),
+                  h('option', { value: '' }, `My estate · ${{ chateau: 'Kizzy Château', highclere: 'Kizzy Highclere' }[estate()] || 'Kizzy Loft'}`), h('option', { value: 'floor' }, 'Kizzy Loft'), h('option', { value: 'mid' }, 'Kizzy Château'), h('option', { value: 'top' }, 'Kizzy Highclere'))),
               h('button', { onClick: start, style: { cursor: 'pointer', border: 0, padding: 16, borderRadius: 12, fontWeight: 700, fontSize: 17, letterSpacing: '.14em', color: '#2a1a02', background: 'linear-gradient(100deg,#b8860b,#f6d77a 30%,#fff6cf 50%,#d4a017 75%,#b8860b)' } }, 'START DIFFUSION PIPELINE'))))));
   }
   ReactDOM.createRoot(document.getElementById('root')).render(h(App));

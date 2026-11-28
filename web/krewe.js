@@ -24,7 +24,7 @@
       [s ? `${s.plan} · $${s.hourly} an hour` : '', s?.up ? `about $${Number(s.spentUsd).toFixed(2)} so far` : 'nothing billing', s?.error]);
     const failed = (d?.events || []).filter((e) => !e.ok).length;
     return h('main', null,
-      h('header', null, h('h1', null, 'Kizzy ', h('em', null, 'Krewe'), ' · Observatory'), h('a', { href: '/', target: '_top' }, '⌂ Home')),
+      h('header', null, h('h1', null, 'Kizzy ', h('em', null, 'Krewe'), ' · Observatory'), h('a', { href: '/tj-team.html' }, 'TJ’s Studio Krewe →'), h('a', { href: '/', target: '_top' }, '⌂ Home')),
       error ? h('div', { className: 'warn', role: 'alert' }, `Cannot reach Kizzy: ${error}`) : null,
       !d ? h('p', null, 'Loading…') : h(React.Fragment, null,
         h('div', { className: 'grid' },

@@ -12,7 +12,7 @@ import fsp from 'node:fs/promises';
 const sh = promisify(execFile);
 /* Female voices only for now (TJ, 2026-11-28); men's are added later. */
 export const SPEAKERS = ['Serena', 'Vivian', 'Sohee', 'Ono_Anna'];
-const SEXUAL = /\b(sex|sexual\w*|erotic\w*|nude|naked|nipples?|breasts?|boobs?|tits?|pussy|cock|dick|penis|vagina|clit\w*|genitals?|orgasm\w*|climax\w*|moan\w*|thrust\w*|aroused|arousal|horny|fuck\w*|lick\w*|suck\w*|undress\w*|panties|lingerie|porn\w*|nsfw|seduc\w*|intimate|make love|made love)\b/i;
+const SEXUAL = /\b(sex|sexy|sexier|sext\w*|sexual\w*|erotic\w*|nude|naked|nipples?|breasts?|boobs?|tits?|pussy|cock|dick|penis|vagina|clit\w*|genitals?|orgasm\w*|climax\w*|moan\w*|thrust\w*|aroused|arousal|horny|fuck\w*|lick\w*|suck\w*|undress\w*|panties|lingerie|porn\w*|nsfw|seduc\w*|intimate|make love|made love)\b/i;
 const CHILD = /\b(child|children|childlike|child-like|childish|kid|kids|minor|underage|under-age|preteen|pre-teen|tween|teen|teens|teenage\w*|adolescent|schoolgirl|schoolboy|little (girl|boy)|young (girl|boy)|girlish|boyish|loli\w*|shota|infant|toddler|(1[0-7]|[1-9])[ -]?(year[ -]old|years old|yo)|aged? (1[0-7]|[1-9]))\b|萝莉|幼|儿童|少女/i;
 
 export function allowed({ text, instruct = '', kind, voice }) {

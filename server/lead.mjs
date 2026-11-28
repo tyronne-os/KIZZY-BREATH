@@ -170,8 +170,8 @@ export function parseStep(raw) {
   return null;
 }
 
-export async function lead({ task, self = '', root, krewe, send, signal = new AbortController().signal, complete = brainCall(root) }) {
-  const impl = leadTools({ root, krewe, signal, order: String(task).split('\n\n(Earlier')[0] });
+export async function lead({ task, authority, self = '', root, krewe, send, signal = new AbortController().signal, complete = brainCall(root) }) {
+  const impl = leadTools({ root, krewe, signal, order: String(authority ?? task).split('\n\n(Earlier')[0] });
   const messages = [{ role: 'system', content: SYSTEM(redact(await briefing(root))) + (self ? `\n\nWho you are:\n${redact(self)}` : '') }, { role: 'user', content: String(task).slice(0, 6000) }];
   const changed = new Set();
   let lastRun = null, brainAt = 0, bad = 0, said = false;

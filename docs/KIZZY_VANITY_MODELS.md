@@ -1,4 +1,4 @@
-# Kizzy Vanity: the models (updated 2026-11-28)
+# Kizzy Vanity (Kizzy Diffusion): the estates and their models (updated 2026-11-28 12:50 CST)
 
 | Name | Engine today | Cost | Sound | Largest frame | Use it for |
 |---|---|---|---|---|---|
@@ -18,6 +18,16 @@ Every shot is 5 seconds at 24 frames a second. Free renders stop at 30 seconds e
 Keep one clean, sharp portrait per character and start every shot from it. A render from words alone invents a new face.
 
 ## GPU rules
-- Loft: keep the free Hugging Face GPU option first. A rented GPU is only the fallback (not built for Loft).
+- Loft: its own A16 is built (estate bar, Hi Bebe, $0.47/h). The free Hugging Face Space remains for the left Render when
+  no server is up.
 - Highclere: paid, waits for confirm, capped at $3.50 an hour.
 - Other rented GPUs: capped at $0.80 an hour. Computer use and chat models stay on NVIDIA.
+
+## Own-server wiring (2026-11-28 12:50 CST)
+| Estate | Model id | Server |
+|---|---|---|
+| Loft | `kandinskylab/Kandinsky-6.0-Lite-distill-5s-Diffusers` @ `4c487e8` | A16, `/api/loft-gpu` |
+| Château | `Wan-AI/Wan2.2-I2V-A14B-Diffusers` | none yet |
+| Highclere | `kandinskylab/Kandinsky-6.0-Pro-distill-5s-Diffusers` + `Kandinsky-6.0-VSR-2.0-distilled2steps-Diffusers` | A100, `/api/highclere-gpu` |
+
+The table above describes the hosted routes; the estate bar and gold node use only the own servers.

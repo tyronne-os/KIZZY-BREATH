@@ -15,7 +15,7 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
 <!-- ═════════ top bar: brand · workspaces · engine ═════════ -->
 <header class="topbar">
   <button class="homebtn" id="homeBtn" title="Back to Kizzy" aria-label="Back to Kizzy">⌂ Home</button>
-  <a class="homebtn sitelink" href="/studio.html" target="_top" aria-current="page">Vanity</a><a class="homebtn sitelink" href="/holla.html" target="_top">Holla</a><a class="homebtn sitelink" href="/#utilities" target="_top">Utilities</a>
+  <a class="homebtn sitelink" href="/studio.html" target="_top" aria-current="page">Vanity</a><a class="homebtn sitelink" href="/holla.html" target="_top">Holla</a><a class="homebtn sitelink" href="/krewe.html" target="_top">Krewe</a><a class="homebtn sitelink" href="/#utilities" target="_top">Utilities</a>
   <div class="brand"><span class="bk">K</span>izzy&nbsp;<em>Vanity</em></div>
   <nav id="nav" aria-label="Studio">
     <button data-view="create" class="on">Generate</button>
@@ -24,8 +24,8 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
     <button data-gallery="1">Gallery</button>
     <button data-view="code">Code</button>
     <button data-invoices="1" id="invBtn">Invoices</button>
-    <button data-view="backend">Backend</button>
   </nav>
+  <button type="button" class="labbtn" id="labBtn" title="Into the backend: the node cluster">THE LAB</button>
   <div class="modes" role="group" aria-label="Engine">
     <button id="mStandard" aria-pressed="false" title="Wan 2.2 · free · silent · needs a reference">Kizzy Château</button>
     <button id="mLite" aria-pressed="true" title="Kandinsky 6 Lite · free · with sound">◆ Kizzy Loft</button>
@@ -196,6 +196,24 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
       </div>
       <div class="note" id="codeNote" role="status">HTML preview is sandboxed and single-file. For a running app, use the preview address bar.</div>
     </section>
+    <!-- the estate bar: pick, Hi Bebe, type, Enter -->
+    <div class="estate" id="estate">
+      <div class="erow">
+        <select id="eEstate" aria-label="Estate"><option value="loft">◆ Kizzy Loft</option><option value="chateau">Kizzy Château</option><option value="highclere">💎 Kizzy Highclere</option></select>
+        <span class="storyville-siren siren-off" id="eSiren" role="img" aria-label="TJ MODE off"><span class="siren-glow"></span><span class="siren-dome"><span class="siren-bulb"></span></span><span class="siren-ring"></span><span class="siren-base"></span><span class="siren-reflection"></span></span>
+        <span class="emode"><b>TJ MODE</b><span class="estat" id="eState" role="status">checking…</span></span>
+        <button type="button" class="go" id="eBebe">Hi Bebe</button>
+        <button type="button" class="go bye" id="eByeAll" hidden>Bye Bebe</button>
+        <span class="muted small" id="eHint"></span>
+      </div>
+      <div class="erow">
+        <label class="btn" id="ePicBtn"><span id="ePic">＋ Picture</span><input type="file" id="eFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+        <textarea id="eText" rows="2" aria-label="What happens" placeholder="What happens… (Enter renders · Shift+Enter new line · paste or drop a picture)"></textarea>
+        <button type="button" class="go" id="eSend">Render</button>
+      </div>
+      <label class="eok" id="eOkRow" hidden><input type="checkbox" id="eOk"> This picture is a synthetic character I made, or an adult who agreed to explicit use.</label>
+      <div class="note" id="eMsg" role="status"></div>
+    </div>
   </main>
 
   <!-- ═════════ right: this project's history ═════════ -->
@@ -280,6 +298,7 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
 <script src="studio.js"></script>
 <script src="gallery.js"></script>
 <script src="studio-ui.js"></script>
+<script src="estate-bar.js"></script>
 <script src="invoices.js"></script>
 <script src="history.js"></script>
 <script src="fullview.js"></script>

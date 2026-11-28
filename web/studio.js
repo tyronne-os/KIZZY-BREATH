@@ -168,7 +168,7 @@ $('#continueLast').onclick = guard('#note', async () => {
 for (const id of Object.keys(FIELDS)) $(`#${id}`).addEventListener('input', () => shareShot());
 
 /* ───────── views and mode ───────── */
-const TITLES = { create: 'What are we shooting today?', script: 'Script Studio', image: 'Image Edit', assets: 'Assets', code: 'Code', backend: 'Backend' };
+const TITLES = { create: 'What are we shooting today?', script: 'Script Studio', image: 'Image Edit', assets: 'Assets', code: 'Code', backend: 'The Lab' };
 function show(view) {
   S.view = view;
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === `v-${view}`));
@@ -235,14 +235,14 @@ function saveJobs() { store.set('beryl.jobs', S.jobs); }
 function drawJobs() {
   $('#jobs').replaceChildren(...Object.values(S.jobs).map((j) => el('div', { textContent: `${j.label} · ${j.done}/${j.total} shot${j.total > 1 ? 's' : ''}` })));
 }
-async function startRender(shots, noteId) {
+async function startRender(shots, noteId, extra = {}) {
   const ref = S.ref && !S.ref.startsWith('data:') ? await urlToDataUrl(S.ref) : S.ref;
   if (S.engine === 'standard' && !ref) throw new Error('Standard animates a reference image: add one, or switch to Lite.');
   const [width, height] = RATIO_WH[$('#ratio').value];
   const d = await api('/api/diffusion/long', 'POST', {
     prompt: shots[0], shots, seconds: shots.length * 5, project: S.projectId, engine: S.engine, mode: $('#filmMode').value,
     seed: Number($('#seed').value), width, height, audio: $('#audio').checked, upscale: $('#upscale').checked,
-    negative: $('#negative').value, refImages: ref ? [ref] : [],
+    negative: $('#negative').value, refImages: ref ? [ref] : [], ...window.estateOwn?.(), ...extra,
   });
   S.jobs[d.job] = { project: S.projectId, label: { flagship: 'Kizzy Highclere', lite: 'Kizzy Loft', standard: 'Kizzy Château' }[S.engine], done: 0, total: d.segments, saved: [] };
   saveJobs(); drawJobs(); watch(d.job);

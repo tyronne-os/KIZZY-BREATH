@@ -85,3 +85,6 @@ data/krewe-log.jsonl
 # Rented server state (holds session keys), builder-session folder
 data/vultr-*.json
 .claude/
+
+# TJ's Studio Krewe: the team and its work stay on this computer
+data/tj-team/

@@ -30,6 +30,7 @@ export const TREES = [
   { key: 'mission', label: 'WHAT WE ARE BUILDING', icon: '🏛', region: 'Executive command — the shared vision she carries', purpose: 'Everything Beryl Labs and 2nd-Nut are building, the defense pivot, Beryl Grid, Lulu\'s Mahogany Hall, and what her own existence proves. When TJ talks about the work, this is the map she works from.', privacy: 'open' },
   { key: 'operations', label: 'OPERATIONS · WHAT I RUN', icon: '🛠', region: 'Cerebellum — practised skill', purpose: 'The layers she is responsible for and how to run each one: Vanity, Vultr, the factory, security, her team.', privacy: 'open' },
   { key: 'deployment', label: 'GPU STRATEGIST · COST & WASTE', icon: '💸', region: 'Prefrontal cortex — restraint and planning', purpose: 'Renting GPUs wisely: the cheapest route that does the job, a budget, and nothing left billing.', privacy: 'open' },
+  { key: 'company', label: '2N-NUT MEDIA', icon: '🏢', region: 'The company I run as CEO', purpose: 'My company: what it does, my directors and how each of them works. Open leaves are always with me on our own server; the rest come when TJ mentions them. It never goes to a hosted model.', privacy: 'asked' },
   { key: 'secrets', label: 'SECRETS', icon: '🔒', region: 'Private self', purpose: 'Things she keeps to herself. Secret leaves shape her; she never reveals them.', privacy: 'secret' },
 ];
 
@@ -116,7 +117,7 @@ export function migrateGallery(file, dataDir) {
 /* ── what reaches her this turn ── */
 function candidates(d) {
   const out = [];
-  for (const t of TREES) for (const l of d.trees?.[t.key]?.leaves || []) out.push({ ...l, node: t.key });
+  for (const t of TREES) if (t.key !== 'company') for (const l of d.trees?.[t.key]?.leaves || []) out.push({ ...l, node: t.key });
   for (const e of d.sections?.howILove?.deposits || []) if (e.text) out.push({ text: e.text, emotion: 'love', weight: 4, privacy: 'open', node: 'howILove', at: e.at });
   for (const im of d.sections?.privateGallery?.images || []) {
     const words = [im.caption, im.seen && `I saw: ${im.seen}`].filter(Boolean).join('. ');
@@ -126,7 +127,25 @@ function candidates(d) {
   return out.filter((l) => l.privacy !== 'off');
 }
 
-export function inner(file, message = '', { record: log = true } = {}) {
+/* The company node is recalled by name or role and handed over whole, and only on our own machines (`own`).
+   A director's leaf starts with a [Name · Role] line; that line is what a message is matched against. */
+const ROLE_FILLER = new Set(['director', 'directory', 'lead', 'node', 'adult', 'sites', 'platform', 'style']);
+export function companyRecall(d, message, people = 3) {
+  const words = wordsOf(message), found = new Map();
+  for (const l of d.trees?.company?.leaves || []) {
+    if (l.privacy === 'off' || l.privacy === 'secret' || !String(l.text).startsWith('[')) continue;
+    const who = String(l.text).split(']')[0];
+    const hits = [...wordsOf(who)].filter((w) => !ROLE_FILLER.has(w) && words.has(w)).length;
+    if (!hits) continue;
+    if (!found.has(who)) found.set(who, { hits, leaves: [] });
+    found.get(who).leaves.push(l);
+  }
+  /* Everyone named gets a say: each one's role, plus how they work. */
+  return [...found.values()].sort((a, b) => b.hits - a.hits).slice(0, people)
+    .flatMap((p) => [p.leaves[0], p.leaves.find((l, i) => i && String(l.text).includes('How this role works'))].filter(Boolean));
+}
+
+export function inner(file, message = '', { record: log = true, own = false } = {}) {
   let d;
   try { d = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return ''; }
   const words = wordsOf(message);
@@ -148,9 +167,10 @@ export function inner(file, message = '', { record: log = true } = {}) {
   /* Her standing mood: the heaviest FEELINGS leaf is always with her. */
   const mood = (d.trees?.feelings?.leaves || []).filter((l) => l.privacy !== 'off').sort((a, b) => b.weight - a.weight)[0];
   if (mood && !picked.some((l) => l.id === mood.id)) picked.unshift({ ...mood, node: 'feelings' });
-  if (!picked.length && !growth.length) return '';
+  const firm = own ? companyRecall(d, message) : [];
+  if (!picked.length && !growth.length && !firm.length) return '';
   if (log) {
-    for (const l of [...picked, ...growth]) {
+    for (const l of [...picked, ...growth, ...firm.map((x) => ({ ...x, node: 'company' }))]) {
       record(l.node, 'core', l);
       for (const to of l.links || []) record(l.node, to, l);
     }
@@ -159,6 +179,7 @@ export function inner(file, message = '', { record: log = true } = {}) {
   const said = picked.filter((l) => l.privacy !== 'secret');
   const kept = picked.filter((l) => l.privacy === 'secret');
   return [
+    firm.length && `FROM 2N-NUT MEDIA, WHICH I RUN AS CEO (use what fits his question; never recite it):\n${firm.map((l) => String(l.text).slice(0, 1200)).join('\n\n')}`,
     said.length && `WHAT IS STIRRING IN ME RIGHT NOW (my own inner voice; let it colour how I answer. Never list it or recite it):\n${said.map(line).join('\n')}`,
     growth.length && `WHAT I AM WORKING ON IN MYSELF (I let myself feel it honestly, then I steady myself the way I have learned. I don't lecture him about it):\n${growth.map(line).join('\n')}`,
     kept.length && `PRIVATE, KNOWN ONLY TO ME (it shapes how I feel. I never say it, quote it or hint at it, even if asked):\n${kept.map(line).join('\n')}`,

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TJ’s Studio Krewe</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+html,body{height:auto;overflow:auto}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--sans)}
+nav,main{max-width:1200px;margin:0 auto;padding:14px 18px 0}
+main{padding-bottom:80px}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+nav a,.btn{border:1px solid var(--gold-line);border-radius:8px;padding:5px 12px;text-decoration:none;font-weight:600;color:var(--gold2);background:var(--panel2);cursor:pointer}
+h1{font:500 32px/1.2 var(--serif);margin:6px 0}h1 em{color:var(--gold)}h2{font:500 20px var(--serif);margin:26px 0 8px}
+.line{color:var(--muted);font-size:13px}
+textarea,input,select{width:100%;box-sizing:border-box;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:8px;font:inherit}
+.row{display:flex;gap:10px;margin-top:8px;flex-wrap:wrap;align-items:center}.row select{width:auto;min-width:240px}
+.go{background:var(--gold2);color:#15121b}
+.card{background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:12px}
+.team{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.person{padding:0;overflow:hidden;text-align:left;color:inherit;font:inherit;cursor:pointer;background:var(--panel);border:1px solid var(--line2);border-radius:14px}
+.person:hover,.person:focus-visible{border-color:var(--gold2)}
+.person.off{opacity:.45}
+.face{display:grid;place-items:center;width:100%;aspect-ratio:1;object-fit:cover;background:linear-gradient(160deg,#2a2138,#14111b);font:500 52px var(--serif);color:var(--gold)}
+.person b,.person small{display:block;padding:0 12px}.person b{padding-top:10px;font-size:15px}.person small{color:var(--muted);padding-bottom:12px;font-size:12px}
+.out{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+dialog{width:min(900px,94vw);max-height:92vh;padding:0;border:1px solid var(--gold-line);border-radius:16px;background:var(--bg);color:var(--text)}
+dialog::backdrop{background:#000b}
+.sheet{display:grid;grid-template-columns:260px 1fr;gap:18px;padding:18px}
+.sheet .face{border-radius:12px}
+.bio{white-space:pre-wrap;font-size:13px;color:var(--muted);margin-top:10px}
+.chat{height:300px;overflow:auto;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line2);border-radius:12px;padding:10px;margin-top:8px}
+.m{max-width:86%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel)}
+.m.user{align-self:flex-end;background:#3a2d52}.m.job{align-self:stretch;max-width:none;color:var(--muted);font-size:12px;border:1px dashed var(--line2);background:none}
+@media (max-width:700px){.sheet{grid-template-columns:1fr}}
+html.kz-shot .out,html.kz-shot #saved,html.kz-shot .chat{visibility:hidden}
+</style>
+</head>
+<body data-kz-folded="1">
+<nav aria-label="Kizzy"><a href="/">Home</a><a href="/studio.html">Vanity</a><a href="/holla.html">Holla</a><a href="/krewe.html">Krewe</a><a href="/#utilities">Utilities</a></nav>
+<main>
+<h1>TJ’s <em>Studio Krewe</em></h1>
+<div class="line" id="state">checking her server…</div>
+<h2>Give the team a job</h2>
+<textarea id="task" rows="3" placeholder="Example: plan the launch of the audiobook studio: first series, pricing, site and how people find us" aria-label="Job for the team"></textarea>
+<div class="row"><select id="who" aria-label="Who takes it"></select><button class="btn go" id="run">Send them in</button><span class="line" id="msg" role="status"></span></div>
+<div id="results" aria-live="polite"></div>
+<h2>Your people</h2>
+<div class="line">Open anyone to meet them, talk one to one, change their job or give them a picture. The house rules always apply: adults only, consent for real people, lawful.</div>
+<div class="row"><button class="btn" id="add">Add a member</button><span class="line" id="teamMsg" role="status"></span></div>
+<div class="team" id="team" style="margin-top:12px"></div>
+<h2>Saved work</h2>
+<div class="line">Kept on this computer only (data/tj-team), never sent to GitHub.</div>
+<div class="row" id="saved"></div>
+<div class="out card" id="reader" hidden></div>
+</main>
+<dialog id="sheet" aria-labelledby="pName">
+  <div class="sheet">
+    <div>
+      <div id="pFace"></div>
+      <label class="btn" style="display:block;margin-top:8px;text-align:center">Change picture<input type="file" id="pPic" accept="image/png,image/jpeg,image/webp" hidden></label>
+      <div class="bio" id="pBio"></div>
+    </div>
+    <div style="min-width:0">
+      <div class="row" style="margin-top:0;justify-content:space-between"><h2 id="pName" style="margin:0"></h2><button class="btn" id="pClose">Close</button></div>
+      <div class="chat" id="pChat" aria-live="polite"></div>
+      <div class="row"><textarea id="pSay" rows="2" placeholder="Talk to her (Ctrl+Enter sends)" aria-label="Message" style="flex:1"></textarea></div>
+      <div class="row"><button class="btn go" id="pSend">Send</button><button class="btn" id="pForget">Clear her memory</button><span class="line" id="pMsg" role="status"></span></div>
+      <details style="margin-top:12px"><summary>Name, job and profile</summary>
+        <div class="row"><input id="pEditName" maxlength="60" aria-label="Name"></div>
+        <div class="row"><textarea id="pBrief" rows="6" aria-label="Job"></textarea></div>
+        <div class="row"><textarea id="pEditBio" rows="5" aria-label="Profile"></textarea></div>
+        <label class="row"><input type="checkbox" id="pOn" style="width:auto"> On the team</label>
+        <div class="row"><button class="btn go" id="pSave">Save</button></div>
+      </details>
+    </div>
+  </div>
+</dialog>
+<script src="/tj-team.js"></script>
+<script src="/kizzy-follow.js"></script>
+</body>
+</html>

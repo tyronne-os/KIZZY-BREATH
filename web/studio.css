@@ -278,3 +278,46 @@ body[data-view=backend] .center{padding:0;grid-column:2}
 #backendFrame{flex:1;width:100%;border:0;background:#07030f}
 /* the shared menu: Home · Vanity · Holla · Utilities (2026-11-28 CST) */
 .sitelink{display:inline-block;text-decoration:none;border:1px solid var(--gold-line);border-radius:8px;margin-left:-8px}.sitelink[aria-current]{background:var(--gold2);color:#15121b}
+/* the estate bar under the screen (2026-11-28 CST) */
+.estate{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--gold-line);background:#0f0c16}
+.estate .erow{display:flex;gap:8px;align-items:center;min-width:0}
+.estate select{width:auto;font-weight:700;color:var(--gold2)}
+.estate textarea{flex:1;min-width:0;resize:none}
+.estate .go{white-space:nowrap;min-width:0}.estate .go.bye{background:#e0453a;color:#fff}.estate .go:disabled{opacity:.45;cursor:not-allowed}
+.emode{font:600 11px/1.25 system-ui;letter-spacing:.03em;white-space:nowrap;min-width:0}
+.estat{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+/* Home's TJ MODE siren, same rules as style.css (2026-11-28 CST): green ready, amber starting, red off */
+.storyville-siren{position:relative;display:inline-block;width:30px;height:38px;flex-shrink:0}
+.siren-glow{position:absolute;left:50%;top:2px;width:30px;height:30px;transform:translateX(-50%);border-radius:50%;filter:blur(8px);opacity:.85}
+.siren-dome{position:absolute;left:50%;top:2px;width:24px;height:22px;transform:translateX(-50%);border-radius:12px 12px 4px 4px;border:1px solid rgba(255,255,255,.45);box-shadow:inset 0 0 8px rgba(255,255,255,.6),inset 0 -4px 8px rgba(0,0,0,.25);overflow:hidden}
+.siren-bulb{position:absolute;left:50%;top:4px;width:8px;height:12px;transform:translateX(-50%);border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 0 8px rgba(255,255,255,.95)}
+.siren-ring{position:absolute;left:50%;top:23px;width:28px;height:5px;transform:translateX(-50%);border-radius:3px;background:linear-gradient(90deg,#777,#ddd 40%,#888)}
+.siren-base{position:absolute;left:50%;top:27px;width:26px;height:8px;transform:translateX(-50%);border-radius:0 0 4px 4px;background:linear-gradient(90deg,#2d263c,#555,#2d263c);box-shadow:inset 0 2px 2px rgba(255,255,255,.15)}
+.siren-reflection{position:absolute;left:50%;top:36px;width:20px;height:2px;transform:translateX(-50%);border-radius:50%;filter:blur(1px)}
+.storyville-siren.siren-off .siren-glow{background:#ff3b30}
+.storyville-siren.siren-off .siren-dome{background:linear-gradient(180deg,rgba(255,70,60,.75),rgba(150,10,10,.85));box-shadow:inset 0 0 8px rgba(255,150,150,.5),0 0 6px rgba(255,59,48,.5)}
+.storyville-siren.siren-off .siren-reflection{background:rgba(255,59,48,.35)}
+.storyville-siren.siren-on .siren-glow{background:#2bff5a;animation:sirenPulse 1.4s ease-in-out infinite}
+.storyville-siren.siren-on .siren-dome{background:linear-gradient(180deg,rgba(60,255,110,.75),rgba(10,150,45,.85));box-shadow:inset 0 0 8px rgba(200,255,210,.6),0 0 10px rgba(43,255,90,.7)}
+.storyville-siren.siren-on .siren-reflection{background:rgba(43,255,90,.4)}
+.storyville-siren.siren-warm .siren-glow{background:#ffb020;animation:sirenPulse 1s ease-in-out infinite}
+.storyville-siren.siren-warm .siren-dome{background:linear-gradient(180deg,rgba(255,190,60,.8),rgba(160,95,5,.85));box-shadow:inset 0 0 8px rgba(255,230,170,.6),0 0 10px rgba(255,176,32,.7)}
+.storyville-siren.siren-warm .siren-reflection{background:rgba(255,176,32,.4)}
+.storyville-siren.siren-fault .siren-glow{background:#ff3b30;animation:sirenPulse .6s ease-in-out infinite}
+.storyville-siren.siren-fault .siren-dome{background:linear-gradient(180deg,rgba(255,70,60,.9),rgba(150,10,10,.9))}
+.storyville-siren.siren-fault .siren-reflection{background:rgba(255,59,48,.45)}
+@keyframes sirenPulse{0%,100%{opacity:.55;filter:blur(8px)}50%{opacity:1;filter:blur(10px)}}
+@media (prefers-reduced-motion:reduce){.storyville-siren *{animation:none!important}}
+.estate #eHint{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eok{display:flex;gap:8px;font-size:12px;color:var(--muted)}
+.estate .note.bad{color:var(--danger)}
+body[data-view]:not([data-view="create"]):not([data-view="backend"]) .estate{display:none}
+/* Vanity (the diffusion canvas) gets the whole width, with the estate bar under it (2026-11-28 CST) */
+body[data-view="backend"] .params,body[data-view="backend"] .history,body[data-view="backend"] .showParams,body[data-view="backend"] .showHist,body[data-view="backend"] .ctitle{display:none!important}
+body[data-view="backend"] .work{grid-template-columns:minmax(0,1fr)!important}
+body[data-view="backend"] .center{grid-column:1/-1}
+body[data-view="backend"] #v-backend{flex:1;min-height:0;display:flex}
+body[data-view="backend"] #backendFrame{flex:1;width:100%;height:100%;border:0}
+.labbtn{align-self:center;white-space:nowrap;font-weight:800;letter-spacing:.14em;color:#2a1a02;border:0;border-radius:10px;padding:8px 16px;cursor:pointer;background:linear-gradient(100deg,#b8860b,#f6d77a 30%,#fff6cf 50%,#d4a017 72%,#f9e08f);box-shadow:0 0 18px rgba(255,200,70,.35)}
+/* narrow panes: the screen menu gets its own row instead of being squeezed away (2026-11-28 CST) */
+@media (max-width:1300px){.topbar{flex-wrap:wrap;height:auto;flex:0 0 auto;row-gap:0;padding-top:4px}#nav{order:10;flex:0 0 100%}#nav button{padding:7px 12px}}

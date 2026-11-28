@@ -81,7 +81,11 @@ html.kz-shot #kzf .log{visibility:hidden}`;
   }
   async function bebe(start) {
     if (start) { await setMode('tj'); await api('/api/tj-cpu', 'POST', { action: 'start', confirm: true, hours: 2 }); }
-    else { await api('/api/tj-cpu', 'POST', { action: 'stop', force: true }); await setMode('task'); }
+    else {
+      const d = await (await fetch('/api/bye', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json(); // every rented server
+      await setMode('task');
+      if (!d.ok) throw new Error(d.say || 'not confirmed: check console.vultr.com');
+    }
     await refresh();
   }
 
@@ -115,7 +119,7 @@ html.kz-shot #kzf .log{visibility:hidden}`;
     if (S.busy || !words) return;
     const t = words.toLowerCase().replace(/[.!?,]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (/^(hi|hey|hello) (bebe|baby)$/.test(t) && !S.server?.up) return bebe(true);
-    if (/^(bye )?bye (bebe|baby|babe|bibi)$/.test(t) && S.server?.up) return bebe(false);
+    if (/^(bye )?bye (bebe|baby|babe|bibi)$/.test(t)) return bebe(false);
     await load();
     const lane = S.mode;
     S.messages.push({ role: 'user', content: words, lane });

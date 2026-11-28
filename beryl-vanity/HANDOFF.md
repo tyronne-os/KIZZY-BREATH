@@ -6,6 +6,43 @@ Private repo. Keep this document private. It contains no keys or tokens; never a
 ---
 
 ## Pick up here (updated 2026-11-28 06:12 CST)
+**2026-11-28 12:50 CST · Saved to GitHub at TJ's request** (the "Not committed" notes below are now committed). Full picture: `docs/KIZZY_OWNERS_MANUAL.md`.
+Open: one finished estate clip, Vultr limit and adult-friendly host, Château server, 12 portraits, desktop screen mission, voice agent.
+
+**2026-11-28 12:32 CST · Bye Bebe audit:** every Bye (Home, typed/spoken, floating panel, Kizzy Live, Vanity, terminal) now destroys ALL rented GPUs (`/api/bye`, `server/bye.mjs`)
+and reports what Vultr shows. A Bye during creation waits and destroys. App off: `node tools/bye.mjs`. Tested in a hidden browser, real full Bye ran with nothing up. Not committed.
+
+**2026-11-28 12:26 CST · Vanity siren:** Home's TJ MODE siren (red off, amber starting, green ready) is in the estate bar.
+TJ stopped the Loft test render at about 12:26 (server destroyed, credit $244.54): no real clip through the estate path yet.
+
+**2026-11-28 12:15 CST · Vanity opens on the diffusion canvas:** `/studio.html` shows the node cluster full width with the estate bar; Generate is the next tab.
+Real Loft test render started 12:14 CST (own server, self-destroys). Not committed.
+
+**2026-11-28 12:13 CST · Vanity estate bar + gold node:** Hi Bebe per estate under the screen, own-server-only renders, clear cluster, Enter in the gold node.
+Fixed: the header Bye Bebe called a function that did not exist (never stopped her). Tested with a pretend server; no real render yet. Not committed.
+
+**2026-11-28 10:58 CST · Small brain test (Huihui Qwen3.5 9B on the A16, `brain: "small"`):** ready in 4 min; first words 1-9 s, full reply 8-42 s;
+sees pictures; recalled the code word but then repeated her previous answer; rambles and invents details. Keep Gemma 3 12B for talking.
+Server destroyed; about $0.48 used. Not committed.
+
+**2026-11-28 10:44 CST · Hands-free screen test passes:** `node tools/screen-test.mjs` (hidden Chrome, read-only). Reading 16 s, clicking 61 s.
+Weak spot: she is slow to notice a click already worked. TJ's real desktop test still not passed.
+
+**2026-11-28 10:40 CST · Screen test:** operator and checker ran on TJ's desktop, but the front window was the chat, not the page,
+so its count of 3 does not count. Added: one tab per address, repeat and 8-minute limits, `logs/mission.log`, NOT VISIBLE reply, Chrome new window.
+These last fixes are unit tested only; rerun with the page in front. Not committed.
+
+**2026-11-28 10:24 CST · Krewe missions:** "mission: …" or the Krewe page; Kizzy leads operator, checker, builder and the sealed thinker (`server/mission.mjs`).
+Tests pass; one live thinker-only mission worked. Screen operator not yet run live (TJ must approve screen sharing).
+Pending: render 12 Studio Krewe portraits after 11:00 CST (TJ). TJ's Studio Krewe (17 members, profiles, chat) not committed.
+
+**2026-11-28 10:15 CST · Neocortex node 2N-NUT MEDIA:** company tree (46 leaves) from TJ's staff papers, in local memory only.
+Open leaves join her own-server mind; director detail is recalled by name or role in TJ mode; never sent to hosted models.
+Backup: `data/secrets/neocortex-before-company.json`. Not committed.
+
+**2026-11-28 09:26 CST · TJ's Studio Krewe:** ten specialists at `/tj-team.html`, on TJ's own server only; TJ configures them.
+Unit tested, not yet run live. Details `docs/KIZZY_TJ_TEAM.md`. Krewe nav link added. Not committed.
+
 **2026-11-28 07:30 CST · HOLLA KIZZY saved.** Landing page: wave canvas on top, bring-in row with mic booth, Qwen chat playground
 (VoiceDesign, Base, CustomVoice; female voices only), lips-only stage, mixing board with real pitch, speed, tone and
 modulators, effects synthesizer, logo. Qwen voice server tested live earlier today (all three ways).

@@ -21,13 +21,31 @@ table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
 th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:500}
 .subject{max-width:420px;overflow-wrap:anywhere}.good{color:var(--ok)}.bad{color:var(--danger)}.warn{color:var(--danger);margin:10px 0}
 select,button{background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:5px 10px}
+.sitenav{display:flex;gap:8px;flex-wrap:wrap;max-width:1100px;margin:0 auto;padding:14px 18px 0}
+.sitenav a{border:1px solid var(--gold-line);border-radius:8px;padding:5px 12px;text-decoration:none;font-weight:600}
+.sitenav a[aria-current]{background:var(--gold2);color:#15121b}
+#mission{max-width:1100px;margin:14px auto 0;padding:0 18px}
+#mission textarea{width:100%;box-sizing:border-box;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:8px;font:inherit}
+#mlog{max-height:360px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.mline{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+.mline.order{border-color:var(--gold-line)}.mline.quiet{border:0;color:var(--muted);padding:0 10px}.mline.bad{border-color:var(--danger)}.mline.good{border-color:var(--ok)}.mline.ask{border:2px solid var(--gold2)}
+html.kz-shot #mlog{visibility:hidden}
 </style>
 </head>
 <body>
+<nav class="sitenav" aria-label="Kizzy"><a href="/">Home</a><a href="/studio.html">Vanity</a><a href="/holla.html">Holla</a><a href="/krewe.html" aria-current="page">Krewe</a><a href="/#utilities">Utilities</a></nav>
+<section id="mission" aria-label="Mission">
+<h2>Give Kizzy a mission</h2>
+<p class="line">Kizzy orders the Krewe: screen, checker, builder and thinker. Risky steps wait for your OK. Your desktop asks once to share the screen, and the top-bar indicator ends it at any time.</p>
+<textarea id="mgoal" rows="2" placeholder="Example: open the Holla page in my browser and tell me if the voice library shows three voices" aria-label="Goal"></textarea>
+<p><button id="mgo">Start mission</button> <button id="mstop">Stop</button></p>
+<div id="mlog" aria-live="polite"></div>
+</section>
 <div id="root"></div>
 <script src="/vendor/react.production.min.js"></script>
 <script src="/vendor/react-dom.production.min.js"></script>
 <script src="/krewe.js"></script>
+<script src="/krewe-mission.js"></script>
 <script src="/kizzy-follow.js"></script>
 </body>
 </html>

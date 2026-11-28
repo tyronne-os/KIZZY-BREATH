@@ -139,6 +139,15 @@
   }
 })();
 
+/* THE LAB is the way into the backend (the node cluster), and the way back out. */
+{
+  const button = document.getElementById('labBtn'), plain = show;
+  // eslint-disable-next-line no-global-assign
+  show = function (v) { plain(v); const inside = v === 'backend'; button.textContent = inside ? '◀ STUDIO' : 'THE LAB'; button.setAttribute('aria-pressed', String(inside)); };
+  button.onclick = () => show(S.view === 'backend' ? 'create' : 'backend');
+  if (location.hash === '#lab') show('backend');
+}
+
 /* Home: back to Kizzy. Inside her preview pane it closes the preview; in its own window it opens Kizzy. */
 document.getElementById('homeBtn')?.addEventListener('click', () => {
   try {

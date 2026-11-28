@@ -196,6 +196,8 @@
     $id('vcStart').disabled = true;
     state('Shutting down…');
     try {
+      const rented = await (await fetch('/api/bye', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json(); // Bye Bebe also destroys every rented server
+      if (!rented.ok) toast(rented.say || 'Rented servers not confirmed off: check console.vultr.com', 'err');
       let s = await j('/api/live/pause', {});
       for (let i = 0; i < 30 && !isOff(s); i++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -204,7 +206,7 @@
       if (!isOff(s)) throw new Error(`it still reports ${s.stage}`);
       redLamp(false);
       state('Off · GPU confirmed off');
-      toast('Bye Bebe. The GPU is off.', 'ok');
+      toast(`Bye Bebe. The voice GPU is off. ${rented.say || ''}`, 'ok');
     } catch (e) {
       /* Stay red: she may still be billing. Pressing again retries. */
       state('GPU NOT confirmed off · press again');

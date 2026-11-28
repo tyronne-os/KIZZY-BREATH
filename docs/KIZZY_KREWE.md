@@ -55,3 +55,23 @@ Note: the first version of the covering copied `data/` into the box's temporary 
 Passed: container starts; refuses calls without the token; answers and plans; runs commands inside its box (switched on 2026-11-28); `rea` and `cli-hub` run inside the container; system folders are read-only.
 Fixed: `cli-hub` could not write its folder.
 Not tested: a real "team … go" run with the Krewe.
+
+## Missions: Kizzy leads the Krewe on computer use (2026-11-28 10:24 CST)
+Say or type **"mission: …"**, or use the box on the Krewe page. Kizzy gives one order at a time, reads the report and
+decides the next (up to 14), and has the screen checked before she calls it done.
+
+| Member | Does | Gate |
+|---|---|---|
+| operator | works the screen | risky clicks, Enter and sends wait for "confirm"; never types passwords or keys |
+| checker | looks and answers | touches nothing |
+| builder | files and commands on this computer | delete and push only if TJ's own goal says so |
+| thinker | the sealed box | no screen, no private files |
+
+After anything has been read off the screen, every builder or thinker order waits for "confirm".
+Leader and screen models are NVIDIA's; the builder keeps its own brain list (`server/lead.mjs`). Stop: say "stop",
+press Stop, or use the orange indicator in the top bar. Code `server/mission.mjs`, test `node tools/tests/mission.test.mjs`.
+
+The screen agent only sees the window in front. Keep the app it should work on in front. A mission is logged to
+`logs/mission.log` (no pictures), stops after the same order three times, and ends after 8 minutes.
+
+2026-11-28 10:44 CST: hands-free test of the screen agent, nothing to approve: `node tools/screen-test.mjs`.

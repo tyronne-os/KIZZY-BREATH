@@ -460,7 +460,10 @@
       if (/^(confirm|confirmed|do it|go ahead)$/.test(t)) { const id = V.ask; V.ask = null; await post('/api/computer/approve', { id, ok: true }).catch(() => {}); return done('Confirmed.'); }
       if (/^(no|nope|cancel|don'?t|stop|skip)\b/.test(t)) { const id = V.ask; V.ask = null; await post('/api/computer/approve', { id, ok: false }).catch(() => {}); return done("Okay, I won't."); }
     }
-    if (V.run && /^(stop|cancel|abort|let go)( (the )?(computer|screen|task))?$/.test(t)) { V.run.abort(); return done('Hands off.'); }
+    if (V.run && /^(stop|cancel|abort|let go)( (the )?(computer|screen|task|mission))?$/.test(t)) { V.run.abort(); return done('Hands off.'); }
+    /* "mission: …" puts Kizzy in charge of the Krewe for one goal. */
+    const goal = text.match(/^(?:kizzy[,:]? )?(?:krewe )?mission[,:]\s*(.{4,})$/is);
+    if (goal) { if (V.run) return done('I am still on the last screen task. Say stop to end it.'); runScreen(goal[1], opts, '/api/mission', { goal: goal[1] }); return true; }
     const m = text.match(/^(?:computer|on (?:my|the) screen|use (?:my|the) (?:computer|screen)(?: to)?)[,:]?\s+(.+)$/i)
       || text.match(/^((?:double[- ]?click|right[- ]?click|click|scroll)\b.*)$/i);
     if (!m) return false;
@@ -468,12 +471,12 @@
     runScreen(m[1], opts);
     return true;
   }
-  async function runScreen(task, opts = {}) {
+  async function runScreen(task, opts = {}, url = '/api/computer', body = { task }) {
     V.run = new AbortController();
     const speakIt = (line) => (opts.silent ? caption(line, 8000) : say(line));
     caption('Looking at your screen…', 0); ui('thinking');
     try {
-      const r = await fetch('/api/computer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task }), signal: V.run.signal });
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: V.run.signal });
       const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
       for (;;) {
         const { done, value } = await reader.read();
@@ -485,9 +488,10 @@
           const ev = JSON.parse(part);
           if (ev.type === 'note') caption(ev.text, 0);
           if (ev.type === 'step') caption(`${ev.step}. ${ev.say || ev.action + ' ' + ev.target}`, 0);
+          if (ev.type === 'order') caption(`${ev.n}. ${ev.member}: ${ev.say || ev.order.slice(0, 120)}`, 0);
           if (ev.type === 'approve') { V.ask = ev.id; caption(`Say "confirm" to ${ev.what}, or "no".`, 0); speakIt(`I need your okay to ${ev.what}. Say confirm, or no.`); }
           if (ev.type === 'answer') speakIt(ev.text);
-          if (ev.type === 'error') speakIt(`Screen control problem: ${ev.text.slice(0, 120)}`);
+          if (ev.type === 'error') speakIt(`Screen control problem: ${String(ev.text || ev.message).slice(0, 120)}`);
         }
       }
     } catch (e) { if (e.name !== 'AbortError') speakIt(`Screen control problem: ${e.message}`); else caption('Stopped.', 3000); }
@@ -596,7 +600,7 @@
   const CHIPS = { 'welcome video': 0, 'portfolio portrait': 1, 'plan my day': 3 };
   /* Every section has a name Kizzy (and her team) can open. Add new pages here. */
   const SECTIONS = {
-    holla: 'page:/holla.html', 'voice studio': 'page:/holla.html', 'mixing room': 'page:/holla-mix.html',
+    holla: 'page:/holla.html', 'voice studio': 'page:/holla.html', 'mixing room': 'page:/holla-mix.html', 'studio team': 'page:/tj-team.html', 'studio krewe': 'page:/tj-team.html',
     home: 'home', 'kizzy builder': 'home',
     chat: '[data-chat-tab="chat"]', projects: '[data-chat-tab="projects"]', brain: '[data-chat-tab="brain"]', staff: '[data-chat-tab="staff"]', chats: '#chatsBtn',
     live: '[data-tab="dv"]', 'directors view': '[data-tab="dv"]', browser: '[data-tab="browser"]', files: '[data-tab="files"]', builder: '[data-tab="builder"]',
@@ -676,7 +680,7 @@
       try { const st = await (await fetch('/api/render-gpu')).json(); return done(st.up ? `Vanity server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Vanity server is off.'); } catch (e) { return done(e.message); }
     }
     if (/^(stop|destroy|shut down) (the )?(vanity|beryl)( vanity)? (server|gpu)$/.test(t)) {
-      try { await vgpu({ action: 'stop' }); return done('The Vanity server is destroyed.'); } catch (e) { return done(e.message); }
+      try { await vgpu({ action: 'stop', force: true }); return done('The Vanity server is destroyed.'); } catch (e) { return done(e.message); }
     }
     let fr = t.match(/^rate (?:the )?(?:last )?flagship(?: clip)?(?: at)? (\d+)(?: out of 10)?$/);
     if (fr) { try { await post('/api/flagship-trials', { score: Number(fr[1]) }); return done('Rated.'); } catch (e) { return done(e.message); } }
@@ -687,13 +691,13 @@
     if (HG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { HG.until = 0; try { await post('/api/highclere-gpu', { action: 'start', confirm: true, hours: 2 }); return done('The Highclere server is starting. First setup is long.'); } catch (e) { return done('It would not start: ' + e.message); } }
     if (HG.until > Date.now() && /^(no|nope|cancel)$/.test(t)) { HG.until = 0; return done('Nothing rented.'); }
     if (/^(kizzy )?highclere (server|gpu) status$/.test(t)) { try { const st = await (await fetch('/api/highclere-gpu')).json(); return done(st.up ? `Highclere server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Highclere server is off.'); } catch (e) { return done(e.message); } }
-    if (/^(stop|destroy|shut down) (the )?(kizzy )?highclere (server|gpu)$/.test(t)) { try { await post('/api/highclere-gpu', { action: 'stop' }); return done('The Highclere server is destroyed.'); } catch (e) { return done(e.message); } }
+    if (/^(stop|destroy|shut down) (the )?(kizzy )?highclere (server|gpu)$/.test(t)) { try { await post('/api/highclere-gpu', { action: 'stop', force: true }); return done('The Highclere server is destroyed.'); } catch (e) { return done(e.message); } }
     /* Kizzy Loft on Vultr: "start the loft server" quotes, "confirm" rents. */
     if (/^(start|rent|spin up) (the )?(kizzy )?loft (server|gpu)$/.test(t)) { LG.until = Date.now() + 60000; return done('The Loft server is the A16 at 47 cents an hour, 2 hours at most. Say confirm, or no.'); }
     if (LG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { LG.until = 0; try { await post('/api/loft-gpu', { action: 'start', confirm: true, hours: 2 }); return done('The Loft server is starting. First setup takes a while.'); } catch (e) { return done('It would not start: ' + e.message); } }
     if (LG.until > Date.now() && /^(no|nope|cancel)$/.test(t)) { LG.until = 0; return done('Nothing rented.'); }
     if (/^(kizzy )?loft (server|gpu) status$/.test(t)) { try { const st = await (await fetch('/api/loft-gpu')).json(); return done(st.up ? `Loft server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Loft server is off.'); } catch (e) { return done(e.message); } }
-    if (/^(stop|destroy|shut down) (the )?(kizzy )?loft (server|gpu)$/.test(t)) { try { await post('/api/loft-gpu', { action: 'stop' }); return done('The Loft server is destroyed.'); } catch (e) { return done(e.message); } }
+    if (/^(stop|destroy|shut down) (the )?(kizzy )?loft (server|gpu)$/.test(t)) { try { await post('/api/loft-gpu', { action: 'stop', force: true }); return done('The Loft server is destroyed.'); } catch (e) { return done(e.message); } }
     if (/^(cpu|cpu server) (report|research|options|plans)$|^research (the )?(vultr )?cpu.*$/.test(t)) {
       try { return done((await post('/api/strategist', { action: 'cpu' })).say); } catch (e) { return done('Strategist: ' + e.message); }
     }
@@ -871,15 +875,40 @@
     btn.title = st?.up ? 'Destroy her GPU server and go back to Task mode' : 'TJ mode on her GPU server: $0.47 an hour, 2 hours at most';
   }
   setInterval(() => { if (S.expert === 'task' && !document.hidden) localStorage.setItem(taskKey(), String(Number(localStorage.getItem(taskKey()) || 0) + 1)); meters(); }, 1000);
-  async function cpuRefresh() { try { CPU.st = await (await fetch('/api/tj-cpu')).json(); } catch { return; } meters(); }
+  /* A red Bye Bebe shows whenever ANY rented server is up, not only her brain. */
+  async function cpuRefresh() {
+    try { CPU.st = await (await fetch('/api/tj-cpu')).json(); } catch { return; }
+    meters();
+    try {
+      const others = (await (await fetch('/api/bye')).json()).up.filter((n) => n !== 'TJ brain');
+      let extra = cpuBar.querySelector('#kzByeAll');
+      if (!extra) {
+        extra = Object.assign(document.createElement('button'), { type: 'button', id: 'kzByeAll', className: 'btn' });
+        extra.style.cssText = 'background:#e0453a;color:#fff;border:0';
+        extra.onclick = () => cpuStop().catch((e) => toast(`STILL BILLING? ${e.message}`, 'err'));
+        cpuBar.querySelector('#kzCpuBtn').after(extra);
+      }
+      extra.hidden = !others.length || !!CPU.st?.up;
+      extra.textContent = `Bye Bebe · ${others.join(', ')}`;
+    } catch {}
+  }
   async function cpuStart() { await holdMode('tj'); toast('Renting her GPU server: $0.47 an hour, 2 hours at most. Wait for the green light.', 'ok'); await post('/api/tj-cpu', { action: 'start', confirm: true, hours: 2 }); await cpuRefresh(); }
+  /* Bye Bebe: destroy her server (force: stopping the money beats keeping files on it) and go back to Task mode. */
+  /* Bye Bebe destroys every rented server and says what Vultr shows afterwards (/api/bye). */
+  async function cpuStop() {
+    toast('Bye Bebe: destroying every rented server…', 'ok');
+    const d = await (await fetch('/api/bye', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
+    await holdMode('task'); await cpuRefresh();
+    if (!d.ok) throw new Error(d.say || d.error || 'not confirmed');
+    toast(d.say, 'ok');
+  }
   /* "hi bebe" / "bye bebe" (or baby), as the whole message, typed or spoken. A new server is made from the same
      setup every time; "bye" destroys it. Returns true when it handled the words. */
   window.kizzyBebe = (words) => {
     const t = String(words || '').toLowerCase().replace(/[.!?,]+/g, ' ').replace(/\s+/g, ' ').trim();
     const bye = /^(bye )?bye (bebe|baby|babe|bibi)$/.test(t), hi = /^(hi|hey|hello) (bebe|baby)$/.test(t);
     if (!bye && !hi) return false;
-    if (bye && CPU.st?.up) { cpuStop().then(() => toast('Her GPU server is destroyed.', 'ok')).catch((e) => toast(`STILL BILLING? ${e.message}`, 'err')); return true; }
+    if (bye) { cpuStop().catch((e) => toast(`STILL BILLING? ${e.message}`, 'err')); return true; } // always, even if this screen thinks nothing is up
     if (hi && !CPU.st?.up) { cpuStart().catch((e) => { toast(e.message, 'err'); cpuRefresh(); }); return true; }
     return false;
   };

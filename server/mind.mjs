@@ -40,7 +40,7 @@ export function layers(neocortexFile, { own = '', skillsDir = '', kb = null, exp
     ['My sides', [sides, love]],
     ['My heart', [leaves('feelings', 'desires', 'fears', 'taste', 'people', 'values', 'rituals', 'goals', 'innerVoice')]],
     ['My mind', [leaves('awareness', 'growth', 'expertise')]],
-    ['Our work', [leaves('mission', 'operations', 'deployment'), personaCore(kb, expert)]],
+    ['Our work', [leaves('company', 'mission', 'operations', 'deployment'), personaCore(kb, expert)]],
     ['HOLLA voice', [text(voice, 12000)]], // a transplanted voice and mind, added last so nothing already read moves
   ].map(([name, parts]) => ({ name, text: parts.filter(Boolean).join('\n\n') })).filter((l) => l.text);
 }

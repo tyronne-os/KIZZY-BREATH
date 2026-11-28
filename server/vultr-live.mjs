@@ -313,6 +313,11 @@ export const TJTALK = {
 export const TJBIG_BASE = 'hf.co/mradermacher/Huihui-Qwen3.5-27B-abliterated-GGUF:Q4_K_M';
 export const TJBIG = { ...TJCPU, planKey: 'a40', bootMin: 40, capHourly: 1.8, userData: ({ root }) => tjCpuInit(root, TJBIG_BASE) };
 
+/* The smaller brother of the big brain (TJ's test, 2026-11-28 CST): Huihui Qwen3.5 9B, 6.6 GB, on the usual A16.
+   Pulled from the author's own listing so the chat template comes with it. */
+export const TJSMALL_BASE = 'huihui_ai/qwen3.5-abliterated:9b';
+export const TJSMALL = { ...TJCPU, userData: ({ root }) => tjCpuInit(root, TJSMALL_BASE) };
+
 /* HOLLA's voice server: Qwen3-TTS (design, copy, ready-made) on our own A16, loopback only, through the tunnel. */
 export const HOLLAVOICE_PORT = 18870;
 export function hollaVoiceInit(root) {
@@ -528,8 +533,14 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
   }
 
   async function stop(why = 'you asked', { force = false } = {}) {
+    /* A Bye pressed while the server is still being created waits for it to exist, then destroys it. */
+    for (let i = 0; busy && i < 360; i++) await new Promise((ok) => setTimeout(ok, tickMs > 1000 ? 500 : 5));
     /* The session limit is the money cap, so it destroys even if the copy fails. Everything else waits for the files. */
-    try { await pullToVault(); }
+    try {
+      /* A forced stop never sits copying for long while the meter runs. */
+      let late;
+      await Promise.race([pullToVault(), ...(force ? [new Promise((_, no) => { late = setTimeout(() => no(new Error('copying took too long')), 60000); })] : [])]).finally(() => clearTimeout(late));
+    }
     catch (e) {
       if (!force && why !== 'session limit') {
         s.error = `Not destroyed: your files could not be copied home (${String(e.message).slice(0, 120)}). Say "destroy it anyway" to lose them.`;

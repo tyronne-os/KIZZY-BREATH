@@ -70,5 +70,7 @@ Mix a kept voice (mix saved with it) or open any recording. Tagline on both page
 `/holla.html` is now TJ's "Holla Kizzy" design (art in `web/assets/holla/`), wired to the real tools: Qwen speech,
 live mic on the wave and logo, five lips as voices, 16-band console + 10-band EQ + knobs on playback, sample drop to
 clone (permission box), and a **Library of Vices** grid (play, use, mix, clear for erotic, delete, search).
-Menu: Home · Vanity · Holla · Utilities. The previous page is `/holla-tools.html` (import form, booth, synthesizers).
+Menu: Home · Vanity · Holla · Utilities.
+2026-11-28 09:18 CST: Krewe added to the menu (Home · Vanity · Holla · Krewe · Utilities), also on the Krewe page and Home.
+The previous page is `/holla-tools.html` (import form, booth, synthesizers).
 Not built: "Deploy team" (phone agents). The design's TRAINING 72% was a mock; the bar now shows real progress steps.

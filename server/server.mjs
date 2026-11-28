@@ -22,12 +22,13 @@ import { throatRelay } from './throat-relay.mjs';
 import { lead as kizzyLead } from './lead.mjs';
 import { magpie } from './magpie.mjs';
 import { holla } from './holla.mjs';
-import { hollaVoice, SPEAKERS } from './hollavoice.mjs';
+import { hollaVoice, SPEAKERS, allowed } from './hollavoice.mjs';
 import { layers as mindLayers, compose, waker, publicSelf } from './mind.mjs';
 import { lockTJ, tjCfg, TJ_MODEL } from './tjlock.mjs';
 import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
 import { usage as usageLedger, SESSION } from './usage.mjs';
 import { planTeam } from './team.mjs';
+import { tjTeam } from './tjteam.mjs';
 import { claw } from './claw.mjs';
 import { manual as opsManual, seedOperations } from './opsbrain.mjs';
 import { staff } from './staff.mjs';
@@ -44,7 +45,7 @@ import { factory } from '../tools/factory.mjs';
 const factoryApi = factory();
 const clawApi = claw();
 const clawApiRef = () => clawApi;
-import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE, TJCPU, TJBIG, TJTALK_PORT, HOLLAVOICE } from './vultr-live.mjs';
+import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE, TJCPU, TJBIG, TJSMALL, TJTALK_PORT, HOLLAVOICE } from './vultr-live.mjs';
 import { talkBridge } from './tjtalk.mjs';
 let tjCpuInst = null;
 let hvGpuInst = null;
@@ -54,9 +55,12 @@ const hvSpeak = () => hollaVoice({
   transcribe: async (wav) => (await (await fetch(`http://127.0.0.1:${PORT}/api/stt`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav, signal: AbortSignal.timeout(90000) })).json()).text || '',
 });
 let hollaInst = null;
+/* TJ's Studio Krewe works only on TJ's own server; no laptop fallback (the big model would not fit here). */
+let tjTeamInst = null;
+const studioKrewe = () => (tjTeamInst ||= tjTeam({ dataDir: DATA, target: () => { const t = tjCpuInst?.status().ready ? tjCpuInst.target() : null; return t ? tjCfg(t.url) : null; }, touch: () => { tjCpuInst?.touch(); tjTalkedAt = Date.now(); } }));
 /* The voice library is the one her live voice already uses. */
 const hollaApi = () => (hollaInst ||= holla({ dataDir: DATA, live }));
-const tjServer = () => (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: settings.tjBrain === 'big' ? TJBIG : TJCPU, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (TJ)' }) }));
+const tjServer = () => (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: settings.tjBrain === 'big' ? TJBIG : settings.tjBrain === 'small' ? TJSMALL : TJCPU, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (TJ)' }) }));
 /* Instant Injection (server/mind.mjs): when her server connects she gets Who Am I at once, then the rest of herself a
    layer at a time over 15 minutes, read ahead only while nobody is talking. */
 let tjTalkedAt = 0, tjMindInst = null;
@@ -82,6 +86,8 @@ let highclereGpuInst = null;
 let vanityGpuInst = null;
 let loftGpuInst = null;
 import * as computerAgent from './computer.mjs';
+import { mission } from './mission.mjs';
+import { byeAll } from './bye.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
 import { localMemory, usesLocalMemory, localSkills, exampleTurns, captureMemory, liteSystem, persona, recentTurns, personaRecall, moments } from './local-memory.mjs';
@@ -1700,7 +1706,7 @@ async function withRecall(messages, expert) {
   const studied = ['task', 'tj'].includes(expert) ? await store.search(last.content).catch(() => '') : ''; // TJ too: her industry knowledge (stays on our machines)
   const becoming = ['kizzy', 'tj'].includes(expert) ? store.absorbed() : '';
   const pictures = ['kizzy', 'task', 'tj'].includes(expert) ? sight(DATA).recall(last.content) : '';
-  const stirring = ['kizzy', 'task', 'tj'].includes(expert) ? neo.inner(path.join(DATA, 'neocortex.json'), last.content) : '';
+  const stirring = ['kizzy', 'task', 'tj'].includes(expert) ? neo.inner(path.join(DATA, 'neocortex.json'), last.content, { own: expert === 'tj' }) : '';
   const navigator = ['kizzy', 'task', 'tj'].includes(expert)
     ? neo.navigator(path.join(DATA, 'neocortex.json'), messages, expert === 'task' || expert === 'tj' ? 'husband' : 'public') : '';
   const notes = [
@@ -1831,7 +1837,7 @@ function parseToolBlock(text) {
   return null;
 }
 
-let leadBusy = false;
+let leadBusy = false, missionBusy = false;
 async function runLead(res, task, shape, tail = []) {
   const stop = new AbortController();
   res.on('close', () => stop.abort());
@@ -2676,6 +2682,17 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req);
       const prompt = berylPrompt(b.prompt, 24 * 4000);
       if (!prompt) return json(res, 400, { ok: false, error: 'prompt required' });
+      const forbidden = allowed({ text: `${prompt}\n${Array.isArray(b.shots) ? b.shots.join('\n') : ''}` });
+      if (forbidden) return json(res, 400, { ok: false, error: forbidden });
+      /* "own": only this estate's own server may render it. No hosted Space or paid job is ever used instead. */
+      let ownGpu = null;
+      if (b.own === true) {
+        const engine = berylEngine(b);
+        ownGpu = engine === 'lite' ? loftGpuInst : engine === 'flagship' ? highclereGpuInst : null;
+        if (engine === 'standard') return json(res, 400, { ok: false, error: 'Kizzy Château has no server of its own yet.' });
+        if (!ownGpu?.status().ready || !ownGpu.target()) return json(res, 400, { ok: false, error: 'That estate’s server is not ready. Press Hi Bebe and wait for the green light.' });
+        if ((b.firstImage || b.refImages?.[0]) && b.consent !== true) return json(res, 400, { ok: false, error: 'Confirm the picture is a synthetic character or an adult who agreed.' });
+      }
       if (berylSpace) {
         /* Beryl long-form: a film is a run of 5 s shots, stitched locally with their audio.
            chain = each shot starts from the previous shot's last frame (continuous action, one after another);
@@ -2705,20 +2722,25 @@ const server = http.createServer(async (req, res) => {
         };
         LONG_JOBS.set(job.id, job);
         const renderShot = async (i, image) => {
+          if (ownGpu && !ownGpu.target()) throw new Error('your server is gone, so nothing was sent anywhere else');
           if (flagship) {
             const out = await berylFlagship({ prompt: shots[i], image, ratio, project: b.project, seed: seed + i, audio: b.audio !== false, upscale: b.upscale !== false });
             return { video: await fsp.readFile(out.video), lastFrame: await fsp.readFile(out.last_frame) };
           }
           if (engine === 'lite') {
-            const out = await hfClient(liteSpace).lite({ image, prompt: shots[i], ratio, seed: seed + i });
-            return { video: out.video, lastFrame: await berylLastFrame(out.video) };
+            /* A long render on our own card keeps the idle timer from destroying it halfway. */
+            const beat = loftUp ? setInterval(() => loftGpuInst?.touch(), 60000) : null;
+            try {
+              const out = await hfClient(ownGpu ? ownGpu.target().url : liteSpace).lite({ image, prompt: shots[i], ratio, seed: seed + i });
+              return { video: out.video, lastFrame: await berylLastFrame(out.video) };
+            } finally { clearInterval(beat); }
           }
           return hfClient(berylSpace).beryl({ image, prompt: shots[i], flagship: false, ratio, seconds: 5, seed: seed + i,
                                               negative: String(b.negative || ''), steps: 6 });
         };
         const keep = async (i, video) => {
           const f = await hfSave(`beryl_film_${job.id}_shot${String(i + 1).padStart(2, '0')}.mp4`, video);
-          if (!flagship) ledger.record({ service: engine === 'lite' ? 'Beryl Lite' : 'Beryl Standard', provider: 'Hugging Face ZeroGPU', what: shots[i].slice(0, 80), project: b.project, units: { shots: 1 } });
+          if (!flagship && !ownGpu) ledger.record({ service: engine === 'lite' ? 'Beryl Lite' : 'Beryl Standard', provider: 'Hugging Face ZeroGPU', what: shots[i].slice(0, 80), project: b.project, units: { shots: 1 } });
           recordMedia(f.name, { prompt: shots[i], engine, project: b.project });
           job.segments.push(f); job.done += 121; // completion order, so the previewer never sees a gap
           return path.join(ROOT, 'diffusion', 'outputs', f.name);
@@ -2750,7 +2772,7 @@ const server = http.createServer(async (req, res) => {
         })();
         return json(res, 202, { ok: true, job: job.id, frames: job.total, seconds: shots.length * 5, segments: shots.length,
                                 estimateHours: job.estimateHours, costUsd: job.costUsd, mode, engine: job.engine,
-                                where: flagship ? 'on Flagship, the Top tier GPU' : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
+                                where: ownGpu ? 'on your own server' : flagship ? 'on Flagship, the Top tier GPU' : engine === 'lite' ? 'on Beryl Lite (free, with sound)' : 'on Beryl Standard (ZeroGPU, free)' });
       }
       if (hfSpace) {
         /* Long clips = 5 s parts, each starting from the previous part's last frame. */
@@ -3911,7 +3933,7 @@ if (req.method === 'POST' && p === '/api/experts') {
       return json(res, 200, { ok: true,
         /* TJ mode on her own server gets her whole mind, so that is what the screen shows. */
         always: expert === 'tj' ? compose(mindLayers(file, { own: [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), skillsDir: path.join(ROOT, 'skills'), kb: PERSONA_KB }), 99) : liteSystem(file, expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB),
-        stirring: [neo.inner(file, q, { record: false }), neo.navigator(file, [], url.searchParams.get('audience') === 'public' ? 'public' : 'husband')].filter(Boolean).join('\n\n') || '(nothing in the trees fits that message)',
+        stirring: [neo.inner(file, q, { record: false, own: expert === 'tj' }), neo.navigator(file, [], url.searchParams.get('audience') === 'public' ? 'public' : 'husband')].filter(Boolean).join('\n\n') || '(nothing in the trees fits that message)',
         absorbed: sourceStore(DATA, ROOT).absorbed() || '(no books absorbed yet)' });
     }
     if (p === '/api/neocortex/upload' && req.method === 'POST') {
@@ -4669,6 +4691,29 @@ if (req.method === 'POST' && p === '/api/experts') {
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
 
+    /* Kizzy leads the Krewe on one goal (server/mission.mjs); one mission at a time. */
+    if (req.method === 'POST' && p === '/api/mission') {
+      const b = await body(req);
+      const stop = new AbortController();
+      res.on('close', () => stop.abort());
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+      /* Every mission leaves a trail (logs/mission.log, never pictures or keys) so a bad run can be explained. */
+      const trail = (o) => { try { fs.appendFileSync(path.join(ROOT, 'logs', 'mission.log'), `${JSON.stringify({ at: new Date().toLocaleString('sv-SE', { timeZone: 'America/Chicago' }), ...o }).slice(0, 900)}\n`, { mode: 0o600 }); } catch {} };
+      trail({ type: 'goal', goal: String(b.goal || '').slice(0, 300) });
+      res.on('close', () => { if (!res.writableFinished) trail({ type: 'stopped', why: 'the connection closed' }); });
+      const send = (o) => { trail(o); if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+      const off = ['write', 'shell'].filter((k) => settings.permissions?.[k] !== true);
+      if (off.length) send({ type: 'error', message: `Turn on the ${off.join(' and ')} permission in Settings, then ask again.` });
+      else if (missionBusy || leadBusy) send({ type: 'error', message: 'Kizzy is already working on a task. Stop it or wait.' });
+      else {
+        missionBusy = true;
+        try { await mission({ goal: b.goal, root: ROOT, send, signal: stop.signal, krewe: clawApiRef() }); }
+        catch (e) { send({ type: 'error', message: String(e.message || e) }); }
+        finally { missionBusy = false; }
+      }
+      return res.end();
+    }
+
     /* Computer use (server/computer.mjs): one spoken task, risky steps wait for "confirm". */
     if (req.method === 'POST' && p === '/api/computer/approve') {
       const b = await body(req);
@@ -4786,14 +4831,54 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 404, { ok: false, error: 'not found' });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.stderr || e.message || e).slice(-300) }); }
     }
+    if (p === '/api/tj-team' || p.startsWith('/api/tj-team/')) {
+      try {
+        const T = studioKrewe();
+        if (req.method === 'GET' && p === '/api/tj-team') return json(res, 200, { ok: true, ...T.state(), roles: T.roles().map((r) => ({ ...r, portrait: T.portrait(r.id)?.at || 0 })), work: T.work() });
+        if (req.method === 'GET' && p === '/api/tj-team/portrait') {
+          const pic = T.portrait(url.searchParams.get('id'));
+          if (!pic) return json(res, 404, { ok: false, error: 'no picture' });
+          res.writeHead(200, { 'content-type': pic.type, 'cache-control': 'no-cache' });
+          return fs.createReadStream(pic.file).pipe(res);
+        }
+        if (req.method === 'GET' && p === '/api/tj-team/member') return json(res, 200, { ok: true, memory: T.memory(url.searchParams.get('id')) });
+        if (req.method === 'GET' && p === '/api/tj-team/work') return json(res, 200, { ok: true, text: T.read(url.searchParams.get('name')) });
+        if (req.method !== 'POST') return json(res, 404, { ok: false, error: 'not found' });
+        const b = await body(req);
+        if (p === '/api/tj-team/save') return json(res, 200, { ok: true, roles: b.reset === true ? T.reset() : T.save(b.roles) });
+        if (p === '/api/tj-team/talk') return json(res, 200, { ok: true, reply: await T.talk(b) });
+        if (p === '/api/tj-team/forget') { T.forget(b.id); return json(res, 200, { ok: true }); }
+        if (p === '/api/tj-team/portrait') return json(res, 200, { ok: true, portrait: T.setPortrait(b.id, b.data).at });
+        if (p === '/api/tj-team/run') {
+          res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+          const send = (o) => { if (!res.writableEnded) res.write(`${JSON.stringify(o)}\n`); };
+          try { await T.run(b, send); } catch (e) { send({ type: 'error', message: String(e.message || e) }); }
+          return res.end();
+        }
+        return json(res, 404, { ok: false, error: 'not found' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    /* One Bye Bebe: every rented server, whatever screen asked (server/bye.mjs). */
+    if (p === '/api/bye') {
+      const guards = [
+        { name: 'TJ brain', G: tjServer() }, { name: 'HOLLA voice', G: hvServer() }, { name: 'Kizzy Live', G: kizzyLive() },
+        { name: 'Kizzy Loft', G: (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Loft)' }) })) },
+        { name: 'Kizzy Highclere', G: (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Highclere)' }) })) },
+        { name: 'Vanity server', G: (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Vanity)' }) })) },
+      ];
+      if (req.method === 'GET') return json(res, 200, { ok: true, up: guards.filter((g) => g.G.status().up).map((g) => g.name) });
+      if (req.method !== 'POST') return json(res, 404, { ok: false, error: 'not found' });
+      try { return json(res, 200, await byeAll({ guards })); }
+      catch (e) { return json(res, 500, { ok: false, say: `NOT CONFIRMED: ${String(e.message || e)}. Look at console.vultr.com now.` }); }
+    }
     if (p === '/api/tj-cpu') {
       let G = tjServer();
       try {
         if (req.method === 'GET') { const st = G.status(); const mind = st.up ? tjMind().state() : null; return json(res, 200, { ...st, mind, warming: !!st.ready && !mind?.layer }); }
         const b = await body(req);
         if (b.action === 'start') {
-          /* brain: 'big' is the A40 test; anything else is the usual one. Only changes while no server is up. */
-          const brain = b.brain === 'big' ? 'big' : 'usual';
+          /* brain: 'big' is the A40 test, 'small' the 9B on the A16; anything else is the usual one. Only changes while no server is up. */
+          const brain = ['big', 'small'].includes(b.brain) ? b.brain : 'usual';
           if (!G.status().up && brain !== (settings.tjBrain || 'usual')) { settings.tjBrain = brain; writeSettings(settings); tjCpuInst?.close?.(); tjCpuInst = null; G = tjServer(); }
           return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: brain === 'big' ? 'a40' : 'a16', hours: b.hours }));
         }
@@ -4962,7 +5047,7 @@ function liveStart(msg, voice, own = false) {
   if (felt) system += `\n\nHOW HE HAS BEEN LATELY (remember, do not recite):\n${felt}`;
   if (expert !== 'task') {
     const lastHeard = [...history].reverse().find((m) => m.role === 'user')?.content || '';
-    const stirring = [neo.inner(path.join(DATA, 'neocortex.json'), lastHeard), neo.navigator(path.join(DATA, 'neocortex.json'), [], 'husband')].filter(Boolean).join('\n\n');
+    const stirring = [neo.inner(path.join(DATA, 'neocortex.json'), lastHeard, { own: expert === 'tj' }), neo.navigator(path.join(DATA, 'neocortex.json'), [], 'husband')].filter(Boolean).join('\n\n');
     if (stirring) system += `\n\n${stirring}`;
     const becoming = sourceStore(DATA, ROOT).absorbed();
     if (becoming) system += `\n\nWho I have become from what I have read (never quote or name the books):\n${becoming}`;

@@ -94,7 +94,7 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
     return out && Number(out.score) >= 1 ? { score: Math.min(10, Number(out.score)), why: String(out.why || '').slice(0, 200) } : null;
   }
 
-  async function run({ prompt, image, tier, confirm }, emit, signal) {
+  async function run({ prompt, image, tier, confirm, own, consent }, emit, signal) {
     const began = Date.now();
     let mark = Date.now();
     const step = (stage, node, extra = {}) => { const ms = Date.now() - mark; mark = Date.now(); emit({ stage, node, ms, elapsed: Date.now() - began, ...extra }); };
@@ -111,24 +111,24 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
     step(1, 'Safety Gate', { say: 'Passed' }); stop();
 
     let found = [];
-    try { found = await search(text); step(1, 'Text Encoder', { say: found.length ? `Retrieved ${found.length} related notes` : 'Nothing related yet', retrieved: found.map((f) => ({ meta: f.meta, text: f.text.slice(0, 140) })) }); }
+    try { if (own) throw new Error('private run'); found = await search(text); step(1, 'Text Encoder', { say: found.length ? `Retrieved ${found.length} related notes` : 'Nothing related yet', retrieved: found.map((f) => ({ meta: f.meta, text: f.text.slice(0, 140) })) }); }
     catch (e) { step(1, 'Text Encoder', { say: `Retrieval skipped: ${e.message}` }); }
 
     /* Handoff only: the model named in the prompt (or picked in the box) renders. Nothing named means the free Floor. */
     const chosen = named.tier || (TIERS[tier] ? tier : 'floor');
     if (chosen === 'mid' && !image) throw new Error('Mid (Wan) animates a picture: add one, or name another model.');
-    if (chosen === 'top' && confirm !== true) throw new Error('Top is a paid job: confirm it to run.');
+    if (chosen === 'top' && confirm !== true && own !== true) throw new Error('Top is a paid job: confirm it to run.');
     const why = named.tier ? 'named in your prompt' : TIERS[tier] ? 'you picked it' : 'no model named, so the free one';
     step(2, 'Orchestrator', { say: `Handoff to ${chosen}: ${why}`, tier: chosen }); stop();
 
-    if (image) {
+    if (image && !own) {
       const r = await realness(image).catch(() => null);
       step(3, 'JEV Inspector', { say: r ? `Reference realness ${r.score}/10` : 'Could not score the reference', score: r?.score });
-    } else step(3, 'JEV Inspector', { say: 'No reference to inspect' });
+    } else step(3, 'JEV Inspector', { say: own && image ? 'Private run: your picture is not sent to anyone for scoring' : 'No reference to inspect' });
 
     const node = { floor: 'Kizzy Loft', mid: 'Kizzy Château', top: 'Kizzy Highclere' }[chosen];
     emit({ stage: 4, node, running: true, say: 'Rendering' });
-    const job = await call('POST', '/api/diffusion/long', { prompt: text, shots: [text], seconds: 5, engine: TIERS[chosen].engine, mode: 'cut', width: 1024, height: 576, audio: true, upscale: true, refImages: image ? [image] : [], project: 'default' });
+    const job = await call('POST', '/api/diffusion/long', { prompt: text, shots: [text], seconds: 5, engine: TIERS[chosen].engine, mode: 'cut', width: 1024, height: 576, audio: true, upscale: true, refImages: image ? [image] : [], own: own === true, consent: consent === true, project: 'default' });
     let state;
     /* A heartbeat while it renders: time so far against what this tier has really taken before. */
     const typical = stats().tiers[chosen]?.renderSeconds || null;
@@ -152,6 +152,7 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
     const png = path.join(dataDir, `kv-frame-${job.job}.png`);
     try {
       await sh('ffmpeg', ['-v', 'error', '-y', '-sseof', '-0.2', '-i', path.join(outputs, path.basename(file)), '-frames:v', '1', '-update', '1', png], { timeout: 60000 });
+      if (own) throw new Error('private run');
       const r = await realness(`data:image/png;base64,${fs.readFileSync(png).toString('base64')}`);
       score = r?.score ?? null; note = r?.why || '';
     } catch (e) { note = `Realness not scored: ${e.message}`.slice(0, 160); }
