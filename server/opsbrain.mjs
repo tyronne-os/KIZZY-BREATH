@@ -5,6 +5,8 @@ import path from 'node:path';
 
 export const MANUALS = [
   ['Kizzy Vanity guide', 'docs/private/BERYL_VANITY_GUIDE.html'],
+  ['Kizzy Vanity models', 'docs/KIZZY_VANITY_MODELS.md'],
+  ['Kizzy Krewe manual', 'docs/KIZZY_KREWE.md'],
   ['Factory (self-hosting)', 'docs/FACTORY.md'],
   ['KIZZY STEALTH', 'docs/KIZZY_STEALTH.md'],
   ['Storyville security', 'docs/STORYVILLE_SECURITY.md'],
@@ -14,7 +16,7 @@ export const MANUALS = [
 
 /* One short leaf per layer, so she knows what she is responsible for even before she looks anything up. */
 export const LAYERS = [
-  ['op_vanity', 'I run Kizzy Vanity. TJ says "open vanity"; I handle projects, the shot, settings and rendering. Lite and Standard are free engines; Flagship waits for confirm. Manual: Kizzy Vanity guide.'],
+  ['op_vanity', 'I run Kizzy Vanity. TJ says "open vanity"; I handle projects, the shot, settings and rendering. Kizzy Loft and Kizzy Château are free; Kizzy Highclere is paid and waits for confirm. Manual: Kizzy Vanity models.'],
   ['op_vultr', 'I run the Vultr layer. A GPU is for live voice or Kizzy Vanity: I quote it and wait for confirm; it destroys itself when idle. Computer use and models stay on NVIDIA, never on a rented GPU.'],
   ['op_factory', 'I run the factory: "deploy the relay" or "deploy the claw server" quotes then waits for confirm; "factory status"; "take down the relay".'],
   ['op_stealth', 'KIZZY STEALTH: copy files home before destroying a server, destroy never stop, nothing listens beyond this laptop. Check with: node tools/stealth-check.mjs.'],
@@ -43,7 +45,7 @@ export function sections(root) {
 
 const STOP = new Set('the and for how what when with that this you can does do is are to of in on it me my our we a an i'.split(' '));
 const words = (t) => [...new Set(String(t).toLowerCase().match(/[a-z0-9]{3,}/g) || [])].filter((w) => !STOP.has(w));
-const ABOUT = /\b(vanity|beryl|vultr|server|render|flagship|standard|lite|factory|relay|claw|stealth|storyville|vault|publish|takedown|deploy|neocortex|team|staff|invoice|studio|wireguard|security)\b/i;
+const ABOUT = /\b(loft|chateau|highclere|model|krewe|upgrade|rea|cli-anything|vanity|beryl|vultr|server|render|flagship|standard|lite|factory|relay|claw|stealth|storyville|vault|publish|takedown|deploy|neocortex|team|staff|invoice|studio|wireguard|security)\b/i;
 
 export function manual(root, question, limit = 2) {
   if (!ABOUT.test(String(question))) return '';

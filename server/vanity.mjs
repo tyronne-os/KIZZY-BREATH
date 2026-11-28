@@ -154,7 +154,7 @@ export function vanity({ dataDir, outputs, call, think, now = Date.now }) {
     if (shots.length > max) return `${shot.engine === 'flagship' ? 'Flagship' : 'The free engines'} stop at ${max * 5} seconds per render. Render ${max * 5}, then say "continue from the last frame".`;
     if (shot.engine === 'flagship' && !paid) {
       s.pending = { kind: 'flagship', script, until: now() + 60000, project: id };
-      return 'That runs a Flagship job on a rented GPU. Say confirm, or no.';
+      return 'Kizzy Highclere runs on a rented GPU. Say confirm, or no.';
     }
     const [width, height] = WH[shot.ratio];
     const ref = refData(shot.ref);
@@ -244,7 +244,7 @@ export function vanity({ dataDir, outputs, call, think, now = Date.now }) {
       const n = (NUM[m[1]] ?? Number(m[1])) * (m[2].startsWith('m') ? 60 : 1);
       set.seconds = fixLength(n); said.push(`${set.seconds} seconds`);
     }
-    if ((m = bare.match(/^(lite|light|standard|flagship)( mode| engine)?$/))) { set.engine = m[1] === 'light' ? 'lite' : m[1]; said.push(set.engine === 'flagship' ? 'Flagship' : `${set.engine}, free`); }
+    if ((m = bare.match(/^(?:kizzy )?(lite|light|standard|flagship|loft|ch[aâ]teau|highclere|blenheim)( mode| engine)?$/))) { set.engine = { light: 'lite', loft: 'lite', chateau: 'standard', 'château': 'standard', highclere: 'flagship', blenheim: 'flagship' }[m[1]] || m[1]; said.push({ lite: 'Kizzy Loft, free', standard: 'Kizzy Château, free', flagship: 'Kizzy Highclere' }[set.engine]); }
     if (/^(sound|audio) off$|^no (sound|audio)$/.test(t)) { set.audio = false; said.push('sound off'); }
     if (/^(sound|audio) on$|^with (sound|audio)$/.test(t)) { set.audio = true; said.push('sound on'); }
     if ((m = t.match(/^(?:1080p|upscale) (on|off)$/))) { set.upscale = m[1] === 'on'; said.push(`1080p ${m[1]}`); }

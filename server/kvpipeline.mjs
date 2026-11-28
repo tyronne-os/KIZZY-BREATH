@@ -19,16 +19,16 @@ export const STAGES = {
   'Text Encoder': { what: 'Turns your prompt into a vector and finds your most similar past shots and guide notes (the RAG).', learn: 'The matches show what you have already tried. Reuse the wording of high-realness shots.' },
   'Orchestrator': { what: 'Hands your shot to the model you named. It does not choose or rewrite.', learn: 'Nothing named means the free Floor.' },
   'JEV Inspector': { what: 'Scores how human the reference picture looks, 1 to 10.', learn: 'The reference sets face, wardrobe and set. A weak reference limits every frame after it.' },
-  'Floor Model': { what: 'Lite distill: text or picture to 5 seconds with sound, free.', learn: 'Draft here. One action per 5 seconds, and end with "Audio:".' },
-  'Mid Model': { what: 'Wan 2.2 animates your picture, free and silent.', learn: 'Describe movement, not looks: the picture already holds the looks.' },
-  'Top Model': { what: 'Kandinsky Pro with upscaling on a paid GPU job.', learn: 'Send only shots you have already proven on Floor.' },
+  'Kizzy Loft': { what: 'Lite distill: text or picture to 5 seconds with sound, free.', learn: 'Draft here. One action per 5 seconds, and end with "Audio:".' },
+  'Kizzy Château': { what: 'Wan 2.2 animates your picture, free and silent.', learn: 'Describe movement, not looks: the picture already holds the looks.' },
+  'Kizzy Highclere': { what: 'Kandinsky Pro with upscaling on a paid GPU job.', learn: 'Send only shots you have already proven on Floor.' },
   'Post-Process': { what: 'Takes the last frame and scores its realness.', learn: 'A clean, still last frame continues well; a blurred hand does not.' },
   'Render': { what: 'The finished clip, saved to your session.', learn: 'Drag a finished clip onto the gold node to continue from it.' },
 };
 export const TIERS = {
-  floor: { engine: 'lite', label: 'Floor · Lite distill · free, with sound' },
-  mid: { engine: 'standard', label: 'Mid · Wan 2.2 · free, needs a picture' },
-  top: { engine: 'flagship', label: 'Top · Kandinsky Pro · paid job' },
+  floor: { engine: 'lite', label: 'Kizzy Loft · Lite distill · free, with sound' },
+  mid: { engine: 'standard', label: 'Kizzy Château · Wan 2.2 · free, needs a picture' },
+  top: { engine: 'flagship', label: 'Kizzy Highclere · Kandinsky Pro · paid job' },
 };
 
 async function nvidiaEmbed(texts, type) {
@@ -44,13 +44,13 @@ const nvidiaAsk = (messages) => byo.complete('nvidia-enterprise', BRAIN, message
 
 /* TJ names the model in the prompt: "use flagship", "model: wan", "[lite]". The words naming it are removed and
    the rest reaches the diffusion model exactly as written. No helper model rewrites or re-chooses. */
-const NAMES = { floor: 'floor', lite: 'floor', mid: 'mid', standard: 'mid', wan: 'mid', top: 'top', flagship: 'top', 'kandinsky pro': 'top' };
-const NAMED = /(?:\[\s*(floor|lite|mid|standard|wan|top|flagship|kandinsky pro)\s*\]|(?:^|\n)\s*(?:use|model|engine|tier)\s*[:=]?\s+(?:the\s+)?(floor|lite|mid|standard|wan|top|flagship|kandinsky pro)(?:\s+model)?\b[.:,]?|(?:^|\n)\s*(?:model|engine|tier)\s*[:=]\s*(floor|lite|mid|standard|wan|top|flagship|kandinsky pro)\b[.:,]?)/i;
+const NAMES = { loft: 'floor', chateau: 'mid', 'château': 'mid', highclere: 'top', blenheim: 'top', floor: 'floor', lite: 'floor', mid: 'mid', standard: 'mid', wan: 'mid', top: 'top', flagship: 'top', 'kandinsky pro': 'top' };
+const NAMED = /(?:\[\s*((?:kizzy )?(?:loft|ch[aâ]teau|highclere|blenheim)|floor|lite|mid|standard|wan|top|flagship|kandinsky pro)\s*\]|(?:^|\n)\s*(?:use|model|engine|tier)\s*[:=]?\s+(?:the\s+)?((?:kizzy )?(?:loft|ch[aâ]teau|highclere|blenheim)|floor|lite|mid|standard|wan|top|flagship|kandinsky pro)(?:\s+model)?\b[.:,]?|(?:^|\n)\s*(?:model|engine|tier)\s*[:=]\s*((?:kizzy )?(?:loft|ch[aâ]teau|highclere|blenheim)|floor|lite|mid|standard|wan|top|flagship|kandinsky pro)\b[.:,]?)/i;
 export function modelIn(prompt) {
   const text = String(prompt || '');
   const m = NAMED.exec(text);
   if (!m) return { tier: null, text: text.trim() };
-  return { tier: NAMES[(m[1] || m[2] || m[3]).toLowerCase()], text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim() };
+  return { tier: NAMES[(m[1] || m[2] || m[3]).toLowerCase().replace(/^kizzy /, '')], text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim() };
 }
 
 const cos = (a, b) => { let d = 0, x = 0, y = 0; for (let i = 0; i < a.length; i++) { d += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; } return d / (Math.sqrt(x * y) || 1); };
@@ -126,7 +126,7 @@ export function kvPipeline({ dataDir, root, outputs, call, embed = nvidiaEmbed, 
       step(3, 'JEV Inspector', { say: r ? `Reference realness ${r.score}/10` : 'Could not score the reference', score: r?.score });
     } else step(3, 'JEV Inspector', { say: 'No reference to inspect' });
 
-    const node = { floor: 'Floor Model', mid: 'Mid Model', top: 'Top Model' }[chosen];
+    const node = { floor: 'Kizzy Loft', mid: 'Kizzy Château', top: 'Kizzy Highclere' }[chosen];
     emit({ stage: 4, node, running: true, say: 'Rendering' });
     const job = await call('POST', '/api/diffusion/long', { prompt: text, shots: [text], seconds: 5, engine: TIERS[chosen].engine, mode: 'cut', width: 1024, height: 576, audio: true, upscale: true, refImages: image ? [image] : [], project: 'default' });
     let state;

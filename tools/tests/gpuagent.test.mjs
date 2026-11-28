@@ -32,3 +32,5 @@ check('still only reads', calls.every((m) => m === 'GET'));
 a.setPolicy({ maxHourly: 0.8, monthly: 100 });
 const vr = await a.plan('beryl vanity render', 2);
 check('Vanity starts on the smallest GPU, within the cap', vr.vram === 16 && vr.rent && vr.cost === 0.94 && /over your cap/.test(vr.say));
+const lf = await a.plan('kizzy loft render');
+check('Loft keeps the free Hugging Face option', lf.job === 'loft' && lf.rent === false && /Hugging Face ZeroGPU/.test(lf.say));

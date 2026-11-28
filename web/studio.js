@@ -244,7 +244,7 @@ async function startRender(shots, noteId) {
     seed: Number($('#seed').value), width, height, audio: $('#audio').checked, upscale: $('#upscale').checked,
     negative: $('#negative').value, refImages: ref ? [ref] : [],
   });
-  S.jobs[d.job] = { project: S.projectId, label: { flagship: 'Flagship', lite: 'Lite', standard: 'Standard' }[S.engine], done: 0, total: d.segments, saved: [] };
+  S.jobs[d.job] = { project: S.projectId, label: { flagship: 'Kizzy Highclere', lite: 'Kizzy Loft', standard: 'Kizzy Château' }[S.engine], done: 0, total: d.segments, saved: [] };
   saveJobs(); drawJobs(); watch(d.job);
   say(noteId, `Rendering ${d.where || ''}. You can keep working; it lands in this project's assets.`);
 }

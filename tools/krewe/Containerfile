@@ -1,0 +1,12 @@
+# Kizzy Krewe: private OpenClaw with REA and CLI-Anything, pinned, as an ordinary user, nothing from the laptop inside.
+FROM docker.io/library/node:26-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git tini python3 python3-venv && rm -rf /var/lib/apt/lists/*
+# openclaw (MIT) and REA from its upstream, morluto/rea (MIT); look-alike repos exist, so keep this exact package
+RUN npm install -g --no-audit --no-fund openclaw@2026.11.10 rea-agents@6.10.1 && npm cache clean --force
+# CLI-Anything's package manager (HKUDS/CLI-Anything, Apache-2.0)
+RUN python3 -m venv /opt/clihub && /opt/clihub/bin/pip install --no-cache-dir cli-anything-hub==0.4.1 && ln -s /opt/clihub/bin/cli-hub /usr/local/bin/cli-hub && /opt/clihub/bin/pip freeze > /opt/clihub/installed.txt
+USER node
+ENV HOME=/home/node OPENCLAW_STATE_DIR=/home/node/state OPENCLAW_CONFIG_PATH=/home/node/state/openclaw.json
+RUN mkdir -p /home/node/state /home/node/work
+WORKDIR /home/node/work
+ENTRYPOINT ["tini", "--", "openclaw"]

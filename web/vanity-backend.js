@@ -12,16 +12,16 @@
   const DEFS = [
     ['Text Encoder', 'Embedding & retrieval', 0, 0, 1, 'F', '50% 30%', 'scale(1.25) rotate(-3deg)'],
     ['Orchestrator', 'Handoff to the named model', 1, 0, 2, 'F', '50% 55%', 'scale(1.15) rotate(-1deg)'],
-    ['Floor Model', 'Lite distill 3B · free today', 2, 0, 4, 'F', '50% 45%', 'scale(1.05)'],
+    ['Kizzy Loft', 'Lite distill 3B · free today', 2, 0, 4, 'F', '50% 45%', 'scale(1.05)'],
     ['JEV Inspector', 'Realness & quality check', 0, 1, 3, 'F', '60% 40%', 'scale(1.6) rotate(4deg)'],
     ['Ingestion', 'Text / image intake', 1, 1, 0],
-    ['Mid Model', 'INT8 Pro next · Wan today', 2, 1, 4, 'C', '50% 22%', 'scale(1.8) rotate(-2deg)'],
+    ['Kizzy Château', 'INT8 Pro next · Wan today', 2, 1, 4, 'C', '50% 22%', 'scale(1.8) rotate(-2deg)'],
     ['Safety Gate', 'Prompt screen', 0, 2, 1, 'F', '35% 45%', 'scale(1.4) rotate(2deg) scaleX(-1)'],
     ['Post-Process', 'Last frame & realness score', 1, 2, 5, 'C', '48% 30%', 'scale(1.15) rotate(-1deg) scaleX(-1)'],
-    ['Top Model', 'Pro distill · $2.75/h', 2, 2, 4, 'C', '50% 28%', 'scale(1.35) rotate(1.5deg)'],
+    ['Kizzy Highclere', 'Pro distill · $2.75/h', 2, 2, 4, 'C', '50% 28%', 'scale(1.35) rotate(1.5deg)'],
   ];
   const RENDER = ['Render', 'Final generation', 0, 0, 6, 'C', '50% 30%', 'none'];
-  const PAIRS = [['Ingestion', 'Text Encoder'], ['Safety Gate', 'Ingestion'], ['Text Encoder', 'Orchestrator'], ['Orchestrator', 'JEV Inspector'], ['JEV Inspector', 'Floor Model'], ['JEV Inspector', 'Mid Model'], ['JEV Inspector', 'Top Model'], ['Floor Model', 'Render'], ['Mid Model', 'Render'], ['Top Model', 'Render'], ['Top Model', 'Post-Process'], ['Post-Process', 'Render']];
+  const PAIRS = [['Ingestion', 'Text Encoder'], ['Safety Gate', 'Ingestion'], ['Text Encoder', 'Orchestrator'], ['Orchestrator', 'JEV Inspector'], ['JEV Inspector', 'Kizzy Loft'], ['JEV Inspector', 'Kizzy Château'], ['JEV Inspector', 'Kizzy Highclere'], ['Kizzy Loft', 'Render'], ['Kizzy Château', 'Render'], ['Kizzy Highclere', 'Render'], ['Kizzy Highclere', 'Post-Process'], ['Post-Process', 'Render']];
   const pos = Object.fromEntries([...DEFS.map((d) => [d[0], { x: BX + d[2] * (N + G), y: BY + d[3] * (N + G), w: N }]), ['Render', { x: RX, y: BY, w: RS }]]);
   const centre = (k) => [pos[k].x + pos[k].w / 2, pos[k].y + pos[k].w / 2];
   const time = (ms) => (ms == null ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -30,7 +30,7 @@
     const colors = ['#c9a5ff', '#a78bfa', '#e879f9', '#7dd3fc'];
     return h('svg', { width: 2000, height: 1250, style: { position: 'absolute', inset: 0, pointerEvents: 'none' } }, PAIRS.map(([a, b], i) => {
       const [x1, y1] = centre(a), [x2, y2] = centre(b);
-      const k = a === 'Post-Process' && b === 'Render' ? 0.15 : a === 'Top Model' && b === 'Post-Process' ? 0.15 : 0.08;
+      const k = a === 'Post-Process' && b === 'Render' ? 0.15 : a === 'Kizzy Highclere' && b === 'Post-Process' ? 0.15 : 0.08;
       const d = `M${x1} ${y1} Q${(x1 + x2) / 2 - (y2 - y1) * k} ${(y1 + y2) / 2 + (x2 - x1) * k} ${x2} ${y2}`;
       const c = a === 'Ingestion' || b === 'Ingestion' ? '#f6d77a' : colors[i % 4];
       const dur = `${2.4 + (i % 4) * 0.5}s`;
@@ -80,11 +80,11 @@
 
   /* The launch sequence: where the run is, how long each step took, what it is doing and what to learn from it. */
   function Progress({ info, running, elapsed, percent, log, learn, tab, setTab, focus }) {
-    const rendering = ['Floor Model', 'Mid Model', 'Top Model'].map((n) => info[n]).find(Boolean);
+    const rendering = ['Kizzy Loft', 'Kizzy Château', 'Kizzy Highclere'].map((n) => info[n]).find(Boolean);
     const stepInfo = (n) => (n === 'Render' ? rendering || info.Render : info[n]);
     const done = SEQUENCE.filter((n) => { const i = stepInfo(n); return i && !i.running; }).length;
     const pct = !Object.keys(info).length ? 0 : Math.round(((done + (rendering?.running ? (rendering.percent || 30) / 100 : 0)) / SEQUENCE.length) * 100);
-    const current = focus || SEQUENCE.map((n) => (n === 'Render' ? ['Floor Model', 'Mid Model', 'Top Model'].find((m) => info[m]) || 'Render' : n)).filter((n) => info[n]).pop() || 'Ingestion';
+    const current = focus || SEQUENCE.map((n) => (n === 'Render' ? ['Kizzy Loft', 'Kizzy Château', 'Kizzy Highclere'].find((m) => info[m]) || 'Render' : n)).filter((n) => info[n]).pop() || 'Ingestion';
     const stage = learn?.stages?.[current];
     const tabs = [['now', 'Launch sequence'], ['log', 'Live log'], ['learned', 'What we have learned']];
     return h('div', { className: 'kvPanel', style: { position: 'absolute', left: 840, top: 96, width: 1120, height: 180, zIndex: 7 } },
@@ -181,8 +181,8 @@
 
     async function start() {
       if (!prompt.trim() || running) return;
-      const wantsTop = tier === 'top' || /(\[\s*(top|flagship|kandinsky pro)\s*\]|(^|\n)\s*(use|model|engine|tier)\s*[:=]?\s+(the\s+)?(top|flagship|kandinsky pro)\b)/i.test(prompt);
-      const confirm = wantsTop ? window.confirm('The Top model runs a paid GPU job. Start it?') : false;
+      const wantsTop = tier === 'top' || /(\[\s*((kizzy )?(highclere|blenheim)|top|flagship|kandinsky pro)\s*\]|(^|\n)\s*(use|model|engine|tier)\s*[:=]?\s+(the\s+)?((kizzy )?(highclere|blenheim)|top|flagship|kandinsky pro)\b)/i.test(prompt);
+      const confirm = wantsTop ? window.confirm('Kizzy Highclere runs a paid GPU job. Start it?') : false;
       if (wantsTop && !confirm) return;
       setOpen(false); setInfo({}); setLog([]); setElapsed(0); setFocus(null); setTab('now'); setStage(0); setRunning(true); setLine('BACKEND · PIPELINE RUNNING');
       abort.current = new AbortController();
@@ -257,11 +257,11 @@
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
                 h('div', { style: { fontSize: 22, fontWeight: 700, color: '#f6d77a', letterSpacing: '.06em' } }, 'INGESTION · TEXT OR IMAGE'),
                 h('button', { onClick: () => setOpen(false), 'aria-label': 'Close', style: { cursor: 'pointer', fontSize: 26, color: '#d9c8ff', background: 'none', border: 0 } }, '×')),
-              h('textarea', { placeholder: 'Describe the shot. Name the model if you want one: "use flagship", "[wan]", "model: lite"', value: prompt, onChange: (e) => setPrompt(e.target.value), style: { height: 130, resize: 'none', borderRadius: 12, border: '1px solid rgba(246,215,122,.4)', background: '#160b2a', color: '#fff', padding: 14, font: "16px 'Geist',system-ui,sans-serif" } }),
+              h('textarea', { placeholder: 'Describe the shot. Name the model if you want one: "use highclere", "[chateau]", "model: loft"', value: prompt, onChange: (e) => setPrompt(e.target.value), style: { height: 130, resize: 'none', borderRadius: 12, border: '1px solid rgba(246,215,122,.4)', background: '#160b2a', color: '#fff', padding: 14, font: "16px 'Geist',system-ui,sans-serif" } }),
               h('label', { style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: 110, borderRadius: 12, border: '1px dashed rgba(246,215,122,.6)', color: '#d9c8ff', cursor: 'pointer', fontSize: 15 } }, file ? `Image: ${file}` : 'Drop or choose an image (optional)', h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onChange: pick, style: { display: 'none' } })),
               h('label', { style: { color: '#d9c8ff', fontSize: 14, display: 'flex', gap: 10, alignItems: 'center' } }, 'Tier',
                 h('select', { value: tier, onChange: (e) => setTier(e.target.value), style: { background: '#160b2a', color: '#fff', borderRadius: 8, padding: '6px 10px' } },
-                  h('option', { value: '' }, 'As named in the prompt (Floor if none)'), h('option', { value: 'floor' }, 'Floor · free, with sound'), h('option', { value: 'mid' }, 'Mid · free, needs an image'), h('option', { value: 'top' }, 'Top · paid job'))),
+                  h('option', { value: '' }, 'As named in the prompt (Floor if none)'), h('option', { value: 'floor' }, 'Kizzy Loft · free, with sound'), h('option', { value: 'mid' }, 'Kizzy Château · free, needs an image'), h('option', { value: 'top' }, 'Kizzy Highclere · paid job'))),
               h('button', { onClick: start, style: { cursor: 'pointer', border: 0, padding: 16, borderRadius: 12, fontWeight: 700, fontSize: 17, letterSpacing: '.14em', color: '#2a1a02', background: 'linear-gradient(100deg,#b8860b,#f6d77a 30%,#fff6cf 50%,#d4a017 75%,#b8860b)' } }, 'START DIFFUSION PIPELINE'))))));
   }
   ReactDOM.createRoot(document.getElementById('root')).render(h(App));

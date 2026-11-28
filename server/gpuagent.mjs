@@ -12,6 +12,7 @@ const API = 'https://api.vultr.com/v2';
 /* Owner's rule (2026-11-27): computer use and models stay on NVIDIA (Enterprise and startup programme, under
    Kizzy's management). GPU money goes on two things only: how Kizzy sounds and how Kizzy Vanity looks. */
 export const JOBS = {
+  loft: { vram: 0, label: 'Kizzy Loft', first: 'it renders free on your Hugging Face ZeroGPU allowance, with sound (about 40 GPU-minutes a day, roughly 26 five-second clips by my estimate); that is the option to keep. A rented 16 GB GPU is the fallback if the allowance runs out, and running Loft on a rented one is not built yet' },
   chat: { vram: 0, label: 'chat, planning and writing', first: 'NVIDIA handles it' },
   computer: { vram: 0, label: 'computer use', first: 'it stays on NVIDIA' },
   speech: { vram: 0, label: 'text to speech', first: 'her everyday voice runs on this laptop' },
@@ -21,6 +22,8 @@ export const JOBS = {
 
 export function jobOf(text) {
   const t = String(text || '').toLowerCase();
+  if (/\b(loft|lite|floor)\b/.test(t)) return 'loft';
+  if (/\b(highclere|blenheim)\b/.test(t)) return 'video';
   if (/\b(text.to.speech|tts|narration)\b/.test(t)) return 'speech';
   if (/\b(live voice|voice|talk|call|persona ?plex)\b/.test(t)) return 'voice';
   if (/\b(computer|screen)\b/.test(t)) return 'computer';
@@ -125,6 +128,7 @@ export const NODE_LEAVES = [
   ['gpu_role', 'I am the GPU Strategist. GPU money goes on two things: live voice and Kizzy Vanity. Computer use and models stay on NVIDIA, under my management. Say "GPU plan for live voice", "GPU audit" or "CPU report".'],
   ['gpu_products', 'TJ has NVIDIA Enterprise and the NVIDIA startup programme; that model selection is enough. Vultr Cloud GPU: the A16 16 GB starts at $0.471 an hour and carries live voice.'],
   ['gpu_sizes', 'Always start on the smallest GPU that can try the job: live voice and Kizzy Vanity both start at 16 GB, and step up only if it does not fit and the price is within the cap. CPU servers carry relays, my claw, builds and everyday speech, never live voice or video.'],
+  ['gpu_loft', 'Kizzy Loft stays, with the free Hugging Face GPU option: it renders on TJ’s ZeroGPU allowance with sound, about 40 GPU-minutes a day. Use that first; rent only if it runs out. Kizzy Château (Wan) also renders free there, silent. Kizzy Highclere is the paid job, capped at $3.50 an hour.'],
   ['gpu_waste', 'Waste rules: a stopped Vultr server is charged as if running, so destroy, never stop. Copy files home first. Hunt for snapshots, unattached volumes and unused reserved IPs. Idle GPUs are destroyed after 15 quiet minutes.'],
   ['gpu_money', 'Money rules: nothing is rented without TJ saying confirm. "Set GPU budget 50" sets a monthly ceiling I will not recommend past; the hourly cap is $0.80.'],
 ];

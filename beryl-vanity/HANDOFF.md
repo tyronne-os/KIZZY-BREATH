@@ -35,6 +35,14 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
+**Model reference: [docs/KIZZY_VANITY_MODELS.md](../docs/KIZZY_VANITY_MODELS.md)** (names, limits, round-one results, GPU rules). Master portrait: `~/vault/masters/kizzy-master.png`.
+
+### Tier names (owner, 2026-11-28)
+- Kizzy Loft (Floor/Lite), Kizzy Château (Mid/Standard), Kizzy Highclere (Top/Flagship, confirmed by the owner). Internal ids stay floor/mid/top and lite/standard/flagship.
+
+### Krewe manual and upgrades
+- `docs/KIZZY_KREWE.md` (in Kizzy's operations memory). `~/openclaw-private/upgrade.sh versions|set|back`; copies in `tools/krewe/`. Tested 2026-11-28: answers and plans; commands stay off.
+
 ### Canvas, Krewe dashboard, audit (2026-11-28)
 - The backend canvas is a view inside the studio (Backend tab). Progress panel: launch sequence, live log, what we have learned. Click a node to learn it; drag a gallery clip onto the gold node to continue it; studio renders light the cluster.
 - `/krewe.html` (Utilities, "Kizzy Krewe"): status, deployments, audit trail (`server/audit.mjs`, data/krewe-log.jsonl).

@@ -59,7 +59,7 @@
   // eslint-disable-next-line no-global-assign
   refreshLabels = function () {
     baseLabels();
-    $('#engineTag').textContent = { lite: '◆ Lite · free · sound', standard: 'Standard · free · silent', flagship: '💎 Flagship · 1080p · sound' }[S.engine];
+    $('#engineTag').textContent = { lite: '◆ Kizzy Loft · free · sound', standard: 'Kizzy Château · free · silent', flagship: '💎 Kizzy Highclere · 1080p · sound' }[S.engine];
     document.querySelectorAll('.ecard').forEach((c) => c.classList.toggle('on', c.dataset.engine === S.engine));
   };
   refreshLabels();

@@ -101,7 +101,7 @@ say "waiting for your key"
 until [ -s /root/claw.env ]; do sleep 5; done
 podman run --rm -i --network none --entrypoint sh -v claw-state:/home/node/state kizzy-claw -c 'cat > /home/node/state/openclaw.json' < openclaw.json
 podman run -d --name kizzy-claw --restart=always -p 127.0.0.1:18789:18789 --cap-drop=ALL --security-opt=no-new-privileges \\
-  --read-only --tmpfs /tmp --tmpfs /home/node/.cache --tmpfs /home/node/.npm -v claw-state:/home/node/state -v claw-work:/home/node/work --env-file /root/claw.env kizzy-claw gateway run
+  --read-only --tmpfs /tmp --tmpfs /home/node/.cache --tmpfs /home/node/.npm --tmpfs /home/node/.cli-hub:mode=1777 -v claw-state:/home/node/state -v claw-work:/home/node/work --env-file /root/claw.env kizzy-claw gateway run
 systemctl enable podman-restart
 say "ready"`;
   } else throw new Error('no such recipe');
