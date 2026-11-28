@@ -21,6 +21,21 @@ Branch `feat/beryl-studio-preview`. `main` is behind this branch.
 - **Lulu White is on hold until 2026-12-15** (render queue holds itself).
 - **Wording policy:** do not use or market the term "AI". The corner badge was removed from Kizzy's portrait.
 
+### Kizzy's team (added late 2026-11-27)
+- Say `team, <build design>`. A manager model (`server/team.mjs`) returns up to 5 steps; Kizzy shows them; `go` runs them, `no` drops them, `stop` halts.
+- Workers are the existing ones, so their confirm gates still apply: builder (crew), screen (computer use), studio (Vanity), server (Vultr quote only).
+- Manager: `HuggingFaceTB/SmolLM3-3B` when a Hugging Face key is saved in Providers (not saved today, so it uses NVIDIA `minimax-m3.1-flash`). SmolLM3 is untested here.
+- Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
+- Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
+
+### Next direction: our own private "Open Claw" (owner's idea, not built)
+Keep it ours, on this laptop; do not install a third-party agent with broad access. Already here: voice, memory, computer use, sandboxed builder, studio and server workers, manager. Still missing:
+1. A task queue that keeps working in the background and survives restarts.
+2. A scheduled check-in (heartbeat) that reports what finished or is waiting for approval.
+3. A private way to reach Kizzy from a phone.
+4. A skills folder: new abilities added as small reviewed files.
+Keep every send, delete, spend and install behind a confirm.
+
 ### Not yet proven
 - No Vultr server has ever been booted by this code. Live voice also needs a read-only Hugging Face token in `~/.config/kizzy/hf-readonly` and the PersonaPlex license accepted.
 - Nothing has been tried by actual voice with the new Vanity or Vultr commands.

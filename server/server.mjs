@@ -21,6 +21,7 @@ import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
 import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
 import { usage as usageLedger, SESSION } from './usage.mjs';
+import { planTeam } from './team.mjs';
 import { vultrLive, needOf } from './vultr-live.mjs';
 import * as computerAgent from './computer.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
@@ -4509,6 +4510,10 @@ if (req.method === 'POST' && p === '/api/experts') {
 
     /* /api/gpu, not /api/live: the older voice Space already owns /api/live/*. */
     if (req.method === 'GET' && p === '/api/gpu') return json(res, 200, kizzyLive().status());
+    if (req.method === 'POST' && p === '/api/team/plan') {
+      try { const b = await body(req); return json(res, 200, await planTeam(b.design)); }
+      catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (req.method === 'POST' && p === '/api/gpu/quote') {
       try {
         const b = await body(req);

@@ -236,6 +236,7 @@
     if (/^(stop|hush|quiet|shh+|stop talking|be quiet|hold on|wait)$/.test(t)) {
       hush(); try { S.abortCtrl?.abort(); } catch {}
       V.run?.abort(); // "stop" always takes her hands off the screen
+      C.run?.abort(); T.stop = true; T.plan = null; // …and stops the crew and the team
       return ui('listening');
     }
     if (/^(brb|be right back|i'?ll be right back|take a break|rest|go rest)$/.test(t)) return setRest(true);
@@ -259,6 +260,7 @@
     if (/^(clear it|clear the box|clear that|start over)$/.test(t)) { put(''); return; }
     if (/^(read it back|read that back|what does it say)$/.test(t)) return say(box()?.value.trim() || 'Nothing in the box yet.');
     if (K.dictating) return put(text, true); // dictated words are never commands
+    if (await teamVoice(t, text, opts)) return;
     if (await vanityVoice(t, text, opts)) return;
     if (await screenVoice(t, text, opts)) return;
     if (await crewVoice(t, text, opts)) return;
@@ -278,6 +280,51 @@
     const auto = document.getElementById('autoSpeak'), was = auto?.checked;
     if (auto) auto.checked = false;
     try { await send(); } finally { if (auto) auto.checked = was; }
+  }
+
+  /* ── the team: "team, …" gets a plan from the manager model; "go" runs it through Kizzy's own workers ── */
+  const T = { plan: null, running: false, stop: false };
+  async function teamVoice(t, text, opts) {
+    const done = (line) => { if (opts.silent) caption(line, 15000); else say(line); return true; };
+    if (T.plan && !V.ask && !C.ask) {
+      if (/^(go|go ahead|do it|run it|run the plan|confirm|yes)$/.test(t)) { const plan = T.plan; T.plan = null; runTeam(plan, opts); return done('On it.'); }
+      if (/^(no|nope|cancel|scrap (it|that))$/.test(t)) { T.plan = null; return done('Plan dropped.'); }
+    }
+    const m = text.match(/^(?:(?:hey )?team|have the team|design)[,:]?\s+(.{8,})$/is);
+    if (!m) return false;
+    if (T.running) return done('The team is still working. Say stop to end it.');
+    ui('thinking'); caption('The manager is planning…', 0);
+    let r;
+    try { r = await post('/api/team/plan', { design: m[1] }); } catch (e) { return done('The manager could not plan it: ' + e.message); }
+    T.plan = r;
+    const list = r.steps.map((s, i) => `${i + 1}. ${s.worker}: ${s.task}`).join('\n');
+    caption(`${list}\nSay "go", or "no".`, 60000);
+    if (!opts.silent) say(`${r.steps.length} step${r.steps.length === 1 ? '' : 's'}: ${r.steps.map((s) => s.worker).join(', then ')}. Say go, or no.`);
+    return true;
+  }
+  async function runTeam(plan, opts) {
+    T.running = true; T.stop = false;
+    try {
+      for (const [i, step] of plan.steps.entries()) {
+        if (T.stop) break;
+        caption(`Step ${i + 1} of ${plan.steps.length} · ${step.worker}: ${step.task}`, 12000);
+        if (step.worker === 'builder') await runCrew(step.task, opts);
+        else if (step.worker === 'screen') await runScreen(step.task, opts);
+        else if (step.worker === 'studio') {
+          press('#openBeryl');
+          const r = await post('/api/vanity/say', { text: step.task });
+          caption(r.say || 'The studio did not take that one.', 10000);
+          if (r.waiting) { D.on = true; say(r.say); break; } // a paid render waits for TJ
+        } else if (step.worker === 'server') {
+          const need = /computer|screen/i.test(step.task) ? (/voice|live/i.test(step.task) ? 'both' : 'computer') : 'voice';
+          say(await liveAsk(need, step.task)); // quote only; renting needs TJ's confirm
+          if (i < plan.steps.length - 1) caption('Waiting on your answer about the server before anything else.', 10000);
+          break;
+        }
+      }
+    } catch (e) { say('The team hit a problem: ' + String(e.message).slice(0, 120)); }
+    T.running = false;
+    if (T.stop) caption('Team stopped.', 4000);
   }
 
   /* ── Beryl Vanity: "open vanity" starts a directing session; "vanity, …" works any time ── */

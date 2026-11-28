@@ -3936,3 +3936,38 @@ document.getElementById('ksClearTrash')?.addEventListener('click', async () => {
 boot();
 
 loadDiffCaps();
+
+/* ── buttons that had no handler until 2026-11-27 ── */
+$('#modelBtn')?.addEventListener('click', async () => {
+  await health();
+  document.getElementById('kzTools')?.classList.contains('on') || document.getElementById('kzTools')?.click();
+  const sel = $('#modelSelect');
+  sel?.focus();
+  toast(`Active model: ${$('#modelName').textContent}`, 'ok');
+});
+$('#adminSaveBtn')?.addEventListener('click', saveAdmin);
+$('#showMeVideoBtn')?.addEventListener('click', async () => {
+  const btn = $('#showMeVideoBtn'), status = $('#showMeStatus'), input = $('#showMePrompt');
+  const prompt = input?.value.trim();
+  if (!prompt) return input?.focus();
+  const note = (t, cls = 'busy') => { if (status) { status.textContent = t; status.className = `vcShowMeStatus ${cls}`; } else toast(t, cls === 'err' ? 'err' : 'ok'); };
+  btn.disabled = true;
+  note('Rendering a video on the free engine…');
+  try {
+    /* Always a free engine from this button: Lite takes text, or a reference picture if one is attached. */
+    const r = await api('/api/diffusion/video', { method: 'POST', body: { prompt, engine: 'lite', flagship: false, firstImage: window.REF_IMAGES?.[0]?.dataUrl, width: 16, height: 9 } });
+    if (!r?.ok) throw new Error(r?.error || 'unknown');
+    note(`Video ready · ${r.video}`, 'ok');
+    input.value = '';
+    window.showMeAutoLoad?.(r.url);
+  } catch (e) { note('Error: ' + e.message, 'err'); }
+  btn.disabled = false;
+});
+document.querySelectorAll('.ks-nav').forEach((b) => b.addEventListener('click', () => {
+  const where = b.dataset.ks;
+  document.querySelectorAll('.ks-nav').forEach((x) => x.classList.toggle('on', x === b));
+  if (where === 'neocortex') { closeStudio(); window.openNeocortex?.(); return; }
+  if (where === 'images' || where === 'videos') document.querySelector(`.ks-tab[data-type="${where === 'videos' ? 'video' : 'image'}"]`)?.click();
+  if (where === 'gallery') { renderKSAssets(); document.getElementById('ksAssets')?.scrollIntoView({ behavior: 'smooth' }); return; }
+  document.getElementById('ksPrompt')?.focus();
+}));
