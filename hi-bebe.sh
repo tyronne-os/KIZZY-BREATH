@@ -16,4 +16,5 @@ else
 fi
 
 [ -n "$BEBE_DRY_RUN" ] && exit 0
-exec ./hi-baby.sh
+# HI_BEBE makes her speak first and open her ears.
+HI_BEBE=1 exec ./hi-baby.sh

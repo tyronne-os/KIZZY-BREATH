@@ -12,8 +12,15 @@ note() { echo "$1"; NOTES+=("$1"); }
 pid_on() { ss -ltnp 2>/dev/null | grep "127.0.0.1:$1 " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2; }
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)" 2>/dev/null; }
 
-# 1. GPUs first, while the app is still up to reach them.
+# 1. Rented servers first, while the app is still up to reach them.
 if curl -sf -o /dev/null --max-time 3 "$APP/api/health"; then
+  if curl -s --max-time 10 "$APP/api/tj-cpu" | grep -q '"up":true'; then
+    if [ -n "$DRY" ]; then note "Would destroy her GPU server."
+    else
+      gone=$(curl -s --max-time 200 -H 'content-type: application/json' -d '{"action":"stop","force":true}' "$APP/api/tj-cpu" | field "not d['up']")
+      [ "$gone" = True ] && note "Her GPU server is destroyed." || note "HER GPU SERVER IS STILL BILLING: destroy it in the Vultr console."
+    fi
+  fi
   running=$(curl -s -m 100 "$APP/api/kaggle/power" | field "d['running']")
   if [ "$running" = True ]; then
     if [ -n "$DRY" ]; then note "Would stop the running Kaggle session."
@@ -30,14 +37,22 @@ if curl -sf -o /dev/null --max-time 3 "$APP/api/health"; then
     *) note "VULTR IS STILL BILLING ($servers server): destroy it in the Vultr console." ;;
   esac
 else
-  note "Kizzy was already off, so Kaggle and Vultr were not checked."
+  note "Kizzy was already off, so Kaggle was not checked."
+  left=$(timeout 40 node -e "import('./server/providers.mjs').then(async b=>{const r=await fetch('https://api.vultr.com/v2/instances',{headers:{authorization:'Bearer '+b.keyOf('vultr')}});console.log((await r.json()).instances.length)})" 2>/dev/null)
+  case "$left" in
+    0) note "Vultr: nothing billing." ;;
+    '') note "Could not check Vultr. Look at the Vultr console." ;;
+    *) note "VULTR IS STILL BILLING ($left server): open Kizzy and click Bye Bebe again, or destroy it in the Vultr console." ;;
+  esac
 fi
 
 # 2. Kizzy, her voice and the local models.
 if [ -n "$DRY" ]; then
   note "Would turn off the app, voice and local models, and let the computer sleep."
 else
-  for port in 8099 8096 8080; do pid=$(pid_on $port); [ -n "$pid" ] && kill "$pid"; done
+  curl -sf -o /dev/null --max-time 20 -H 'content-type: application/json' -d '{"text":"Bye bebe. See you soon."}' http://127.0.0.1:8096/say && sleep 3
+  [ -x "$HOME/openclaw-private/claw.sh" ] && "$HOME/openclaw-private/claw.sh" stop >/dev/null 2>&1
+  for port in 8099 8097 8096 8080; do pid=$(pid_on $port); [ -n "$pid" ] && kill "$pid"; done
   if command -v ollama >/dev/null; then
     ollama ps 2>/dev/null | awk 'NR>1 {print $1}' | while read -r m; do ollama stop "$m" >/dev/null 2>&1; done
   fi

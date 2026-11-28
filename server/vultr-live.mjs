@@ -25,6 +25,10 @@ export const LIVE_PLANS = {
   a16: { id: 'vcg-a16-6c-60g-16vram', label: 'A16 16 GB', hourly: 0.471 },
   l40s: { id: 'vcg-l40s-16c-180g-48vram', label: 'L40S 48 GB', hourly: 1.671 },
   a100: { id: 'vcg-a100-12c-120g-80vram', label: 'A100 80 GB', hourly: 2.397 },
+  /* CPU only, no GPU: for the TJ CPU test (prices read from Vultr 2026-11-28). */
+  cpu12: { id: 'vhp-12c-24gb-amd', label: '12 vCPU 24 GB (CPU only)', hourly: 0.197 },
+  cpu8: { id: 'vhp-8c-16gb-amd', label: '8 vCPU 16 GB (CPU only)', hourly: 0.132 },
+  cpu8d: { id: 'voc-c-8c-16gb-150s-amd', label: '8 dedicated vCPU 16 GB (CPU only)', hourly: 0.219 },
 };
 /* A GPU is rented for live voice only; computer use and models stay on NVIDIA. */
 export const NEEDS = { voice: { planKey: 'a16', label: 'live voice' } };
@@ -197,6 +201,98 @@ export const HIGHCLERE = {
   userData: ({ root }) => highclereInit(root),
 };
 
+/* TJ CPU test: TJ mode's own model on a rented CPU server of ours, reached only through the SSH tunnel.
+   Ollama listens on the server's own loopback; nothing about it is public. */
+export const TJCPU_PORT = 18434;
+export const TJCPU_BASE = 'hf.co/bartowski/mlabonne_gemma-3-12b-it-abliterated-GGUF:Q4_K_M'; // Gemma 3 12B, unfiltered, sees pictures
+export function tjCpuInit(root) {
+  const modelfile = `FROM ${TJCPU_BASE}\nPARAMETER num_ctx 24576\nPARAMETER temperature 0.8\n`;
+  return `#!/bin/bash
+exec >> /var/log/tjcpu.log 2>&1
+mkdir -p /var/lib/storyville /opt/tj /root/kizzy-out
+say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
+trap 'say "failed: $(tail -n 4 /var/log/tjcpu.log | tr "\\n" " " | tail -c 300)"' ERR
+set -e
+export DEBIAN_FRONTEND=noninteractive HOME=/root
+say "installing packages"
+apt-get update -qq && apt-get install -y -qq curl zstd rsync
+echo ${Buffer.from(modelfile).toString('base64')} | base64 -d > /opt/tj/Modelfile
+say "installing the model runner"
+curl -fsSL https://ollama.com/install.sh | sh
+# The service can restart right after install, so wait for it, start it by hand if needed, and retry.
+export OLLAMA_MODELS=\${OLLAMA_MODELS:-/usr/share/ollama/.ollama/models}
+up() { curl -sf -o /dev/null --max-time 3 http://127.0.0.1:11434/api/version; }
+systemctl enable --now ollama || true
+sleep 8
+for i in $(seq 1 30); do up && break; sleep 2; done
+if ! up; then mkdir -p /root/models; OLLAMA_MODELS=/root/models nohup ollama serve > /var/log/ollama-serve.log 2>&1 & sleep 5; fi
+say "downloading her model (about 8 GB)"
+mkdir -p /etc/systemd/system/ollama.service.d
+printf '[Service]\\nEnvironment=OLLAMA_KEEP_ALIVE=-1\\n' > /etc/systemd/system/ollama.service.d/keep.conf
+systemctl daemon-reload; systemctl restart ollama; sleep 8
+got=""
+for i in 1 2 3 4 5 6; do
+  if ollama pull ${TJCPU_BASE}; then got=1; break; fi
+  sleep 15; up || systemctl restart ollama || true; sleep 5
+done
+[ -n "$got" ] || { say "failed: model download. $( (journalctl -u ollama -n 6 --no-pager 2>/dev/null; tail -n 4 /var/log/ollama-serve.log 2>/dev/null) | tr "\\n" " " | tail -c 300)"; exit 1; }
+ollama create kizzy-gemma -f /opt/tj/Modelfile
+say "loading her model"
+curl -sf --max-time 900 http://127.0.0.1:11434/api/generate -d '{"model":"kizzy-gemma","prompt":"hi","stream":false,"options":{"num_predict":1}}' >/dev/null
+say "ready"
+`;
+}
+export const TJCPU = {
+  tag: 'tj-cpu', state: 'vultr-tjcpu.json', label: 'kizzy-tj', stopWords: 'stop the TJ server', planKey: 'a16', needsToken: false,
+  localPort: TJCPU_PORT, remotePort: 11434, idleMin: 20, outDirs: ['/root/kizzy-out'],
+  userData: ({ root }) => tjCpuInit(root),
+};
+
+/* TJ talker: our own GPU server running the same live-voice app as the Space (typed or spoken words in, her voice
+   out, sentence by sentence), with a model that can see. Reached only through the SSH tunnel. */
+export const TJTALK_PORT = 18860;
+export const TJTALK_MODEL = 'hf.co/bartowski/mlabonne_gemma-3-12b-it-abliterated-GGUF:Q4_K_M';
+export function tjTalkInit(root) {
+  const app = fs.readFileSync(path.join(root, 'voice-space', 'app.py'), 'utf8');
+  const modelfile = `FROM ${TJTALK_MODEL}\nPARAMETER num_ctx 8192\n`;
+  const b64 = (t) => Buffer.from(t).toString('base64');
+  return `#!/bin/bash
+exec >> /var/log/tjtalk.log 2>&1
+mkdir -p /var/lib/storyville /opt/talk /root/kizzy-out
+say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
+trap 'say "failed: $(tail -n 4 /var/log/tjtalk.log | tr "\\n" " " | tail -c 300)"' ERR
+set -e
+export DEBIAN_FRONTEND=noninteractive HOME=/root
+say "installing packages"
+apt-get update -qq && apt-get install -y -qq curl zstd rsync ffmpeg libsndfile1 build-essential python3-venv
+nvidia-smi
+echo ${b64(app)} | base64 -d > /opt/talk/app.py
+echo ${b64(modelfile)} | base64 -d > /opt/talk/Modelfile
+say "installing the model runner"
+curl -fsSL https://ollama.com/install.sh | sh
+systemctl enable --now ollama || true
+say "installing hearing and voice"
+python3 -m venv /opt/uv && /opt/uv/bin/pip install -q uv
+/opt/uv/bin/uv venv -q --python 3.11 /opt/talkenv
+/opt/uv/bin/uv pip install -q --python /opt/talkenv/bin/python chatterbox-tts==0.1.7 faster-whisper==1.2.1 silero-vad fastapi "uvicorn[standard]" httpx "setuptools<81"
+site=/opt/talkenv/lib/python3.11/site-packages/nvidia
+say "downloading her models"
+cd /opt/talk && LD_LIBRARY_PATH=$site/cublas/lib:$site/cudnn/lib KIZZY_MODEL_PULL=${TJTALK_MODEL} OLLAMA_KEEP_ALIVE=-1 nohup /opt/talkenv/bin/uvicorn app:app --host 127.0.0.1 --port 7860 > /var/log/tjtalk-app.log 2>&1 &
+for i in $(seq 1 600); do
+  h="$(curl -s -m 3 http://127.0.0.1:7860/health || true)"
+  case "$h" in *'"ready":true'*) say "ready"; exit 0;; *'"stage":"failed"'*) say "failed: $(echo "$h" | cut -c1-300)"; exit 1;; esac
+  case "$h" in *'"stage":'*) say "$(echo "$h" | sed 's/.*"stage":"\\([^"]*\\)".*/\\1/')";; esac
+  sleep 4
+done
+say "failed: not ready in 40 minutes"
+`;
+}
+export const TJTALK = {
+  tag: 'tj-talk', state: 'vultr-tjtalk.json', label: 'kizzy-tj-talk', stopWords: 'stop the TJ server', planKey: 'a16', needsToken: false,
+  localPort: TJTALK_PORT, remotePort: 7860, idleMin: 20, bootMin: 45, outDirs: ['/root/kizzy-out'],
+  userData: ({ root }) => tjTalkInit(root),
+};
+
 export const VANITY = {
   tag: 'beryl-gpu', state: 'vultr-vanity.json', label: 'beryl-vanity', stopWords: 'stop the Vanity server', planKey: 'a16', needsToken: false,
   localPort: VANITY_PORT, remotePort: 7801, idleMin: 20, outDirs: ['/root/SwarmUI/Output'],
@@ -297,6 +393,8 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
       need: up ? 'voice' : null, voice: true,
       plan: plan.label, hourly: plan.hourly, spentUsd: up ? Math.ceil(hours) * plan.hourly : 0,
       destroyAt: up ? s.deadline : null, idleLimitMin: K.idleMin, maxHours: MAX_HOURS,
+      startedAt: up ? s.startedAt : null, idleAt: up && s.readyAt ? s.lastActive + K.idleMin * 60000 : null,
+      setupSeconds: up && s.readyAt ? Math.round((s.readyAt - s.startedAt) / 1000) : null,
       hasModelToken: fs.existsSync(tokenFile), hasKey: !!keyOf(),
       plans: Object.fromEntries(Object.entries(LIVE_PLANS).map(([k, v]) => [k, { label: v.label, hourly: v.hourly }])),
     };

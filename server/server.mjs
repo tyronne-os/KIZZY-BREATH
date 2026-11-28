@@ -20,6 +20,9 @@ import { liveVoice } from './livevoice.mjs';
 import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
 import { lead as kizzyLead } from './lead.mjs';
+import { magpie } from './magpie.mjs';
+import { layers as mindLayers, compose, waker, publicSelf } from './mind.mjs';
+import { lockTJ, tjCfg, TJ_MODEL } from './tjlock.mjs';
 import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
 import { usage as usageLedger, SESSION } from './usage.mjs';
 import { planTeam } from './team.mjs';
@@ -39,7 +42,30 @@ import { factory } from '../tools/factory.mjs';
 const factoryApi = factory();
 const clawApi = claw();
 const clawApiRef = () => clawApi;
-import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE } from './vultr-live.mjs';
+import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE, TJCPU, TJTALK_PORT } from './vultr-live.mjs';
+import { talkBridge } from './tjtalk.mjs';
+let tjCpuInst = null;
+/* Instant Injection (server/mind.mjs): when her server connects she gets Who Am I at once, then the rest of herself a
+   layer at a time over 15 minutes, read ahead only while nobody is talking. */
+let tjTalkedAt = 0, tjMindInst = null;
+const tjMind = () => (tjMindInst ||= waker({
+  build: () => mindLayers(path.join(DATA, 'neocortex.json'), { own: [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), skillsDir: path.join(ROOT, 'skills'), kb: PERSONA_KB }),
+  quiet: () => Date.now() - tjTalkedAt > 20000,
+  minutes: Number(settings.mindMinutes) || undefined,
+  prime: async (system) => {
+    /* Exactly the shape of a real request, so what she reads now is what the next reply reuses. */
+    const cfg = tjRoute();
+    const r = await fetch(`${cfg.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(280000),
+      body: JSON.stringify({ model: cfg.model, max_tokens: 1, stream: false, messages: [{ role: 'system', content: system }, ...exampleTurns(path.join(ROOT, 'skills'), 'tj', { stable: true }).slice(0, 4), { role: 'user', content: '.' }] }) });
+    if (!r.ok) throw new Error(`she answered ${r.status}`);
+  },
+}));
+const wakeHer = () => {
+  const st = tjCpuInst?.status(), up = tjCpuInst?.target();
+  return tjMind().tick(st?.ready && up ? `${st.startedAt}` : '').catch((e) => console.warn(`[tj] injection: ${e.message}`));
+};
+/* Where TJ mode answers from: our CPU server while the test is up, otherwise this computer. */
+const tjRoute = () => { const t = tjCpuInst?.target(); if (t) tjCpuInst.touch(); return tjCfg(t?.url); };
 let highclereGpuInst = null;
 let vanityGpuInst = null;
 let loftGpuInst = null;
@@ -936,7 +962,7 @@ const KIZZY_MODEL = 'dolphin3-qwen2.5-3b'; // dolphin3 IS Kizzy — her voice, f
 async function resolveModel(cfg, wanted) {
   // local/default always routes to Kizzy's model
   if (!wanted || wanted === 'local/default') {
-    if (/:11434(\/|$)/.test(cfg.baseUrl)) return KIZZY_MODEL;
+    if (/:(11434|18434)(\/|$)/.test(cfg.baseUrl)) return KIZZY_MODEL;
   }
   if (wanted && wanted !== 'local/default') return wanted;
   if (cfg.model) return cfg.model;
@@ -1137,7 +1163,7 @@ You are the premium experience. You are the builder. You are the companion.`,
 };
 
 const MODEL_MAP = {
-  tj: 'nvidia/nemotron-3-ultra-550b-a55b',
+  tj: 'phi-4-mini-heretic',             // this computer only (server/tjlock.mjs)
   beryl: 'qwen3-1.7b-abliterated',
   kizzy: 'qwen3-1.7b-abliterated',
   task: 'qwen2.5-3b-abliterated',      // Local Qwen coder leads (uncensored, offline, no rate limits)
@@ -1148,7 +1174,7 @@ const MODEL_MAP = {
 
 /* Full catalog IDs for each expert (used to set the default selected model). */
 const EXPERT_MODEL = {
-  tj: 'nvidia-enterprise/nvidia/nemotron-3-ultra-550b-a55b',
+  tj: 'local/phi-4-mini-heretic',
   kizzy: 'local/dolphin3-qwen2.5-3b', // dolphin3 IS Kizzy
   task: 'opencode-go2/deepseek-v4-pro',
   work: 'opencode-go2/deepseek-v4-pro',
@@ -1529,6 +1555,7 @@ async function streamChatWithFallback(messages, { model, temperature, maxTokens,
       apiKey: pcfg.apiKey || '',
       model: entry.model,
       provider: entry.provider,
+      ...(cfgOverride?.tj ? { baseUrl: cfgOverride.baseUrl, apiKey: '' } : {}), // TJ: exactly the address it was locked to
     };
     if (!effectiveCfg.baseUrl || !effectiveCfg.model) continue;
     try {
@@ -1613,7 +1640,7 @@ async function streamStoryville(messages, { model, temperature, maxTokens, cfg: 
 /* Backward-compat wrapper */
 /* Reloading the model costs far more than keeping it: hold it for 20 minutes after each local reply. */
 function keepLocalModelLoaded(cfg) {
-  if (!/:11434(\/|$)/.test(cfg?.baseUrl || '')) return;
+  if (!/:(11434|18434)(\/|$)/.test(cfg?.baseUrl || '')) return;
   /* One chat model in memory at a time: this laptop has 7 GB, and two loaded models once ran it out of memory.
      Keep the one that just answered and release any other. */
   const base = cfg.baseUrl.replace(/\/v1\/?$/, '');
@@ -1658,7 +1685,7 @@ async function withRecall(messages, expert) {
   const felt = ['kizzy', 'task', 'tj'].includes(expert)
     ? moments(path.join(DATA, 'neocortex.json'), last.content, { seen: messages.map((m) => m.content), latest: 0 }) : '';
   const store = sourceStore(DATA, ROOT);
-  const studied = expert === 'task' ? await store.search(last.content).catch(() => '') : '';
+  const studied = ['task', 'tj'].includes(expert) ? await store.search(last.content).catch(() => '') : ''; // TJ too: her industry knowledge (stays on our machines)
   const becoming = ['kizzy', 'tj'].includes(expert) ? store.absorbed() : '';
   const pictures = ['kizzy', 'task', 'tj'].includes(expert) ? sight(DATA).recall(last.content) : '';
   const stirring = ['kizzy', 'task', 'tj'].includes(expert) ? neo.inner(path.join(DATA, 'neocortex.json'), last.content) : '';
@@ -1680,7 +1707,7 @@ async function withRecall(messages, expert) {
 /* Self-repair: old chats, modes and presets may still name a local model that is not installed.
    On Ollama, swap in the installed Kizzy model instead of failing with "model not found". */
 async function installedLocalModel(baseUrl, wanted) {
-  if (!/:11434(\/|$)/.test(baseUrl)) return wanted;
+  if (!/:(11434|18434)(\/|$)/.test(baseUrl)) return wanted;
   try {
     const d = await (await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(4000) })).json();
     const have = (d.data || []).map((m) => m.id);
@@ -1694,9 +1721,11 @@ async function installedLocalModel(baseUrl, wanted) {
 
 async function streamChat(messages, { model, temperature, maxTokens, tools = false, cfg: cfgOverride } = {}, onEvent) {
   /* The local model holds 8K tokens: keep the instructions and only as much recent chat as fits beside them. */
-  if (/:11434(\/|$)/.test((cfgOverride || providerCfg()).baseUrl)) {
+  if (/:(11434|18434)(\/|$)/.test((cfgOverride || providerCfg()).baseUrl)) {
     const system = messages.filter((m) => m.role === 'system');
-    let room = Math.max(2000, 24000 - system.reduce((n, m) => n + String(m.content).length, 0));
+    /* Her GPU server holds about three times as much (20K tokens), so her whole self and the recent talk both fit. */
+    const budget = /:18434(\/|$)/.test((cfgOverride || providerCfg()).baseUrl) ? 82000 : 24000;
+    let room = Math.max(6000, budget - system.reduce((n, m) => n + String(m.content).length, 0));
     const recent = [];
     for (const m of messages.filter((x) => x.role !== 'system').reverse()) {
       room -= String(m.content).length;
@@ -1802,7 +1831,9 @@ async function runLead(res, task, shape, tail = []) {
   else if (leadBusy) send({ type: 'error', text: 'Kizzy is already working on a task. Stop it or wait.' });
   else {
     leadBusy = true;
-    try { await kizzyLead({ task, root: ROOT, krewe: clawApiRef(), send, signal: stop.signal }); }
+    /* Same Kizzy in Task mode: her professional self goes with the task, nothing private. */
+    const self = publicSelf(path.join(DATA, 'neocortex.json'));
+    try { await kizzyLead({ task, self, root: ROOT, krewe: clawApiRef(), send, signal: stop.signal }); }
     catch (e) { send({ type: 'error', text: String(e.message || e) }); }
     finally { leadBusy = false; builderAudit({ action: 'lead.task', ok: true }); }
   }
@@ -1821,7 +1852,7 @@ async function runAgent(req, res, messages, opts) {
 
   // Media router (same as /api/chat): image/video requests skip the LLM entirely.
   const lastUserAgent = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
-  const agentMedia = mediaIntent(lastUserAgent);
+  const agentMedia = opts.expert === 'tj' ? null : mediaIntent(lastUserAgent);
   if (agentMedia) {
     if (EXPLICIT_SEXUAL_RE.test(lastUserAgent)) {
       send({ type: 'delta', text: "I won't generate sexual or nude images of a real person, baby. That's a hard line, even in TJ Mode. Ask me for something warm, romantic, or fully clothed and I'll build it right now." });
@@ -3709,7 +3740,12 @@ if (req.method === 'POST' && p === '/api/experts') {
       try {
         const act = p.slice('/api/live/'.length);
         if (req.method === 'GET' && act === 'status') return json(res, 200, { ok: true, ...(await live.status()) });
-        if (req.method === 'POST' && act === 'prewarm') return json(res, 200, { ok: true, ...live.prewarm(await body(req), liveStart) });
+        if (req.method === 'POST' && act === 'prewarm') {
+          const asked = await body(req);
+          /* Do not wake (and pay for) a hosted GPU for a mode it will refuse. */
+          if (asked.expert === 'tj') return json(res, 400, { ok: false, error: 'TJ mode stays on this computer' });
+          return json(res, 200, { ok: true, ...live.prewarm(asked, liveStart) });
+        }
         if (req.method === 'GET' && act === 'prewarm') return json(res, 200, { ok: true, ...live.warmState() });
         if (req.method === 'POST' && act === 'wake') return json(res, 200, { ok: true, ...(await live.wake()) });
         if (req.method === 'POST' && act === 'pause') return json(res, 200, { ok: true, ...(await live.pause()) });
@@ -3861,7 +3897,8 @@ if (req.method === 'POST' && p === '/api/experts') {
       const expert = url.searchParams.get('expert') === 'task' ? 'task' : 'tj';
       const file = path.join(DATA, 'neocortex.json');
       return json(res, 200, { ok: true,
-        always: liteSystem(file, expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB),
+        /* TJ mode on her own server gets her whole mind, so that is what the screen shows. */
+        always: expert === 'tj' ? compose(mindLayers(file, { own: [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), skillsDir: path.join(ROOT, 'skills'), kb: PERSONA_KB }), 99) : liteSystem(file, expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB),
         stirring: [neo.inner(file, q, { record: false }), neo.navigator(file, [], url.searchParams.get('audience') === 'public' ? 'public' : 'husband')].filter(Boolean).join('\n\n') || '(nothing in the trees fits that message)',
         absorbed: sourceStore(DATA, ROOT).absorbed() || '(no books absorbed yet)' });
     }
@@ -4249,6 +4286,7 @@ if (req.method === 'POST' && p === '/api/experts') {
             role: x.role === 'user' ? 'user' : 'assistant',
             content: String(x.content || '').slice(0, 40000),
             ...(Array.isArray(x.tools) ? { tools: x.tools.slice(0, 40) } : {}),
+            ...(x.lane ? { lane: String(x.lane).slice(0, 20) } : {}),
           }));
         }
         if (Number.isFinite(b.tokens)) chat.tokens = Math.max(0, Number(b.tokens));
@@ -4332,6 +4370,7 @@ if (req.method === 'POST' && p === '/api/experts') {
     if (req.method === 'POST' && (p === '/api/chat' || p === '/api/agent')) {
       const b = await body(req);
       req.kizzyBody = b;
+      lockTJ(b, settings.expert); // TJ mode never reaches a hosted model
       if (byo.isProviderModel(b.model)) {
         const sse = p === '/api/chat';
         res.writeHead(200, { 'content-type': sse ? 'text/event-stream; charset=utf-8' : 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
@@ -4356,6 +4395,12 @@ if (req.method === 'POST' && p === '/api/experts') {
       const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
       try {
         let systemExtra = '';
+        let seen = [];
+        if (b.expert === 'tj' && tjCpuInst?.target()) {
+          const isPicture = (f) => !f.isText && f.data && /^image\//i.test(f.type || '');
+          seen = (b.files || []).filter(isPicture).slice(0, 2).map((f) => (String(f.data).startsWith('data:') ? f.data : `data:${f.type};base64,${f.data}`));
+          b.files = (b.files || []).filter((f) => !isPicture(f));
+        }
         if (b.files && b.files.length) {
           const parts = [];
           for (const f of b.files) {
@@ -4376,7 +4421,7 @@ if (req.method === 'POST' && p === '/api/experts') {
         // Media router: image/video requests in chat go straight to the diffusion
         // backend (never through the LLM, which can invent tool output).
         const lastUserText = [...(b.messages || [])].reverse().find((m) => m.role === 'user')?.content || '';
-        const mediaKind = mediaIntent(lastUserText);
+        const mediaKind = b.expert === 'tj' ? null : mediaIntent(lastUserText); // TJ: no hosted renderers
         if (mediaKind) {
           if (EXPLICIT_SEXUAL_RE.test(lastUserText)) {
             send({ type: 'delta', text: "I won't generate sexual or nude images of a real person, baby. That's a hard line, even in TJ Mode. Ask me for something warm, romantic, or fully clothed and I'll build it right now." });
@@ -4406,7 +4451,11 @@ if (req.method === 'POST' && p === '/api/experts') {
           return res.end();
         }
 
-        const system = usesLocalMemory(b.expert, b.model)
+        const onHerServer = b.expert === 'tj' && !!tjCpuInst?.target();
+        if (onHerServer) tjTalkedAt = Date.now();
+        const system = onHerServer
+          ? tjMind().system() + systemExtra
+          : usesLocalMemory(b.expert, b.model)
           ? liteSystem(path.join(DATA, 'neocortex.json'), b.expert, [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), path.join(ROOT, 'skills'), PERSONA_KB) + systemExtra
           : systemTextFor(b.expert, b.systemOverride || b.system, b.extraSystem, b.model) + systemExtra;
 
@@ -4477,9 +4526,27 @@ if (req.method === 'POST' && p === '/api/experts') {
           if (saved) { rebuildNeocortexInjection(saved); neo.record('core', 'itHappenedToMe', saved.sections.itHappenedToMe.entries.at(-1)); }
           chatOpts.temperature = b.expert === 'task' ? 0.45 : 0.8;
           chatOpts.maxTokens = b.expert === 'task' ? 220 : 170;
-          turns = [...exampleTurns(path.join(ROOT, 'skills'), b.expert).slice(0, 8), ...await withRecall(recentTurns(turns), b.expert)];
+          /* On her own GPU server she may speak at length, hears more of the recent talk, and gets fewer set examples. */
+          const roomy = b.expert === 'tj' && !!tjCpuInst?.target();
+          if (roomy) chatOpts.maxTokens = 700;
+          turns = [...exampleTurns(path.join(ROOT, 'skills'), b.expert, { stable: roomy }).slice(0, roomy ? 4 : 8), ...await withRecall(roomy ? turns.slice(-24) : recentTurns(turns), b.expert)];
         }
-        await streamChatWithFallback(withPersona(turns, system), chatOpts, (ev) => send(ev));
+        if (b.expert === 'tj') {
+          /* While her server is up, TJ talks through it (/api/tj/talk); never load the big model on this 7 GB laptop meanwhile. */
+          const cpu = tjCpuInst?.status();
+          if (cpu?.up && !cpu.ready) {
+            send({ type: 'delta', text: `I'm still getting ready (${cpu.phase}). Wait for the green light, bebe.` });
+            send({ type: 'end' });
+            return res.end();
+          }
+          chatOpts.cfg = tjRoute(); chatOpts.model = chatOpts.cfg.model;
+        }
+        const full = withPersona(turns, system);
+        if (seen.length) {
+          const at = full.map((m) => m.role).lastIndexOf('user');
+          if (at >= 0) full[at] = { role: 'user', content: [{ type: 'text', text: String(full[at].content) }, ...seen.map((url) => ({ type: 'image_url', image_url: { url } }))] };
+        }
+        await streamChatWithFallback(full, chatOpts, (ev) => send(ev));
         keepLocalModelLoaded(chatOpts.cfg);
         send({ type: 'end' });
       } catch (e) {
@@ -4519,6 +4586,7 @@ if (req.method === 'POST' && p === '/api/experts') {
                   : { type: 'error', message: e.text }, [{ type: 'done' }, { type: 'end' }]);
         }
       }
+      if (b.expert === 'tj') { b.cfg = tjRoute(); b.model = b.cfg.model; }
       return await runAgent(req, res, b.messages || [], b);
     }
 
@@ -4683,6 +4751,16 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 400, { ok: false, error: 'unknown action' });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
+    if (p === '/api/tj-cpu') {
+      const G = (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: TJCPU, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (TJ)' }) }));
+      try {
+        if (req.method === 'GET') { const st = G.status(); const mind = st.up ? tjMind().state() : null; return json(res, 200, { ...st, mind, warming: !!st.ready && !mind?.layer }); }
+        const b = await body(req);
+        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'a16', hours: b.hours }));
+        if (b.action === 'stop') return json(res, 200, await G.stop('you asked', { force: b.force === true }));
+        return json(res, 400, { ok: false, error: 'unknown action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (p === '/api/loft-gpu') {
       const G = (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Loft)' }) }));
       try {
@@ -4793,7 +4871,16 @@ if (req.method === 'POST' && p === '/api/experts') {
       try {
         const init = { method: req.method, signal: AbortSignal.timeout(120000) };
         if (req.method === 'POST') {
-          init.body = JSON.stringify(await body(req));
+          const asked = await body(req);
+          /* TASK mode speaks with NVIDIA Magpie (quick); every other mode, and any failure, uses her own voice. */
+          if (tail === '/tts' && asked.lane === 'task' && settings.taskVoice !== 'local') {
+            try {
+              const wav = await magpie(asked.text, { voice: settings.taskVoice });
+              res.writeHead(200, { 'content-type': 'audio/wav', 'cache-control': 'no-store', 'content-length': wav.length, 'x-voice': 'magpie' });
+              return res.end(wav);
+            } catch (e) { console.warn(`[voice] Magpie: ${e.message}; using her own voice`); }
+          }
+          init.body = JSON.stringify(asked);
           init.headers = { 'content-type': 'application/json' };
         }
         const r = await fetch(target, init);
@@ -4821,8 +4908,9 @@ const liveWss = new WebSocketServer({ noServer: true });
 const live = liveVoice({ dataDir: DATA, fallbackToken: () => settings.providers?.huggingface?.apiKey || '' });
 
 /* What the GPU needs to be her: the same Neocortex, skills and examples as the local text chat. */
-function liveStart(msg, voice) {
+function liveStart(msg, voice, own = false) {
   const expert = ['kizzy', 'task', 'tj'].includes(msg.expert) ? msg.expert : 'kizzy';
+  if (expert === 'tj' && own !== true) throw new Error('TJ mode stays on this computer, so it does not run on a hosted voice server');
   let system = systemTextFor(expert, null, '', 'local/phi-4-mini-heretic');
   system += '\n\nThis is a live voice call. Everything you write is spoken aloud.';
   if (voice?.vernacular) system += `\nHOW YOU SOUND IN THIS VOICE:\n${voice.vernacular}`;
@@ -4859,6 +4947,23 @@ server.on('upgrade', (req, socket, head) => {
     /* Browsers do not apply same-origin rules to WebSockets, so check it here. */
     if (![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return socket.destroy();
     liveWss.handleUpgrade(req, socket, head, (ws) => live.bridge(ws, liveStart, liveHeard));
+    return;
+  }
+  if (url.pathname === '/api/tj/talk') {
+    /* Typed TJ conversation with our own talker server, through the tunnel only. */
+    if (![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(req.headers.origin)) return socket.destroy();
+    const up = tjCpuInst?.target();
+    liveWss.handleUpgrade(req, socket, head, (ws) => talkBridge(ws, {
+      url: up ? `ws://127.0.0.1:${TJTALK_PORT}/live` : '',
+      buildStart: (m) => liveStart({ ...m, expert: 'tj' }, null, true),
+      voiceRef: async () => {
+        const d = await live.gallery();
+        const voice = d.voices.find((x) => x.id === d.active) || d.voices[0];
+        return voice ? { ref: (await fsp.readFile(live.audioPath(voice.id))).toString('base64'), temperature: voice.temperature } : null;
+      },
+      heard: liveHeard,
+      touch: () => tjCpuInst?.touch(),
+    }));
     return;
   }
   if (url.pathname === '/api/voice/stream') {
@@ -4938,12 +5043,13 @@ wss.on('connection', async (ws, req) => {
         if (!providers.includes('nvidia-enterprise')) providers.push('nvidia-enterprise');
         if (!providers.includes('huggingface')) providers.push('huggingface');
         if (!providers.includes('local')) providers.push('local');
+        if (expert === 'tj') providers.splice(0, providers.length, 'local'); // this computer only
 
         let res = null;
         let usedProvider = '';
         let usedModel = '';
         for (const prov of providers) {
-          const pcfg = settings.providers?.[prov] || (prov === 'local' ? { baseUrl: `${LOCALAI_URL}/v1`, apiKey: '', model: '' } : null);
+          const pcfg = expert === 'tj' ? tjRoute() : settings.providers?.[prov] || (prov === 'local' ? { baseUrl: `${LOCALAI_URL}/v1`, apiKey: '', model: '' } : null);
           if (!pcfg?.baseUrl) continue;
           const cfg = { baseUrl: (pcfg.baseUrl || '').replace(/\/$/, ''), apiKey: pcfg.apiKey || '', model: pcfg.model || '' };
           const modelHint = prov === pinned ? (MODEL_MAP[expert] || pcfg.model || '') : (pcfg.model || '');
@@ -5053,7 +5159,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
-  if (PORT === 8099) { throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT })).reconcile(); (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE })).reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
+  if (PORT === 8099) { setInterval(wakeHer, 5000); throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT })).reconcile(); (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE })).reconcile(); (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: TJCPU })).reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);

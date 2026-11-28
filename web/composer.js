@@ -376,6 +376,8 @@
     try {
       root.querySelector('.ckind[data-create="chat"]').click();
       await saveExpert(mode);
+      /* Tell the clock too: otherwise the next page load puts the old mode back. */
+      await fetch('/api/rhythm/mode', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode }) }).catch(() => {});
       setVoiceMode(mode);
       goTo('chat');
       /* Her private modes always run on this laptop. */

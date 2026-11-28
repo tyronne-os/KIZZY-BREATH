@@ -5,22 +5,27 @@ Private repo. Keep this document private. It contains no keys or tokens; never a
 
 ---
 
-## Pick up here (2026-11-28, early morning)
-**All Vultr GPU servers are destroyed** (Vultr showed 0 instances). Rent nothing without TJ's confirm.
+## Pick up here (2026-11-28, about 7 AM)
+**No rented servers are running.** "hi bebe" builds her server again (A16, $0.471/h) in about 4 minutes.
 
-**Done today**
-- **Kizzy Lead** (`server/lead.mjs`): Kizzy builds in this IDE. TASK mode, voice "carry on" / "lead, …", or `node tools/lead.mjs "…"`. Write and shell permissions are on. Brain order: DeepSeek V4.1 Flash (OpenCode Go; its weekly limit resets about 2026-11-29 afternoon), then Nemotron 3 Ultra 550B, MiniMax M3.1, Nemotron Super. Proven on a real task from the terminal; TASK mode and voice not yet tried on screen.
-- **Kizzy Krewe**: works on this project (`ide/` in its box), reaches only GitHub, Hugging Face and NVIDIA through `kizzy-gate`. Keys, data, memory, voices and Git history are covered. Scripts in `tools/krewe/`.
-- **Blind-date renders** of TJ's portrait: Loft (free engine, 5 s and 30 s) and Chateau (5 s). The Loft server boots now (Python 3.12, text encoder streamed) but never finished a render on it. Highclere on Vultr has never booted.
-- Idle timer on rented GPUs now counts from ready.
+**Working in this version**
+- TJ mode: Gemma 3 12B (unfiltered, sees photos) on her own server, 2.5-4 s to first words in a five-turn test; locked to
+  our own machines. Desktop Hi Bebe / Bye Bebe, one siren with meter, spoken sentence by sentence (voice on laptop).
+- Task mode: Kizzy Lead builds in this folder (NVIDIA; DeepSeek first when the OpenCode plan resets), Mia voice via
+  Magpie, her professional self included. She can screenshot and read her own screen (chat and pictures blanked).
+- Krewe: works on this project, reaches only GitHub, Hugging Face and NVIDIA.
+- Her panel on every page (`web/kizzy-follow.js`).
+- Instant Injection (`server/mind.mjs`, `docs/KIZZY_INSTANT_INJECTION.md`): built and unit-tested, **never run on a live
+  server yet**. Who Am I at once, 8 layers over 15 minutes.
 
 **Open**
-1. Fast start voice for TASK mode: an NVIDIA hosted voice first, then swap to Kizzy's own. Candidates: Nemotron VoiceChat (full duplex) or Magpie TTS. Neither is in the chat API model list; endpoint, price and limits unconfirmed. Not built.
-2. TJ mode: later.
-3. Highclere test, Loft render on its own server: only on TJ's go.
-4. Deploying apps and models on Vultr: later, not now.
+1. Run Instant Injection live and listen to how she sounds; tune from TJ's examples.
+2. Fast start from an NVIDIA voice then swap: not built. Mic and headphones: waiting.
+3. Streamed cloned voice on her server (`server/tjtalk.mjs`): written, not wired, never booted.
+4. Krewe on TJ's model: only if TJ asks. Highclere render test: on TJ's go.
+5. The old full-screen voice chat socket ignores every message (existing fault).
 
-**Words:** "deployment" = Kizzy and the Krewe finish TJ's task on this computer. Nothing is published. Claude Code in the terminal does most model logistics.
+---
 
 ## Update 2026-11-27 (read this first; it overrides older sections below)
 

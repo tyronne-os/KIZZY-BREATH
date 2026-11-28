@@ -7,6 +7,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -21,6 +22,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 app = FastAPI()
 OLLAMA = "http://127.0.0.1:11434"
+# Our own GPU server names a bigger model that can see; the hosted Space keeps the small one.
+BASE_MODEL = os.environ.get("KIZZY_MODEL_PULL", "richardyoung/phi-4-mini-instruct-heretic:Q4_K_M")
+MODELFILE = os.environ.get("KIZZY_MODELFILE", "Modelfile")
 SR = 16000
 STATE = {"ready": False, "stage": "starting", "error": None}
 GPU = threading.Lock()
@@ -46,8 +50,8 @@ def load():
             except Exception:
                 time.sleep(1)
         STATE["stage"] = "downloading chat model"
-        for command in (["ollama", "pull", "richardyoung/phi-4-mini-instruct-heretic:Q4_K_M"], ["ollama", "create", "kizzy", "-f", "Modelfile"]):
-            subprocess.run(command, check=True, capture_output=True, timeout=900)
+        for command in (["ollama", "pull", BASE_MODEL], ["ollama", "create", "kizzy", "-f", MODELFILE]):
+            subprocess.run(command, check=True, capture_output=True, timeout=1800)
         httpx.post(f"{OLLAMA}/api/generate", json={"model": "kizzy", "prompt": "hi", "stream": False,
                    "options": {"num_predict": 1}}, timeout=600).raise_for_status()
         loaded = httpx.get(f"{OLLAMA}/api/ps", timeout=10).json().get("models", [])
@@ -156,9 +160,11 @@ class Call:
         self.remember_spoken()
         await self.send({"type": "interrupt"})
 
-    async def respond(self, user_text):
+    async def respond(self, user_text, images=None):
         loop = asyncio.get_running_loop()
-        self.history.append({"role": "user", "content": user_text})
+        for turn in self.history:
+            turn.pop("images", None)  # only the newest message carries pictures
+        self.history.append({"role": "user", "content": user_text, **({"images": images} if images else {})})
         started = time.time()
         buf, first = "", True
 
@@ -214,14 +220,24 @@ async def live(ws: WebSocket):
     pre, speech, pending, talking = deque(maxlen=12), [], np.zeros(0, np.float32), False
     heard_at = time.time()
     loop = asyncio.get_running_loop()
+    typing = False  # a typed conversation sends no audio, so it may be quiet much longer
     try:
         while True:
-            msg = await asyncio.wait_for(ws.receive(), timeout=30)
+            msg = await asyncio.wait_for(ws.receive(), timeout=1500 if typing else 30)
             if msg["type"] == "websocket.disconnect":
                 break
             if msg.get("text"):
                 data = json.loads(msg["text"])
+                if data.get("type") == "text":
+                    words = str(data.get("text", ""))[:4000].strip()
+                    images = [str(x) for x in (data.get("images") or [])[:2]]
+                    if words or images:
+                        typing, heard_at = True, time.time()
+                        await call.interrupt()
+                        call.reply = asyncio.create_task(call.respond(words or "Look at this.", images or None))
+                    continue
                 if data.get("type") == "start":
+                    typing = bool(data.get("typing"))
                     call.system = data.get("system", "")
                     call.history = data.get("history", [])[-16:]
                     call.temperature = float(data.get("temperature", 0.8))
@@ -259,7 +275,7 @@ async def live(ws: WebSocket):
                     if text:
                         await call.send({"type": "user", "text": text})
                         call.reply = asyncio.create_task(call.respond(text))
-            if time.time() - heard_at > 240 and not call.playing():
+            if not typing and time.time() - heard_at > 240 and not call.playing():
                 await call.send({"type": "error", "message": "Call ended after 4 quiet minutes."})
                 break
     except (WebSocketDisconnect, asyncio.TimeoutError):

@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kizzy Vanity Studio</title>
 <link rel="stylesheet" href="studio.css">
+<script>if (new URLSearchParams(location.search).get('shot') === '1') document.documentElement.classList.add('kz-shot');</script>
+<style>html.kz-shot .messages, html.kz-shot .admin-messages, html.kz-shot #adminMessages, html.kz-shot .chat-list, html.kz-shot #chatList,
+html.kz-shot [class*="chatItem"], html.kz-shot [class*="chat-item"], html.kz-shot .kzCaption, html.kz-shot #kzCaption, html.kz-shot textarea,
+html.kz-shot img, html.kz-shot video, html.kz-shot iframe { visibility: hidden !important; }
+html.kz-shot [style*="background-image"] { background-image: none !important; }</style>
 </head>
 <body class="sw">
 <!-- ═════════ top bar: brand · workspaces · engine ═════════ -->
@@ -277,5 +282,6 @@
 <script src="invoices.js"></script>
 <script src="history.js"></script>
 <script src="fullview.js"></script>
+<script src="/kizzy-follow.js"></script>
 </body>
 </html>

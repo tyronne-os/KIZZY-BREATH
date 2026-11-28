@@ -130,3 +130,18 @@ hc.close();
 
 // The server image ships Python 3.10; the model packages need 3.12.
 check('Loft and Highclere setups bring their own Python 3.12', [loftInit(root), highclereInit(root)].every((x) => x.includes('--python 3.12')));
+
+// TJ CPU test: our own CPU server, own tag and port, no token, model stays on the server's loopback.
+const { TJCPU, tjCpuInit } = await import('../../server/vultr-live.mjs');
+const ci = tjCpuInit(root);
+fs.writeFileSync(path.join(base, 'tj.sh'), ci);
+check('CPU test setup parses, holds no token, exposes nothing', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'tj.sh')]))) && !/hf_[A-Za-z0-9]{10}|OLLAMA_HOST|0\.0\.0\.0/.test(ci));
+check('her CPU server runs Gemma 3 12B', ci.includes('gemma-3-12b') && ci.includes('kizzy-gemma'));
+check('TJ server is an A16 behind its own tunnel port', TJCPU.planKey === 'a16' && TJCPU.localPort === 18434 && TJCPU.remotePort === 11434);
+
+// TJ talker: our own GPU, loopback only on the server, no token, the seeing model.
+const { TJTALK, tjTalkInit } = await import('../../server/vultr-live.mjs');
+const ti = tjTalkInit(root);
+fs.writeFileSync(path.join(base, 'talk.sh'), ti);
+check('talker setup parses, loopback only, no token', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'talk.sh')]))) && ti.includes('--host 127.0.0.1') && !ti.includes('0.0.0.0') && !/hf_[A-Za-z0-9]{10}/.test(ti) && ti.includes('gemma-3-12b'));
+check('talker is an A16 behind its own port', TJTALK.planKey === 'a16' && TJTALK.localPort === 18860);

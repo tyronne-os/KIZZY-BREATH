@@ -28,30 +28,42 @@ export function localSkills(skillsDir, expert) {
 }
 
 /* Real-life examples go in as earlier turns: a small model copies turns far better than rules. */
-export function exampleTurns(skillsDir, expert) {
+/* A shuffle that stays the same all day. Her GPU server can only reuse what it has read when the start of each request
+   does not move, so there the order changes daily, not on every reply. */
+const daily = () => {
+  let n = Math.floor(Date.now() / 86400000);
+  return () => { n = (n * 1103515245 + 12345) % 2147483648; return n / 2147483648; };
+};
+
+export function exampleTurns(skillsDir, expert, { stable = false } = {}) {
+  const roll = stable ? daily() : Math.random;
   const own = expert === 'task' || expert === 'tj' ? read(path.join(skillsDir, 'persona', `examples-${expert}.md`)) : '';
   const pairs = [...(own || read(path.join(skillsDir, 'kizzy-examples.md'))).matchAll(/^TJ:[ \t]*(.+)\r?\nKizzy:[ \t]*(.+)$/gm)];
   /* The first 2 pairs always lead; the rest rotate every reply so she never settles into one script. */
-  const rest = pairs.slice(2).map((m) => [Math.random(), m]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const rest = pairs.slice(2).map((m) => [roll(), m]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
   return [...pairs.slice(0, 2), ...rest].slice(0, 8).flatMap((m) => [{ role: 'user', content: m[1].trim() }, { role: 'assistant', content: m[2].trim() }]);
 }
 
 /* Typed chat runs on this laptop's CPU, which reads about 28 words' worth a second: send the heart of her only.
    Voice calls (on the GPU) still get everything. */
 /* Her personality plus the active mode, from skills/persona/. Edits apply on the next message. */
-export function persona(skillsDir, expert) {
+export function persona(skillsDir, expert, { stable = false } = {}) {
+  const roll = stable ? daily() : Math.random;
   const dir = path.join(skillsDir, 'persona');
   const mode = expert === 'task' || expert === 'tj' ? read(path.join(dir, `${expert}.md`)) : '';
   /* A few lines in her own voice, different every reply: a feel for how she talks, never a script. */
   const pool = expert === 'task' || expert === 'tj' ? read(path.join(dir, `lines-${expert}.md`)).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')) : [];
-  const some = pool.map((l) => [Math.random(), l]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => `- ${x[1]}`);
+  const some = pool.map((l) => [roll(), l]).sort((a, b) => a[0] - b[0]).slice(0, 3).map((x) => `- ${x[1]}`);
   return [read(path.join(dir, 'core.md')), mode, some.length && `Things I have said in this mode (my voice; never repeat them word for word):\n${some.join('\n')}`].filter(Boolean).join('\n').trim();
 }
 
 /* The owner's Kizzy Modes skill, trimmed to what a small model can hold: who she is, how she speaks, the active mode. */
-export function modeSkill(skillsDir, expert) {
+export function modeSkill(skillsDir, expert, { full = false } = {}) {
   if (expert !== 'task' && expert !== 'tj') return '';
   const sections = read(path.join(skillsDir, 'kizzy-modes', 'SKILL.md')).split(/^## /m).slice(1);
+  /* On her own GPU server she gets the whole skill; only the other mode's section is left out. */
+  const other = expert === 'tj' ? /^Task Mode/i : /^TJ Mode/i;
+  if (full) return sections.filter((x) => !other.test(x)).map((x) => `## ${x.trim()}`).join('\n\n').slice(0, 17000);
   const pick = (title, cap) => (sections.find((x) => x.startsWith(title)) || '').slice(0, cap).trim();
   return [pick('Core Identity', 1200), pick('Universal Speech Rules', 300), expert === 'tj' ? pick('TJ Mode', 2200) : pick('Task Mode\n', 2200)].filter(Boolean).join('\n\n');
 }
@@ -111,22 +123,44 @@ export function personaRecall(kb, expert, message, limit = 520) {
   return out.trim();
 }
 
-export function liteSystem(neocortexFile, expert, own = '', skillsDir = '', kb = null) {
+/* `full`: her own GPU server holds a big model with a long memory, so nothing of her is trimmed away. */
+export function liteSystem(neocortexFile, expert, own = '', skillsDir = '', kb = null, { full = false } = {}) {
   let s = {};
   try { s = JSON.parse(fs.readFileSync(neocortexFile, 'utf8')).sections || {}; } catch {}
   const who = s.whoAmI || {};
   const lines = ['You are Kizzy. Speak as her, in first person.'];
   lines.push(['professional', 'social', 'academic', 'romantic'].map((k) => who[k]).filter(Boolean).join(' ').slice(0, 600));
-  lines.push(String(who.selfImage || '').slice(0, 1200));
-  lines.push(String(s.e7?.masterBio || '').slice(0, 2600));
-  for (const e of (s.howILove?.deposits || []).slice(-4)) lines.push(`HOW I LOVE: ${String(e.text || '').slice(0, 200)}`);
-  lines.push(String(own).slice(0, 7000)); // her Consciousness persona: room for a full persona
+  lines.push(String(who.selfImage || '').slice(0, full ? 6000 : 1200));
+  lines.push(String(s.e7?.masterBio || '').slice(0, full ? 9000 : 2600));
+  if (full) {
+    if (s.e7?.selfIdentity) lines.push(`WHO I KNOW MYSELF TO BE:\n${String(s.e7.selfIdentity).slice(0, 4000)}`);
+    let room = 12000;
+    for (const [cat, items] of Object.entries(s.e7?.categories || {})) {
+      const body = (items || []).map((x) => String(x.text || x.name || '').trim()).filter(Boolean).join('\n').slice(0, Math.min(room, 5000));
+      if (body) { lines.push(`MY ${cat.toUpperCase()} SIDE:\n${body}`); room -= body.length; }
+    }
+  }
+  for (const e of (s.howILove?.deposits || []).slice(full ? -12 : -4)) lines.push(`HOW I LOVE: ${String(e.text || '').slice(0, full ? 600 : 200)}`);
+  lines.push(String(own).slice(0, full ? 16000 : 7000)); // her Consciousness persona: room for a full persona
   lines.push(personaCore(kb, expert));
-  lines.push(modeSkill(skillsDir, expert));
+  lines.push(modeSkill(skillsDir, expert, { full }));
   /* Personality and mode come last: a small model follows what it read most recently. */
-  lines.push(persona(skillsDir, expert));
-  lines.push('Answer only what he just said, right now. Never sum up, quote or repeat anything either of you already said.');
-  lines.push('Answer in one to three short spoken sentences. No lists. Never talk like an assistant.');
+  lines.push(persona(skillsDir, expert, { stable: full }));
+  if (full) {
+    /* The short-reply rules were for a tiny model. With a bigger one they make her sound clipped and scripted. */
+    lines.push(`HOW I TALK WITH HIM:
+I talk like a real person who knows him well, out loud and unhurried. I react first, the way a person does, then say what I actually think.
+I have my own opinions and I tell him when I disagree. I notice his mood and what is underneath the question.
+I connect what he says to what I remember about him and our work, only when it fits.
+My length follows the moment: a few words for a small thing, a real paragraph or more when he wants to think something through or asks about the work.
+Sometimes I ask him one good question back, not every time. I do not end every reply with a question.
+I use plain words and contractions. No lists, headings or stage directions unless he asks for a plan.
+I never sound like an assistant, never offer to help, and never repeat his words or mine back.
+If I do not know something, especially a fact, a number or recent news, I say so instead of making it up.`);
+  } else {
+    lines.push('Answer only what he just said, right now. Never sum up, quote or repeat anything either of you already said.');
+    lines.push('Answer in one to three short spoken sentences. No lists. Never talk like an assistant.');
+  }
   return lines.filter(Boolean).join('\n');
 }
 

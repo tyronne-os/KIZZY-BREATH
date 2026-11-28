@@ -43,7 +43,7 @@
     <button class="kzClose" id="kzClose" title="Close (Esc)">×</button>
     <div class="kzType">
       <textarea id="kzText" rows="2" placeholder="Type to Kizzy: anything you'd rather not say out loud (Enter sends, Shift+Enter new line)"></textarea>
-      <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzSilent" checked /> Reply silently (text only)</label><button id="kzTextSend">Send</button></div>
+      <div class="kzRow"><label class="kzChk"><input type="checkbox" id="kzSilent" /> Reply silently (text only)</label><button id="kzTextSend">Send</button></div>
     </div>
     <div id="kzPopBody"></div>`;
   document.body.classList.add('kz-float');
@@ -210,7 +210,7 @@
       const text = (d.text || '').trim();
       if (!text || /^\W*$/.test(text) || /^(thank you|thanks for watching|you)\.?$/i.test(text)) { ui('listening'); return; }
       if (K.rest) {
-        if (/\bkizzy\b.*\b(back|wake|here)\b|\b(i'?m back|wake up)\b/i.test(text)) { setRest(false); await say('Hey you. Welcome back.'); }
+        if (/\bkizzy\b.*\b(back|wake|here)\b|\b(i'?m back|wake up)\b|\b(hi|hey),? (bebe|baby|babe|bibi)\b/i.test(text)) { setRest(false); await say('Hey you. Welcome back.'); }
         else ui('listening');
         return;
       }
@@ -239,6 +239,10 @@
       C.run?.abort(); T.stop = true; T.plan = null; T.claw?.abort(); // …and stops the crew, the team and the claw's task
       return ui('listening');
     }
+    /* "bye bebe" destroys her GPU server if one is up, otherwise rests her; "hi bebe" makes one, or greets. */
+    if (window.kizzyBebe?.(t)) return true;
+    if (/^(bye,? )?bye,? (bebe|baby|babe|bibi)$/.test(t)) { await say('Bye bebe.'); setTimeout(() => setRest(true), 2200); return true; }
+    if (/^(hi|hey|hello),? (bebe|baby|babe|bibi)$/.test(t)) { await say("Hey bebe. I'm here."); return true; }
     if (/^(brb|be right back|i'?ll be right back|take a break|rest|go rest)$/.test(t)) return setRest(true);
     if (/^(mute|mute yourself|volume off)$/.test(t)) return setMuted(true);
     if (/^(unmute|volume on)$/.test(t)) return setMuted(false);
@@ -276,7 +280,7 @@
     }
     if (S.streaming) { put(text, true); return caption('Queued in the box: she is still answering', 4000); }
     put(text);
-    if (!opts.silent) return send();
+    if (!opts.silent) { const speakBox = document.getElementById('autoSpeak'); if (speakBox) speakBox.checked = true; return send(); } // typed, answered aloud
     const auto = document.getElementById('autoSpeak'), was = auto?.checked;
     if (auto) auto.checked = false;
     try { await send(); } finally { if (auto) auto.checked = was; }
@@ -827,6 +831,62 @@
   liveBar.innerHTML = '<span class="kzDot"></span><span id="kzLiveText">KIZZY LIVE</span>'
     + '<button type="button" class="btn ghost" id="kzLiveBtn">Start</button>';
   document.querySelector('.center-actions')?.append(liveBar); // stage.js moves this row, so find it wherever it is
+  /* One siren, following the mode on screen, with that mode's meter. Green = connected, amber = starting, red = off.
+     TJ: her rented CPU server (time up, cost, time left). Task: NVIDIA, nothing rented (time in Task mode today);
+     if her server is still billing while in Task, that stays visible. */
+  const sirenHtml = (id) => `<span class="storyville-siren siren-off" id="${id}" role="img"><span class="siren-glow"></span><span class="siren-dome"><span class="siren-bulb"></span></span><span class="siren-ring"></span><span class="siren-base"></span><span class="siren-reflection"></span></span>`;
+  const cpuBar = document.createElement('div');
+  cpuBar.id = 'kzCpu';
+  cpuBar.style.cssText = 'display:flex;align-items:center;gap:14px;font:600 11px/1.25 system-ui;letter-spacing:.03em;white-space:nowrap';
+  cpuBar.innerHTML = `<span style="display:flex;align-items:center;gap:6px">${sirenHtml('kzCpuSiren')}<span><b id="kzModeName">TASK MODE</b><br><span id="kzCpuText">off</span></span><button type="button" class="btn ghost" id="kzCpuBtn">Hi Bebe</button></span>`;
+  liveBar.before(cpuBar);
+  const CPU = { st: null };
+  const clockText = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60; return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(sec).padStart(2, '0')}`; };
+  const light = (el2, state) => { el2.classList.remove('siren-on', 'siren-off', 'siren-warm', 'siren-fault'); el2.classList.add(state); };
+  /* Task mode time today, counted while this page shows Task mode. */
+  const taskKey = () => `kzTaskSeconds-${new Date().toDateString()}`;
+  function meters() {
+    const st = CPU.st, siren = cpuBar.querySelector('#kzCpuSiren'), text = cpuBar.querySelector('#kzCpuText'), name = cpuBar.querySelector('#kzModeName');
+    const tj = S.expert === 'tj';
+    const up = st?.up && st.startedAt ? Date.now() - st.startedAt : 0;
+    const left = st?.up ? Math.min(st.destroyAt || Infinity, st.idleAt || Infinity) - Date.now() : 0;
+    /* Vultr bills each started hour. */
+    const cost = st?.up ? `$${(Math.ceil(Math.max(up, 1) / 3600000) * st.hourly).toFixed(2)}` : '';
+    name.textContent = tj ? 'TJ MODE' : 'TASK MODE';
+    if (tj) {
+      light(siren, st?.ready && !st.warming ? 'siren-on' : st?.up ? 'siren-warm' : st?.error ? 'siren-fault' : 'siren-off');
+      text.textContent = st?.ready ? `${st.mind ? (st.mind.layer ? `mind ${st.mind.layer}/${st.mind.of} · ` : 'injecting Who Am I · ') : ''}up ${clockText(up)} · ${cost} · off in ${clockText(left)}`
+        : st?.up ? `${st.phase} · ${clockText(up)}` : st?.error ? st.error.slice(0, 40) : 'off (laptop)';
+      siren.title = text.title = st?.up ? `${st.plan} at $${st.hourly} an hour. Setup took ${st.setupSeconds ? clockText(st.setupSeconds * 1000) : 'still running'}. Destroyed after ${st.idleLimitMin} quiet minutes or at the 2 hour limit.` : 'TJ mode answers from this laptop';
+    } else {
+      light(siren, 'siren-on');
+      const spent = Number(localStorage.getItem(taskKey()) || 0);
+      text.textContent = `on · ${clockText(spent * 1000)} today${st?.up ? ` · her server still billing ${cost}` : ''}`;
+      siren.title = text.title = 'Task mode runs on NVIDIA: nothing rented for it';
+    }
+    siren.setAttribute('aria-label', `${name.textContent} ${text.textContent}`);
+    const btn = cpuBar.querySelector('#kzCpuBtn');
+    btn.textContent = st?.up ? 'Bye Bebe' : 'Hi Bebe';
+    btn.title = st?.up ? 'Destroy her GPU server and go back to Task mode' : 'TJ mode on her GPU server: $0.47 an hour, 2 hours at most';
+  }
+  setInterval(() => { if (S.expert === 'task' && !document.hidden) localStorage.setItem(taskKey(), String(Number(localStorage.getItem(taskKey()) || 0) + 1)); meters(); }, 1000);
+  async function cpuRefresh() { try { CPU.st = await (await fetch('/api/tj-cpu')).json(); } catch { return; } meters(); }
+  async function cpuStart() { await holdMode('tj'); toast('Renting her GPU server: $0.47 an hour, 2 hours at most. Wait for the green light.', 'ok'); await post('/api/tj-cpu', { action: 'start', confirm: true, hours: 2 }); await cpuRefresh(); }
+  /* "hi bebe" / "bye bebe" (or baby), as the whole message, typed or spoken. A new server is made from the same
+     setup every time; "bye" destroys it. Returns true when it handled the words. */
+  window.kizzyBebe = (words) => {
+    const t = String(words || '').toLowerCase().replace(/[.!?,]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const bye = /^(bye )?bye (bebe|baby|babe|bibi)$/.test(t), hi = /^(hi|hey|hello) (bebe|baby)$/.test(t);
+    if (!bye && !hi) return false;
+    if (bye && CPU.st?.up) { cpuStop().then(() => toast('Her GPU server is destroyed.', 'ok')).catch((e) => toast(`STILL BILLING? ${e.message}`, 'err')); return true; }
+    if (hi && !CPU.st?.up) { cpuStart().catch((e) => { toast(e.message, 'err'); cpuRefresh(); }); return true; }
+    return false;
+  };
+  cpuBar.querySelector('#kzCpuBtn').addEventListener('click', async () => {
+    try { if (CPU.st?.up) await cpuStop(); else await cpuStart(); } catch (e) { toast(e.message, 'err'); cpuRefresh(); }
+  });
+  setInterval(cpuRefresh, 5000);
+  setTimeout(cpuRefresh, 1200);
   const price = () => `$${((Date.now() < L.askUntil && L.quote?.hourly) || L.st?.hourly || 0.471).toFixed(2)} an hour`;
   async function liveRefresh() {
     try { L.st = await (await fetch('/api/gpu')).json(); } catch { return; }
@@ -886,6 +946,39 @@
   document.addEventListener('pointerdown', (e) => { if (!$q('#kzPop').hidden && !el.contains(e.target)) closePop(); });
   $q('#kzPanel').addEventListener('click', () => setHands(!document.body.classList.contains('kz-hands')));
   addEventListener('keydown', (e) => { if (e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); toggle(); } });
+  /* Opened by Hi Bebe: ears on by themselves. A browser may hold audio until one click, so ask for it. */
+  const hello = new URLSearchParams(location.search).get('hello');
+  /* The clock (Rhythm) would pull her back to TJ mode after hours: say Task out loud to it, then pick Task here. */
+  async function holdMode(mode) {
+    try { apply(await post('/api/rhythm/mode', { mode }), true); } catch {}
+    document.querySelector(`[data-persona="${mode}"]`)?.click();
+    const speakBox = document.getElementById('autoSpeak'); if (speakBox) speakBox.checked = true;
+    setFlat(false);
+  }
+  /* The TASK / TJ badge under her face switches both, with typed words answered aloud. */
+  const badge = $q('#kzMode');
+  badge.style.cursor = 'pointer';
+  for (const ev of ['pointerdown', 'pointerup']) badge.addEventListener(ev, (e) => e.stopPropagation());
+  badge.addEventListener('click', async () => { await holdMode(S.expert === 'tj' ? 'task' : 'tj'); document.getElementById('input')?.focus(); });
+  /* "quiet": no microphone for now (headphones coming). Task mode, typed words, spoken answers. */
+  if (hello === 'quiet') {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(async () => {
+      await holdMode('tj'); // Hi Bebe is TJ mode
+      document.getElementById('input')?.focus();
+    }, 1500);
+  }
+  if (hello === '1') {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(async () => {
+      await holdMode('tj'); // Hi Bebe is TJ mode, her own voice
+      await start();
+      if (K.ctx?.state === 'suspended') {
+        caption('Click anywhere once and talk to me.', 30000);
+        addEventListener('pointerdown', () => K.ctx?.resume(), { once: true, capture: true });
+      }
+    }, 1500);
+  }
 
   /* ── Claude-style composer: one tidy box; the extra tools sit behind one button ── */
   (() => {

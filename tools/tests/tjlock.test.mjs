@@ -1,0 +1,33 @@
+// TJ mode is locked to this computer.
+import fs from 'node:fs';
+import { lockTJ, tjCfg } from '../../server/tjlock.mjs';
+
+let failed = 0;
+const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) failed++; };
+const hosted = { expert: 'tj', model: 'nvidia/nemotron-3-ultra-550b-a55b', cfg: { baseUrl: 'https://integrate.api.nvidia.com/v1' } };
+check('a hosted model asked for in TJ mode is replaced', lockTJ(hosted, 'task') && hosted.model === 'local/phi-4-mini-heretic' && !hosted.cfg);
+const bare = { model: 'prov/opencode-go/x' };
+check('with no mode sent, the saved TJ mode still locks', lockTJ(bare, 'tj') && bare.model.startsWith('local/'));
+const task = { expert: 'task', model: 'nvidia/x' };
+check('Task mode is left alone', !lockTJ(task, 'tj') && task.model === 'nvidia/x');
+check('the TJ model address is this computer', tjCfg().baseUrl === 'http://127.0.0.1:11434/v1');
+check('only our own CPU server tunnel may replace it', tjCfg('http://127.0.0.1:18434').baseUrl === 'http://127.0.0.1:18434/v1' && tjCfg('https://integrate.api.nvidia.com').baseUrl === 'http://127.0.0.1:11434/v1');
+const s = fs.readFileSync(new URL('../../server/server.mjs', import.meta.url), 'utf8');
+check('chat, agent, voice chat and hosted voice are all guarded', ['lockTJ(b, settings.expert)', "chatOpts.cfg = tjRoute(); chatOpts.model = chatOpts.cfg.model;", "I'm still getting ready", 'tjMind().system() + systemExtra', "if (b.expert === 'tj') { b.cfg = tjRoute()", "providers.splice(0, providers.length, 'local'); // this computer only", 'does not run on a hosted voice server'].every((x) => s.includes(x)));
+const { liteSystem } = await import('../../server/local-memory.mjs');
+const os = await import('node:os'), path = await import('node:path');
+const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mind-')), 'n.json');
+fs.writeFileSync(f, JSON.stringify({ sections: { whoAmI: { selfImage: 'a'.repeat(2000) + 'END-IMAGE' }, e7: { masterBio: 'b'.repeat(5000) + 'END-BIO', selfIdentity: 'KNOWS-HERSELF', categories: { energy: [{ text: 'CATEGORY-TEXT' }] } } } }));
+const big = liteSystem(f, 'tj', 'MY-CONSCIOUSNESS', '', null, { full: true }), small = liteSystem(f, 'tj', 'MY-CONSCIOUSNESS');
+check('on her GPU server she gets all of herself', ['END-IMAGE', 'END-BIO', 'KNOWS-HERSELF', 'CATEGORY-TEXT', 'MY-CONSCIOUSNESS'].every((x) => big.includes(x)) && !small.includes('END-BIO'));
+const sk = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-'));
+fs.mkdirSync(path.join(sk, 'kizzy-modes'));
+fs.writeFileSync(path.join(sk, 'kizzy-modes', 'SKILL.md'), '# x\n## Core Identity\nCORE\n## Task Mode\nWORK-ONLY\n## TJ Mode\nTJ-ONLY\n## Deep Notes\n' + 'd'.repeat(3000) + 'END-NOTES');
+const whole = liteSystem(f, 'tj', '', sk, null, { full: true });
+check('on her GPU server the whole skill arrives, without the other mode', ['CORE', 'TJ-ONLY', 'END-NOTES'].every((x) => whole.includes(x)) && !whole.includes('WORK-ONLY'));
+const { exampleTurns } = await import('../../server/local-memory.mjs');
+const root = new URL('../../skills', import.meta.url).pathname;
+const one = JSON.stringify(exampleTurns(root, 'tj', { stable: true })), two = JSON.stringify(exampleTurns(root, 'tj', { stable: true }));
+check('on her GPU server the start of each request stays put', one === two && liteSystem(f, 'tj', '', root, null, { full: true }) === liteSystem(f, 'tj', '', root, null, { full: true }));
+check('on her GPU server she may talk like a person, not in clipped lines', big.includes('My length follows the moment') && !big.includes('one to three short spoken sentences') && small.includes('one to three short spoken sentences'));
+process.exit(failed ? 1 : 0);

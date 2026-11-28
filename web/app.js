@@ -444,6 +444,7 @@ function persistActiveChat() {
     if (!chat) return;
     chat.messages = S.messages.filter((m) => m.content && !m.streaming).map((m) => ({
       role: m.role, content: m.content,
+      ...(m.lane ? { lane: m.lane } : {}),
       ...(Array.isArray(m.tools) && m.tools.length ? { tools: m.tools } : {}),
     }));
     chat.count = chat.messages.length;
@@ -1109,25 +1110,33 @@ async function send() {
   S.attachments = [];
   renderAttachments();
 
+  /* "hi bebe" / "bye bebe" typed on their own make or destroy her server instead of going to a model. */
+  if (window.kizzyBebe?.(text)) { const box = $('#input'); if (box) box.value = ''; return; }
+
   if (!S.activeChatId) await newChat(S.projectId || 'default');
   const active = S.chats.find((c) => c.id === S.activeChatId);
   if (active && active.title === 'New chat') active.title = localTitle(text);
   S.view = 'thread';
   S.projectId = active?.projectId || S.projectId;
 
-  S.messages.push({ role: 'user', content: text });
-  S.messages.push({ role: 'assistant', content: '', streaming: true, tools: [] });
+  /* Each turn remembers its mode, so words said in TJ mode never travel with a Task request to a hosted model. */
+  const lane = S.expert;
+  S.messages.push({ role: 'user', content: text, lane });
+  S.messages.push({ role: 'assistant', content: '', streaming: true, tools: [], lane });
   renderMessages();
   S.streaming = true;
   $('#sendBtn').disabled = true;
   S.abortCtrl = new AbortController();
 
   const history = S.messages
+    .filter((m) => lane === 'tj' || (lane === 'task' ? m.lane === 'task' : m.lane !== 'tj'))
     .filter((m) => m.content && !m.streaming)
     .slice(-12)
     .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
 
-  const endpoint = S.mode === 'chat' ? '/api/chat' : '/api/agent';
+  /* Task mode is Kizzy the builder, even from the chat box: it goes to the agent, which hands it to Kizzy Lead. */
+  const agentic = S.expert === 'task' || (S.mode !== 'chat' && S.expert !== 'tj'); // TJ always talks, never runs tools
+  const endpoint = agentic ? '/api/agent' : '/api/chat';
   const payload = {
     messages: history,
     files,
@@ -1156,19 +1165,20 @@ async function send() {
       const { done, value } = await reader.read();
       if (done) break;
       buf += dec.decode(value, { stream: true });
-      const chunks = S.mode !== 'chat' ? buf.split('\n') : buf.split('\n\n');
+      const chunks = agentic ? buf.split('\n') : buf.split('\n\n');
       buf = chunks.pop() || '';
       for (const raw of chunks) {
         const line = raw.trim();
         if (!line) continue;
         let obj;
         try {
-          obj = JSON.parse(S.mode !== 'chat' ? line : line.replace(/^data:\s*/, ''));
+          obj = JSON.parse(agentic ? line : line.replace(/^data:\s*/, ''));
         } catch { continue; }
 
         if (obj.type === 'delta' && obj.text) {
           cur().content += obj.text;
           updateLastMessage();
+          if (lane === 'tj' && $('#autoSpeak').checked) speakSentences(cur(), false);
         } else if (obj.type === 'tool') {
           if (/write|edit|patch|create|scaffold|serve|preview|build|run/i.test(String(obj.name || obj.tool || ''))) window.stage?.work();
           cur().tools.push({ name: obj.name, args: obj.args });
@@ -1200,7 +1210,7 @@ async function send() {
     S.streaming = false;
     $('#sendBtn').disabled = false;
     updateLastMessage();
-    if ($('#autoSpeak').checked && cur.content) speak(stripForSpeech(cur.content));
+    if ($('#autoSpeak').checked && cur.content) { if (lane === 'tj') speakSentences(cur, true); else speak(stripForSpeech(cur.content)); }
     refreshBrowserShotIfActive();
     saveSession();
     persistActiveChat();
@@ -1660,6 +1670,27 @@ function toggleMode() {
 /* ── voice ─────────────────────────────────────────────────── */
 let audioEl = null;
 
+/* TJ mode speaks each sentence as soon as it is written, in order, instead of waiting for the whole reply. */
+let sentenceChain = Promise.resolve();
+function speakSentences(message, done) {
+  const from = message.spokenTo || 0;
+  const rest = message.content.slice(from);
+  const cut = done ? rest.length : (rest.match(/^[\s\S]*[.!?…]["')\]]*(?=\s)/)?.[0].length || 0);
+  const piece = rest.slice(0, cut).trim();
+  if (!cut || (!done && piece.length < 12)) return;
+  message.spokenTo = from + cut;
+  if (!piece) return;
+  const audio = fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: stripForSpeech(piece), voice: $('#baseVoice').value, blend: $('#blendVoice').value, ratio: Number($('#blendRatio').value), mastering: $('#mastering').value, speed: Number($('#speed').value) }) })
+    .then((r) => (r.ok ? r.blob() : null)).catch(() => null);
+  sentenceChain = sentenceChain.then(async () => {
+    const blob = await audio;
+    if (!blob) return;
+    if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
+    audioEl = new Audio(URL.createObjectURL(blob));
+    await new Promise((ok) => { audioEl.onended = ok; audioEl.onpause = ok; audioEl.onerror = ok; audioEl.play().catch(ok); });
+  });
+}
+
 async function speak(text, voiceOverride) {
   if (!text) return;
   const voice = voiceOverride || $('#baseVoice').value;
@@ -1670,6 +1701,7 @@ async function speak(text, voiceOverride) {
       body: JSON.stringify({
         text,
         voice,
+        lane: S.expert === 'task' ? 'task' : '',
         blend: $('#blendVoice').value,
         ratio: Number($('#blendRatio').value),
         mastering: $('#mastering').value,
