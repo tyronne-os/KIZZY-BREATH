@@ -209,4 +209,6 @@
   box.addEventListener('close', () => clearInterval(timer));
   again.addEventListener('click', load);
   close.addEventListener('click', () => box.close());
+  /* The Utilities menu item on other pages lands here as /#utilities. */
+  if (location.hash === '#utilities') { window.history.replaceState(null, '', location.pathname + location.search); open.click(); }
 })();

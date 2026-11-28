@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="1100" viewBox="0 0 260 1100" preserveAspectRatio="none">
+<!-- One raised wood panel with its frame, drawn for HOLLA (2026-11-28): repeats side by side into a panelled wall. -->
+<defs>
+  <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.09 0.0035" numOctaves="4" seed="7" stitchTiles="stitch"/>
+    <feColorMatrix type="matrix" values="0 0 0 0 0.12  0 0 0 0 0.04  0 0 0 0 0.0  2.4 0 0 0 -0.85"/>
+  </filter>
+  <filter id="figure" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.018 0.006" numOctaves="3" seed="23" stitchTiles="stitch"/>
+    <feColorMatrix type="matrix" values="0 0 0 0 0.78  0 0 0 0 0.36  0 0 0 0 0.06  1.6 0 0 0 -0.7"/>
+  </filter>
+  <linearGradient id="panel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a1f06"/><stop offset=".28" stop-color="#7a3a0c"/><stop offset=".55" stop-color="#8a450f"/><stop offset=".82" stop-color="#6b300a"/><stop offset="1" stop-color="#421b05"/></linearGradient>
+  <linearGradient id="stile" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3d1904"/><stop offset=".5" stop-color="#6a300a"/><stop offset="1" stop-color="#431c05"/></linearGradient>
+</defs>
+<rect width="260" height="1100" fill="url(#stile)"/>
+<!-- moulding around the panel: lit on the left and bottom, shadowed on the top and right -->
+<rect x="40" y="60" width="180" height="980" fill="#2a1002"/>
+<path d="M40 60 H220 L206 74 H54 Z" fill="#241003"/>
+<path d="M40 60 L54 74 V1026 L40 1040 Z" fill="#a35c1c"/>
+<path d="M220 60 V1040 L206 1026 V74 Z" fill="#2f1303"/>
+<path d="M40 1040 L54 1026 H206 L220 1040 Z" fill="#b3691f"/>
+<rect x="54" y="74" width="152" height="952" fill="#3a1704"/>
+<rect x="60" y="80" width="140" height="940" fill="url(#panel)"/>
+<path d="M60 80 H200 M60 80 V1020" stroke="#1d0b01" stroke-width="3" fill="none"/>
+<path d="M200 80 V1020 H60" stroke="#c47a2a" stroke-width="2" fill="none" opacity=".8"/>
+<!-- grain over everything, with a warmer figure in the panel -->
+<rect x="60" y="80" width="140" height="940" filter="url(#figure)" opacity=".5"/>
+<rect width="260" height="1100" filter="url(#grain)" opacity=".75"/>
+<!-- the join between neighbouring frames -->
+<rect x="0" width="3" height="1100" fill="#1b0a01"/><rect x="3" width="2" height="1100" fill="#b3691f" opacity=".45"/>
+</svg>

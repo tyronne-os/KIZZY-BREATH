@@ -51,3 +51,24 @@ large pitch moves sound artificial.
 Top: wide wave canvas. Under it: bring-in row, left to right, mic booth at the end. Then the playground: Qwen chat on
 the left, lips on the right. Then the lab: selected voice with the mixing board (now with Vibrato, Tremolo, Robot,
 Swirl, Mod speed) and the synthesizers. Kept voices open from the top button.
+
+## Retro studio look (2026-11-28 CST)
+Darker raised-panel walls (`web/assets/holla-wood.svg`, our own drawing after TJ's reference); EQ, mixing board and synthesizers as brushed-metal units with wooden cheeks.
+
+2026-11-28 CST: the walls now use TJ's supplied picture (`web/assets/holla-wall.jpg`), shaded to dark cherrywood.
+
+## Lips showcase (2026-11-28 07:48 CST)
+One Loft clip finished (`~/vault/renders/lips/Lips-warm-brown-gloss.mp4`, 18 min on an A16). Later renders on the same
+server failed: first the card stayed full from the previous clip; then my fix for that appears to have broken the next
+render within a minute (log lost when the server was destroyed). That fix is replaced, untested.
+
+## Mixing room (2026-11-28 CST, `/holla-mix.html`)
+A clone of the mixing board on its own page with tabs: Voice, Equaliser, Modulators, Effects, In / Out, Synthesizers.
+Mix a kept voice (mix saved with it) or open any recording. Tagline on both pages: MAX HUMAN VOICE TALENTS.
+
+## Landing page from TJ's Claude Design (2026-11-28 09:20 CST)
+`/holla.html` is now TJ's "Holla Kizzy" design (art in `web/assets/holla/`), wired to the real tools: Qwen speech,
+live mic on the wave and logo, five lips as voices, 16-band console + 10-band EQ + knobs on playback, sample drop to
+clone (permission box), and a **Library of Vices** grid (play, use, mix, clear for erotic, delete, search).
+Menu: Home · Vanity · Holla · Utilities. The previous page is `/holla-tools.html` (import form, booth, synthesizers).
+Not built: "Deploy team" (phone agents). The design's TRAINING 72% was a mock; the bar now shows real progress steps.

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HOLLA · mixing room</title>
+<script>if (new URLSearchParams(location.search).get('shot') === '1') document.documentElement.classList.add('kz-shot');</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070510;color:#eee;font:13px/1.45 system-ui}
+header{display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid #2c2240;position:sticky;top:0;background:#0b0816;z-index:5}
+/* HOLLA KIZZY: shimmering letters, a gold script name, and a little equaliser underline. Centred whatever sits beside it. */
+.logo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;white-space:nowrap;line-height:1;text-align:center;pointer-events:none}
+.logo span{font:900 30px/1 system-ui;letter-spacing:.16em;background:linear-gradient(90deg,#4ad6ff,#8b5cff,#ff3cc8,#ff4a4a,#ffb020,#fff27a,#4ad6ff);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 8px #d13cffaa) drop-shadow(0 2px 0 #000);animation:shine 6s linear infinite}
+.logo em{font:italic 700 34px/1 "Brush Script MT","Dancing Script","URW Chancery L",cursive;background:linear-gradient(180deg,#fff6cf,#f0cf7a 45%,#b8862c);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px #f0cf7a88);padding:0 6px}
+.logo i{display:block;height:4px;margin-top:4px;border-radius:2px;background:repeating-linear-gradient(90deg,#d13cff 0 4px,transparent 4px 7px,#ff8a1c 7px 11px,transparent 11px 14px);animation:beat 1.1s ease-in-out infinite}
+@keyframes shine{to{background-position:200% 0}}
+@keyframes beat{0%,100%{transform:scaleX(.72);opacity:.55}50%{transform:scaleX(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.logo span,.logo i{animation:none}}
+@media (max-width:760px){.logo{position:static;transform:none}.logo span{font-size:20px}.logo em{font-size:22px}}
+header{min-height:80px}
+.logo small{display:block;margin-top:5px;font:700 10px/1 system-ui;letter-spacing:.42em;color:#ffd9a0;text-shadow:0 0 8px #ff8a1c88,0 1px 2px #000}
+@media (max-width:760px){.logo small{letter-spacing:.2em}}
+a.home,button{background:#231a33;color:#eee;border:1px solid #4a3a66;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font:inherit}
+button.go{background:#6d3fb0;border-color:#8b5cd0;font-weight:700}
+main{max-width:1500px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:14px}
+section{border:1px solid #2c2240;border-radius:14px;padding:14px;background:#0e0a18;min-width:0}
+#hero{padding:0;overflow:hidden}#hero canvas{display:block;width:100%;height:210px}
+label{display:block;margin:6px 0 4px;opacity:.8;font-size:12px}
+input,textarea,select{width:100%;background:#100c17;color:#eee;border:1px solid #4a3a66;border-radius:8px;padding:7px 9px;font:inherit}
+input[type=checkbox]{width:auto}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.consent{display:flex;gap:8px;align-items:flex-start;margin:8px 0;font-size:12px}
+/* bring-in runs left to right, with the mic booth at the end */
+#bringrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(200px,240px);gap:14px}
+#playground{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:stretch}
+#lab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+#lab .full{grid-column:1/-1}
+.voice{border:1px solid #342a47;border-radius:10px;padding:9px;cursor:pointer}
+.voice.on{border-color:#d9a94a}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
+body.no-right #kept{display:none}
+.tag{font-size:11px;opacity:.7}
+#msg{min-height:20px;color:#f0cf7a;margin-top:8px}
+audio{width:100%;margin:6px 0}
+h2{font-size:12px;letter-spacing:.14em;opacity:.7;margin:0 0 6px}
+header select{width:auto;max-width:200px}
+.spacer{flex:1}
+@media (max-width:980px){#bringrow,#playground,#lab{grid-template-columns:1fr}}
+html.kz-shot .voice, html.kz-shot textarea, html.kz-shot audio{visibility:hidden}
+/* 1970s studio: raised wood panelling (web/assets/holla-wall.jpg, TJ's picture, shaded darker), the mixing gear mounted on them with brushed-metal faces,
+   wooden end cheeks, screws and amber lettering. TJ's idea, 2026-11-28. */
+/* Dark cherrywood: TJ's picture multiplied by a deep cherry red, with a soft shade over it. */
+body{background-color:#230806;background-image:linear-gradient(rgba(18,2,4,.22),rgba(18,2,4,.34)),linear-gradient(#a23a30,#a23a30),url(/assets/holla-wall.jpg);
+  background-blend-mode:normal,multiply,normal;background-size:auto,cover,cover;background-position:center top;background-attachment:fixed}
+header{background:linear-gradient(180deg,#2a170a,#1c0f06);border-bottom:3px solid #b98a45;box-shadow:0 4px 18px #0009}
+section{background:rgba(24,13,6,.86);border:1px solid #7a5428;box-shadow:0 10px 26px #000a,inset 0 1px 0 #ffd9a022}
+h2,.desk h3{color:#ffb347;opacity:1;text-shadow:0 0 8px #ff8a1c66}
+a.home,button{background:linear-gradient(180deg,#e9e2d2,#b9b0a0);color:#231a10;border:1px solid #6d6455;box-shadow:0 2px 0 #4c4438,inset 0 1px 0 #fff;font-weight:600}
+button.go{background:linear-gradient(180deg,#ffb347,#e8751a);border-color:#8a4a0c;color:#231004}
+input,textarea,select{background:#140b05;border-color:#6b4a24;color:#ffe9c9}
+/* the rack: EQ, mixing board and synthesizers */
+#lab>section:not(#kept){background:transparent;border:0;box-shadow:none;padding:0}
+#lab h2{background:#1c0f06cc;display:inline-block;padding:4px 12px;border-radius:6px;border:1px solid #b98a45}
+#lab .desk{position:relative;border:0;border-radius:6px;padding:18px 30px;color:#1d160e;
+  background:radial-gradient(circle at 9px 9px,#6d665a 0 3px,#d9d2c2 4px 5px,transparent 6px) 8px 8px/calc(100% - 34px) calc(100% - 34px),
+    repeating-linear-gradient(180deg,#cfc8b8 0 1px,#bdb5a4 1px 2px,#c8c0af 2px 4px);
+  box-shadow:0 18px 34px #000b, inset 0 1px 0 #fff, inset 0 -2px 0 #0004}
+#lab .desk::before,#lab .desk::after{content:"";position:absolute;top:0;bottom:0;width:16px;background:repeating-linear-gradient(180deg,#5a3014 0 7px,#7a461f 7px 13px,#4a260f 13px 22px);box-shadow:inset 0 0 6px #0009}
+#lab .desk::before{left:0;border-radius:6px 0 0 6px}#lab .desk::after{right:0;border-radius:0 6px 6px 0}
+#lab .desk h3{color:#3a1c05;text-shadow:0 1px 0 #fff8}
+#lab .desk h4{color:#3a2a14;border-bottom:2px groove #8d8573}
+#lab .desk .tag{color:#2c2214;opacity:1}
+#lab .desk .eq,#lab .desk .fx,#lab .desk [data-pads]{background:#19130c;color:#ffd9a0;border-radius:8px;padding:10px;box-shadow:inset 0 3px 10px #000}
+#lab .desk canvas{border:6px solid #2a1c0e !important;border-radius:8px !important;box-shadow:inset 0 0 20px #000,0 0 0 2px #b98a45}
+#lab .desk .meter{background:#19130c;padding:6px;border-radius:6px}
+#lab .desk input[type=range]{accent-color:#ff8a1c}
+#lab .consent,#lab label,#lab #sel>div{color:#ffe9c9;text-shadow:0 1px 2px #000}
+</style>
+<style>
+#room{max-width:1100px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:14px 0 0}
+.tabs button{border-radius:10px 10px 0 0;border-bottom:0;box-shadow:none}
+.tabs button[aria-selected="true"]{background:linear-gradient(180deg,#ffb347,#e8751a);color:#231004}
+#room .desk{margin-top:0}
+#room [data-pane]{display:none}#room [data-pane].on{display:block}
+#room .eq input{height:230px}
+.srcbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.srcbar select,.srcbar input{width:auto;flex:1;min-width:200px}
+</style>
+</head>
+<body data-kz-folded="1">
+<header><a class="home" href="/">Home</a><a class="home" href="/studio.html">Vanity</a><a class="home" href="/holla.html">Holla</a><a class="home" href="/#utilities">Utilities</a><span class="spacer"></span><h1 class="logo" aria-label="Holla Kizzy, max human voice talents"><span>HOLLA</span> <em>Kizzy</em><i aria-hidden="true"></i><small>MAX HUMAN VOICE TALENTS</small></h1><span class="spacer"></span><span class="tag">MIXING ROOM</span></header>
+<main id="room">
+<section><h2>WHAT IS ON THE DESK</h2><div class="srcbar"><select id="pick" aria-label="Kept voice"></select><span class="tag">or open any recording:</span><input id="open" type="file" accept="audio/*,video/*"></div><div id="msg"></div></section>
+<div id="lab" style="display:block"><section><div id="tabs" class="tabs" role="tablist"></div><div id="deskbox"></div><div id="fxbox" data-pane="Synthesizers"></div></section></div>
+</main>
+<script src="/holla-desk.js"></script>
+<script src="/holla-fx.js"></script>
+<script src="/holla-mix.js"></script>
+<script src="/kizzy-follow.js"></script>
+</body>
+</html>

@@ -596,7 +596,7 @@
   const CHIPS = { 'welcome video': 0, 'portfolio portrait': 1, 'plan my day': 3 };
   /* Every section has a name Kizzy (and her team) can open. Add new pages here. */
   const SECTIONS = {
-    holla: 'page:/holla.html', 'voice studio': 'page:/holla.html',
+    holla: 'page:/holla.html', 'voice studio': 'page:/holla.html', 'mixing room': 'page:/holla-mix.html',
     home: 'home', 'kizzy builder': 'home',
     chat: '[data-chat-tab="chat"]', projects: '[data-chat-tab="projects"]', brain: '[data-chat-tab="brain"]', staff: '[data-chat-tab="staff"]', chats: '#chatsBtn',
     live: '[data-tab="dv"]', 'directors view': '[data-tab="dv"]', browser: '[data-tab="browser"]', files: '[data-tab="files"]', builder: '[data-tab="builder"]',

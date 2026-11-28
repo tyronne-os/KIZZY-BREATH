@@ -276,3 +276,5 @@ body[data-view=backend] .params,body[data-view=backend] .history,body[data-view=
 body[data-view=backend] .center{padding:0;grid-column:2}
 #v-backend.view.on{flex:1}
 #backendFrame{flex:1;width:100%;border:0;background:#07030f}
+/* the shared menu: Home · Vanity · Holla · Utilities (2026-11-28 CST) */
+.sitelink{display:inline-block;text-decoration:none;border:1px solid var(--gold-line);border-radius:8px;margin-left:-8px}.sitelink[aria-current]{background:var(--gold2);color:#15121b}

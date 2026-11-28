@@ -3,90 +3,183 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HOLLA · voice studio</title>
+<title>HOLLA KIZZY</title>
 <script>if (new URLSearchParams(location.search).get('shot') === '1') document.documentElement.classList.add('kz-shot');</script>
+<!-- TJ's design from Claude Design ("Holla Kizzy.dc.html"), built as plain HTML and wired to the real tools. -->
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#070510;color:#eee;font:13px/1.45 system-ui}
-header{display:flex;align-items:center;gap:14px;padding:10px 14px;border-bottom:1px solid #2c2240;position:sticky;top:0;background:#0b0816;z-index:5}
-/* HOLLA KIZZY: shimmering letters, a gold script name, and a little equaliser underline. Centred whatever sits beside it. */
-.logo{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;white-space:nowrap;line-height:1;text-align:center;pointer-events:none}
-.logo span{font:900 30px/1 system-ui;letter-spacing:.16em;background:linear-gradient(90deg,#4ad6ff,#8b5cff,#ff3cc8,#ff4a4a,#ffb020,#fff27a,#4ad6ff);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 8px #d13cffaa) drop-shadow(0 2px 0 #000);animation:shine 6s linear infinite}
-.logo em{font:italic 700 34px/1 "Brush Script MT","Dancing Script","URW Chancery L",cursive;background:linear-gradient(180deg,#fff6cf,#f0cf7a 45%,#b8862c);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 10px #f0cf7a88);padding:0 6px}
-.logo i{display:block;height:4px;margin-top:4px;border-radius:2px;background:repeating-linear-gradient(90deg,#d13cff 0 4px,transparent 4px 7px,#ff8a1c 7px 11px,transparent 11px 14px);animation:beat 1.1s ease-in-out infinite}
-@keyframes shine{to{background-position:200% 0}}
-@keyframes beat{0%,100%{transform:scaleX(.72);opacity:.55}50%{transform:scaleX(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){.logo span,.logo i{animation:none}}
-@media (max-width:760px){.logo{position:static;transform:none}.logo span{font-size:20px}.logo em{font-size:22px}}
-header{min-height:66px}
-a.home,button{background:#231a33;color:#eee;border:1px solid #4a3a66;border-radius:8px;padding:7px 12px;cursor:pointer;text-decoration:none;font:inherit}
-button.go{background:#6d3fb0;border-color:#8b5cd0;font-weight:700}
-main{max-width:1500px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:14px}
-section{border:1px solid #2c2240;border-radius:14px;padding:14px;background:#0e0a18;min-width:0}
-#hero{padding:0;overflow:hidden}#hero canvas{display:block;width:100%;height:210px}
-label{display:block;margin:6px 0 4px;opacity:.8;font-size:12px}
-input,textarea,select{width:100%;background:#100c17;color:#eee;border:1px solid #4a3a66;border-radius:8px;padding:7px 9px;font:inherit}
-input[type=checkbox]{width:auto}
-.row{display:flex;gap:8px}.row>*{flex:1}
-.consent{display:flex;gap:8px;align-items:flex-start;margin:8px 0;font-size:12px}
-/* bring-in runs left to right, with the mic booth at the end */
-#bringrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(200px,240px);gap:14px}
-#playground{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;align-items:stretch}
-#lab{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
-#lab .full{grid-column:1/-1}
-.voice{border:1px solid #342a47;border-radius:10px;padding:9px;cursor:pointer}
-.voice.on{border-color:#d9a94a}
-#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}
-body.no-right #kept{display:none}
-.tag{font-size:11px;opacity:.7}
-#msg{min-height:20px;color:#f0cf7a;margin-top:8px}
-audio{width:100%;margin:6px 0}
-h2{font-size:12px;letter-spacing:.14em;opacity:.7;margin:0 0 6px}
-header select{width:auto;max-width:200px}
-.spacer{flex:1}
-@media (max-width:980px){#bringrow,#playground,#lab{grid-template-columns:1fr}}
-html.kz-shot .voice, html.kz-shot textarea, html.kz-shot audio{visibility:hidden}
+html{scroll-behavior:smooth}
+body{margin:0;background:#2a160a;font-family:Geist,system-ui,sans-serif;color:#fff}
+a{color:#f4d9b0;text-decoration:none}a:hover{color:#fff}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.wall{min-height:100vh;background:url('/assets/holla/wall.jpg') center top/cover fixed}
+.shade{overflow-x:clip;background:linear-gradient(#0008,#0000 40%,#000a)}
+nav{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 48px;font-weight:500;font-size:12px;letter-spacing:.18em;text-transform:uppercase}
+nav span{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+nav.main{background:#120a05cc;border-bottom:1px solid #b98a4555}
+nav.main a{padding:6px 12px;border-radius:999px;border:1px solid transparent}nav.main a:hover{border-color:#b98a45}
+nav.main a[aria-current]{background:#ff5a1f;color:#fff}
+nav.main span:first-child{gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;background:#555}.dot.on{background:#3dff7a;box-shadow:0 0 10px #3dff7a}.dot.warm{background:#ffb020;box-shadow:0 0 10px #ffb020}
+header{max-width:1240px;margin:0 auto;padding:12px 48px 0;text-align:center}
+.kicker{font-weight:500;font-size:12px;letter-spacing:.3em;color:#f4d9b0;margin-bottom:14px}
+h1{margin:0;transform-origin:50% 100%;font:900 clamp(56px,11.5vw,168px)/.82 Geist,system-ui,sans-serif;letter-spacing:-.05em;text-shadow:0 6px 0 #3b1d0b,0 20px 40px #000a}
+.sub{font-weight:700;font-size:13px;letter-spacing:.42em;color:#ffd9a0;margin:16px 0 18px;text-shadow:0 0 8px #ff8a1c88,0 1px 2px #000}
+.wavebox{position:relative;height:150px;background:#050505;border:1px solid #ffffff14;border-radius:0 0 18px 18px;box-shadow:0 30px 60px #000c;overflow:hidden}
+.wavebox canvas{width:100%;height:100%;display:block}
+.mic{position:absolute;right:12px;top:12px;font:500 11px 'Geist Mono',ui-monospace,monospace;letter-spacing:.1em;background:#ffffff14;color:#fff;border:1px solid #ffffff22;border-radius:999px;padding:7px 12px;cursor:pointer}
+section{scroll-margin-top:12px}
+#play{max-width:1100px;margin:48px auto 0;padding:0 48px}
+.book{display:grid;grid-template-columns:1fr 1fr;background:#f3eadb;border-radius:6px 6px 14px 14px;box-shadow:0 2px 0 #c9b79a,0 40px 70px #000c;color:#1c1209;overflow:hidden;min-height:440px}
+.prompt{display:flex;flex-direction:column;padding:26px;border-right:2px solid #d9c9ad;box-shadow:inset -14px 0 20px -14px #0004;min-width:0}
+.head{display:flex;justify-content:space-between;gap:10px;font-weight:600;font-size:11px;letter-spacing:.14em;color:#7a5a37}
+.chips{display:flex;gap:6px;margin:14px 0;flex-wrap:wrap}
+.chip{border:1px solid #cdb995;background:transparent;color:#1c1209;border-radius:999px;padding:6px 12px;font:500 12px Geist,system-ui,sans-serif;cursor:pointer}
+.chip.on{background:#ff5a1f;color:#fff;border-color:#ff5a1f}
+.dark .chip{border-color:#333;color:#ddd}.dark .chip.on{color:#fff}
+.msgs{flex:1;display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:360px}
+.msg{align-self:flex-start;max-width:86%;background:#fffaf1;border:1px solid #dccaa9;border-radius:12px;padding:10px 13px;font-size:14px;line-height:1.45}
+.msg.me{align-self:flex-end;background:#1c1209;color:#f3eadb}
+.msg audio{display:block;width:260px;max-width:100%;margin:8px 0}
+.msg .chip{margin-right:6px}
+.say{display:flex;gap:8px;margin-top:14px}
+.say input{flex:1;min-width:0;border:1px solid #cdb995;background:#fffaf1;border-radius:10px;padding:12px 14px;font:15px Geist,system-ui,sans-serif;outline-color:#ff5a1f}
+.dk{background:#1c1209;color:#f3eadb;border:0;border-radius:10px;padding:10px 18px;font:600 14px Geist,system-ui,sans-serif;cursor:pointer}
+.serverline{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:#7a5a37}
+.lips{display:grid;grid-template-rows:repeat(5,1fr);min-height:600px;gap:2px;background:#111}
+.lip{position:relative;overflow:hidden;cursor:pointer;border:0;padding:0;background:#000;color:#fff;text-align:left}
+.lip.sel{outline:2px solid #ff5a1f;outline-offset:-2px}
+.lip .pic{position:absolute;inset:0;transform-origin:50% 50%}
+.lip img{position:absolute;left:0;top:50%;width:100%}
+.lip .veil{position:absolute;inset:0;background:linear-gradient(90deg,#000c,transparent 45%)}
+.lip .who{position:absolute;left:16px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.who b{font:700 17px Geist,system-ui,sans-serif}.who small{font-weight:500;font-size:10px;letter-spacing:.14em}
+.lipshadow{height:14px;margin:0 30px;background:linear-gradient(#0006,#0000);border-radius:0 0 50% 50%}
+#studio,#library{max-width:1240px;margin:64px auto 0;padding:0 48px}
+#library{padding-bottom:90px}
+.title{display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+h2{margin:0;font:800 56px/1 Geist,system-ui,sans-serif;letter-spacing:-.04em}h2 em{font-family:Georgia,serif;font-weight:400}
+.console{margin:0 calc(50% - 50vw) 28px;padding:26px 40px 30px;overflow-x:auto;background:radial-gradient(ellipse at 20% 30%,#ffffff12,transparent 40%),linear-gradient(115deg,transparent 30%,#ffffff0d 33%,transparent 36%,transparent 60%,#ffffff09 62%,transparent 65%),linear-gradient(160deg,#1a1a1c,#050506 45%,#121214 70%,#030303);border-top:3px solid #3a3a3e;border-bottom:3px solid #000;box-shadow:inset 0 2px 0 #ffffff22,inset 0 -6px 18px #000,0 30px 60px #000e}
+.plate{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px;font-weight:600;font-size:11px;letter-spacing:.24em;color:#c9a24a}
+.plate i{display:inline-block;width:10px;height:10px;margin-right:12px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ff8a7a,#d10f0f 60%,#4a0000);box-shadow:0 0 10px #ff2a1a}
+.strips{display:grid;grid-template-columns:repeat(16,minmax(66px,1fr));gap:10px}
+.strip{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0 10px;background:linear-gradient(90deg,#0a0a0b,#18181a 50%,#0a0a0b);border:1px solid #2b2b2e;border-radius:6px;box-shadow:inset 0 1px 0 #ffffff14,inset 0 -2px 6px #000}
+.knob{width:30px;height:30px;border-radius:50%;background:conic-gradient(from 200deg,#666,#ddd,#777,#bbb,#555,#666);box-shadow:0 3px 6px #000,inset 0 0 0 4px #1b1b1d;position:relative}
+.knob i{position:absolute;left:14px;top:3px;width:2px;height:9px;background:#c9a24a;transform-origin:50% 12px}
+.ledcol{display:flex;flex-direction:column-reverse;gap:3px;padding:4px;background:#000;border-radius:3px;box-shadow:inset 0 1px 3px #000,0 1px 0 #ffffff12}
+.led{width:8px;height:10px;border-radius:2px;opacity:.14;background:radial-gradient(circle at 40% 35%,#fff0b8,#e0a416 55%,#5a3a00)}
+.led.hot{background:radial-gradient(circle at 40% 35%,#ffb3a8,#e01b10 55%,#5a0400)}
+.track{position:relative;width:28px;height:190px}
+.track .slot{position:absolute;left:12px;top:0;bottom:0;width:4px;background:#000;border-radius:2px;box-shadow:inset 0 1px 2px #000,0 0 0 1px #2a2a2a}
+.track .cap{position:absolute;left:0;width:28px;height:30px;border-radius:3px;background:linear-gradient(#e8e8ea,#9a9a9e 45%,#3a3a3c 50%,#b8b8bc 55%,#f2f2f4);box-shadow:0 5px 8px #000c,inset 0 1px 0 #fff;pointer-events:none}
+.track input{position:absolute;inset:0;width:28px;height:190px;writing-mode:vertical-lr;direction:rtl;opacity:0;cursor:ns-resize;margin:0}
+.hz{font-weight:600;font-size:10px;color:#c9a24a;letter-spacing:.08em}
+.grid{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:16px}
+.card{background:#141414ee;border:1px solid #ffffff14;border-radius:18px;padding:22px;min-width:0}
+.card .label{font-weight:600;font-size:11px;letter-spacing:.14em;color:#aaa;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card button.small{background:none;border:1px solid #333;color:#ddd;border-radius:6px;font:inherit;padding:4px 8px;cursor:pointer}
+.eq10{display:flex;justify-content:space-between;margin-top:20px;gap:2px}
+.eq10 div{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:11px;color:#999}.eq10 b{color:#fff;font-weight:400}
+input[type=range].v{writing-mode:vertical-lr;direction:rtl;width:22px;height:150px;accent-color:#ff5a1f}
+.knobs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:26px}
+.knobs label{display:flex;flex-direction:column;gap:6px;font-size:11px;color:#aaa;letter-spacing:.1em}.knobs span{display:flex;justify-content:space-between}.knobs b{color:#fff}.knobs input{accent-color:#ff5a1f;width:100%}
+.big{font:700 26px/1.1 Geist,system-ui,sans-serif;margin:12px 0 6px}
+.drop{display:block;border:1px dashed #444;border-radius:12px;padding:18px;text-align:center;font-size:13px;color:#bbb;margin-top:14px;cursor:pointer}.drop.over{border-color:#ff5a1f;color:#fff}.drop input{display:none}
+.bar{height:6px;background:#2a2a2a;border-radius:9px;margin-top:14px}.bar i{display:block;width:0;height:100%;border-radius:9px;background:#ff5a1f;transition:width .4s}
+.note{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#888;margin-top:6px}
+.ok{display:flex;gap:8px;font-size:12px;color:#bbb;margin-top:10px}
+.team{grid-column:span 2;background:#f3eadb;color:#1c1209;border-radius:18px;padding:22px}
+.agents{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.agent{background:#fffaf1;border:1px solid #dccaa9;border-radius:12px;padding:14px}.agent b{font:700 16px Geist,system-ui,sans-serif}.agent p{font-size:12px;color:#7a5a37;margin:4px 0 10px}.agent small{font-size:11px}
+/* the library: a grid of kept voices, laid out like Vanity's gallery */
+.find{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.find input{background:#141414ee;border:1px solid #b98a45;color:#fff;border-radius:999px;padding:10px 16px;min-width:260px;font:14px Geist,system-ui,sans-serif}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.vcard{background:#141414ee;border:1px solid #ffffff14;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 34px #0009}
+.vcard.sel{border-color:#ff5a1f;box-shadow:0 0 0 2px #ff5a1f,0 18px 34px #0009}
+.vart{position:relative;height:122px;overflow:hidden;border:0;padding:0;cursor:pointer;background:#000;display:block;width:100%}
+.vart img{position:absolute;left:-25%;top:50%;width:150%;max-width:none}
+.vart span{position:absolute;right:10px;bottom:10px;background:#000b;color:#fff;border-radius:999px;padding:5px 12px;font:600 12px Geist,system-ui,sans-serif}
+.vbody{padding:12px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
+.vbody b{font:700 16px Geist,system-ui,sans-serif;overflow-wrap:anywhere}.vbody small{color:#aaa;font-size:11px;letter-spacing:.06em}
+.vbody label{display:flex;gap:6px;font-size:12px;color:#ddd;align-items:center}
+.vrow{display:flex;gap:6px;margin-top:auto}.vrow .chip{border-color:#444;color:#ddd}.vrow .chip:last-child{margin-left:auto}
+.empty{color:#f4d9b0;padding:30px;text-align:center;border:1px dashed #b98a45;border-radius:14px;grid-column:1/-1;background:#0008}
+@media (max-width:1000px){nav,header,#play,#studio,#library{padding-left:16px;padding-right:16px}.book,.grid{grid-template-columns:1fr}.team{grid-column:auto}.agents{grid-template-columns:1fr 1fr}.console{margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px}h2{font-size:38px}}
+html.kz-shot .msg,html.kz-shot .vcard{visibility:hidden}
 </style>
 </head>
-<body data-kz-folded="1" class="no-right">
-<header><a class="home" href="/">⌂ Home</a><span class="spacer"></span><h1 class="logo" aria-label="Holla Kizzy"><span>HOLLA</span> <em>Kizzy</em><i aria-hidden="true"></i></h1><span class="spacer"></span><select id="pick" aria-label="Voice on the desk"></select><button id="keptbtn">Kept voices ▸</button></header>
-<main>
-<section id="hero" aria-label="Voice lights"></section>
-<section id="bringrow">
-  <div>
-    <h2>BRING IN A VOICE</h2>
-    <label>Name</label><input id="name" placeholder="My sister">
-    <label>A recording: voice memo, any audio or video</label><input id="file" type="file" accept="audio/*,video/*">
-    <label>or a link</label><input id="url" placeholder="https://…">
+<body data-kz-folded="1">
+<div class="wall"><div class="shade">
+<nav class="main mono" aria-label="Kizzy">
+  <span><a href="/" target="_top">Home</a><a href="/studio.html">Vanity</a><a href="/holla.html" aria-current="page">Holla</a><a href="/#utilities" target="_top">Utilities</a></span>
+  <span id="live"><i class="dot"></i><span>Voice server off</span></span>
+</nav>
+<nav class="mono" aria-label="Holla">
+  <span><a href="#play">Playground</a><a href="#studio">Studio</a><a href="#agents">Agents</a><a href="#library">Library</a></span>
+  <span><a href="/holla-mix.html">Mixing room</a><a href="/holla-tools.html">Tools</a></span>
+</nav>
+<header>
+  <div class="kicker mono">VOICE AGENTS · CLONED · SYNTHESIZED · PRIVATE</div>
+  <h1 id="logo">HOLLA KIZZY</h1>
+  <div class="sub mono">MAX HUMAN VOICE TALENTS</div>
+  <div class="wavebox"><canvas id="wave" aria-label="Voice wave"></canvas><button class="mic" id="mic">USE MIC</button></div>
+</header>
+<section id="play">
+  <div class="book">
+    <div class="prompt">
+      <div class="head mono"><span>PROMPT · VOICE MODEL</span><span data-voice></span></div>
+      <div class="chips" id="models"></div>
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <form class="say" id="say"><input id="draft" placeholder="Prompt the selected model…" aria-label="Words to speak" maxlength="3000"><button class="dk">Speak</button></form>
+      <div class="serverline mono"><span id="serverNote"></span><button class="chip" id="serverBtn" type="button">Start voice server ($0.47/h)</button></div>
+    </div>
+    <div class="lips" id="lips"></div>
   </div>
-  <div>
-    <div class="row"><div><label>Start (min:sec)</label><input id="start" value="0:00"></div><div><label>Seconds (6–60)</label><input id="seconds" type="number" min="6" max="60" value="20"></div></div>
-    <label>Vernacular: words, sayings, rhythm</label><textarea id="vern" rows="4" placeholder="How this voice talks"></textarea>
-  </div>
-  <div>
-    <label>Mind: who they are, what they know and believe</label><textarea id="mind" rows="3"></textarea>
-    <label>…or fill the mind from a book or notes</label><input id="book" type="file" accept=".txt,.md,.pdf,.epub,.srt,.vtt">
-    <label class="consent"><input type="checkbox" id="consent"> <span>This is my voice, or I have this person’s permission to copy it and will only use it in ways they agreed to.</span></label>
-    <button class="go" id="add">Bring in voice</button>
-    <div id="msg"></div>
-  </div>
-  <div id="booth"></div>
+  <div class="lipshadow"></div>
 </section>
-<div id="playground">
-  <section><div id="speakbox"></div></section>
-  <section><h2>LIPS</h2><div id="stagebox"></div></section>
-</div>
-<div id="lab">
-  <section id="kept" class="full"><h2>KEPT VOICES</h2><div id="list"></div></section>
-  <section><h2>SELECTED VOICE</h2><div id="sel">Pick a voice at the top.</div></section>
-  <section><h2>SYNTHESIZERS</h2><div id="fxbox"></div></section>
-</div>
-</main>
-<script src="/holla-stage.js"></script>
+<section id="studio">
+  <div class="title"><h2>Where the <em>magic</em> happens.</h2><span class="mono" style="font-size:12px;color:#f4d9b0;letter-spacing:.14em">STUDIO · <span data-voice></span></span></div>
+  <div class="console" id="console">
+    <div class="plate mono"><span><i></i>HOLLA KIZZY · HK-16 VOICE CONSOLE</span><span><span data-voice></span> · 16-BAND</span></div>
+    <div class="strips" id="strips"></div>
+  </div>
+  <div class="grid">
+    <div class="card" style="grid-row:span 2">
+      <div class="label mono"><span>10-BAND VOICE EQ</span><button class="small" id="flat">FLAT</button></div>
+      <div class="eq10 mono" id="eq"></div>
+      <div class="knobs mono" id="knobs"></div>
+    </div>
+    <div class="card">
+      <div class="label mono"><span>FULL VOICE CLONING</span></div>
+      <div class="big">60 seconds in.<br>Your voice out.</div>
+      <label class="drop" id="drop">Drop a sample · .wav .mp3 .m4a<input type="file" id="sample" accept="audio/*,video/*"></label>
+      <label class="ok"><input type="checkbox" id="consent"> <span>This is my voice, or I have this person’s permission and will only use it as they agreed.</span></label>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="note mono"><span id="cloneState">READY FOR A SAMPLE</span><span id="clonePct"></span></div>
+    </div>
+    <div class="card dark">
+      <div class="label mono"><span>VERNACULAR SYNTHESIZER</span></div>
+      <div class="chips" id="dialects"></div>
+      <div style="font-size:13px;line-height:1.5;color:#bbb">Slang, cadence and code-switching per region — not just an accent filter.</div>
+    </div>
+    <div class="team" id="agents">
+      <div class="head mono" style="align-items:center"><span>YOUR AGENT TEAM</span><button class="dk" id="deploy" type="button">Deploy team</button></div>
+      <div class="agents" id="team"></div>
+      <div id="teamNote" style="font-size:12px;color:#7a5a37;margin-top:10px"></div>
+    </div>
+  </div>
+</section>
+<section id="library">
+  <div class="title">
+    <h2>Library of <em>Vices</em></h2>
+    <div class="find"><span class="mono" id="count" style="font-size:12px;color:#f4d9b0;letter-spacing:.14em"></span><input id="search" type="search" placeholder="Search voices…" aria-label="Search voices"></div>
+  </div>
+  <div class="vgrid" id="vgrid"></div>
+</section>
+</div></div>
 <script src="/holla-desk.js"></script>
-<script src="/holla-fx.js"></script>
-<script src="/holla-speak.js"></script>
-<script src="/holla.js"></script>
+<script src="/holla-landing.js"></script>
 <script src="/kizzy-follow.js"></script>
 </body>
 </html>
