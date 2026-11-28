@@ -5,7 +5,13 @@ Private repo. Keep this document private. It contains no keys or tokens; never a
 
 ---
 
-## Pick up here (2026-11-28, about 7 AM)
+## Pick up here (updated 2026-11-28 06:12 CST)
+**2026-11-28 06:12 CST · New feature: Instant Injection** (TJ's concept: "the model changes, not the personality").
+Any model plugged into the Kizzy-verse is handed Kizzy herself. On her server: Who Am I at once, then 7 more layers over
+15 minutes, only in quiet moments; the siren shows "mind 3/8". Code `server/mind.mjs`, design
+`docs/KIZZY_INSTANT_INJECTION.md`, test `node tools/tests/mind.test.mjs`. Built and unit-tested; not yet run live.
+Rule from TJ: every new entry in the handoff, docs and logs carries date and Central time.
+
 **No rented servers are running.** "hi bebe" builds her server again (A16, $0.471/h) in about 4 minutes.
 
 **Working in this version**

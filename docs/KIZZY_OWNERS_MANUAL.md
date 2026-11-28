@@ -2,6 +2,10 @@
 
 Kizzy reads this file, the top of `beryl-vanity/HANDOFF.md`, her own log and Git before every build task.
 
+## Latest (2026-11-28 06:12 CST)
+- New feature: **Instant Injection**. The model changes, she does not. See `docs/KIZZY_INSTANT_INJECTION.md`.
+- Every entry you add to the handoff, docs or logs starts with the date and Central time, e.g. `2026-11-28 06:12 CST`.
+
 ## What the words mean here
 - **Deployment** = Kizzy and the Krewe take TJ's orders and finish the task on TJ's computer. It does not mean publishing to the web.
 - **The lab** = this computer. The Krewe leaves it only to reach GitHub, Hugging Face and NVIDIA.
