@@ -16,7 +16,7 @@ const fetchImpl = async (url, o = {}) => {
   if (p === '/instances' && m === 'POST') { const b = JSON.parse(o.body); instances = [{ id: 'i1', plan: b.plan, tags: b.tags, main_ip: '203.0.113.5', status: 'active', date_created: new Date().toISOString(), sent: b }]; return res(202, { instance: instances[0] }); }
   if (p.startsWith('/instances/')) { const id = p.split('/')[2]; if (m === 'DELETE') { instances = instances.filter((i) => i.id !== id); return res(204); } const i = instances.find((x) => x.id === id); return i ? res(200, { instance: i }) : res(404, { error: 'gone' }); }
   if (p === '/account') return res(200, { account: { balance: -250, pending_charges: 0 } });
-  if (p.includes('/availability')) return res(200, { available_plans: ['vcg-a16-6c-60g-16vram', 'vcg-a16-12c-120g-32vram'] });
+  if (p.includes('/availability')) return res(200, { available_plans: ['vcg-a16-6c-60g-16vram', 'vcg-a16-12c-120g-32vram', 'vcg-l40s-16c-180g-48vram'] });
   if (p === '/ssh-keys') return m === 'GET' ? res(200, { ssh_keys: [] }) : res(201, { ssh_key: { id: 'k1' } });
   if (p === '/firewalls') return m === 'GET' ? res(200, { firewall_groups: [] }) : res(201, { firewall_group: { id: 'f1' } });
   if (p.includes('/rules')) return m === 'GET' ? res(200, { firewall_rules: [] }) : res(201, {});
@@ -60,19 +60,12 @@ for (const line of script.split('\n').filter((l) => l.startsWith('echo '))) { co
 v.close();
 
 const { needOf } = await import('../../server/vultr-live.mjs');
-check('reads the need from speech', needOf('live voice') === 'voice' && needOf('private computer use') === 'computer' && needOf('voice and my screen') === 'both' && needOf('hello') === null);
-fs.rmSync(path.join(base, 'vultr-live.json'), { force: true }); instances = []; fs.rmSync(tokenFile); v = make();
-const free = await v.quote(null); check('no need means no server', !free.need && /free/i.test(free.say));
-const q = await v.quote('both'); check('both quotes the 32 GB at 0.942 and names the cheaper way', q.planKey === 'a16x2' && q.hourly === 0.942 && /0\.47/.test(q.say) && q.canStart);
-const before = calls.filter((c) => c === 'POST /instances').length; await v.quote('voice'); check('quoting creates nothing', calls.filter((c) => c === 'POST /instances').length === before);
-phase = 'ready'; await v.start({ confirm: true, need: 'computer' }); await v.tick();
-check('computer only: cheapest plan, no HF token needed', instances[0].sent.plan === 'vcg-a16-6c-60g-16vram');
-check('computer only: screen target, no voice target', v.visionTarget()?.url === 'http://127.0.0.1:18002/v1/chat/completions' && v.target() === null && v.status().vision);
-await v.stop('test'); check('stop destroys it', instances.length === 0 && v.visionTarget() === null);
-const { privateThink } = await import('../../server/computer.mjs');
-const notes = []; let asked = '';
-const think = privateThink(() => ({ url: 'http://127.0.0.1:18002/x', model: 'm' }), (e) => notes.push(e.text), async (u) => { asked = u; return { ok: true, json: async () => ({ choices: [{ message: { content: '{"action":"done"}' } }] }) }; });
-check('screen tasks use the private server when up', (await think([], new AbortController().signal)) === '{"action":"done"}' && asked.endsWith('/x') && /Vultr/.test(notes[0]));
+check('reads the need from speech', needOf('live voice') === 'voice' && needOf('private computer use') === null && needOf('hello') === null);
+fs.rmSync(path.join(base, 'vultr-live.json'), { force: true }); instances = []; v = make();
+const free = await v.quote(null); check('no need means no server', !free.need && /NVIDIA/.test(free.say));
+const before = calls.filter((c) => c === 'POST /instances').length;
+const q = await v.quote('voice'); check('voice quotes the A16 and creates nothing', q.planKey === 'a16' && q.canStart && calls.filter((c) => c === 'POST /instances').length === before);
+check('no server for computer use', /only for live voice/.test(await refused(() => v.start({ confirm: true, need: 'computer' }))));
 v.close();
 
 // KIZZY STEALTH: files come home before the server is destroyed.
@@ -86,3 +79,16 @@ check('files are in the vault, then the server is destroyed', saved.length === 1
 phase = 'ready'; await v.start({ confirm: true }); await v.tick(); copyFails = true;
 await v.stop('you asked', { force: true }); check('"destroy it anyway" destroys', instances.length === 0);
 v.close();
+
+// The Vanity server: its own tag, no token, same guards.
+const { VANITY, vanityInit } = await import('../../server/vultr-live.mjs');
+fs.rmSync(tokenFile, { force: true }); instances = []; copyFails = false; remoteFiles = ''; phase = 'ready';
+const vg = vultrLive({ vaultDir: path.join(base, 'vault2'), dataDir: base, root, fetchImpl, keyOf: () => 'fake', exec, spawnImpl, sshDir, tokenFile, tickMs: 600000, myIp: async () => '198.51.100.7', kind: VANITY });
+check('Vanity server needs a confirm', /confirm/.test(await refused(() => vg.start({ plan: 'l40s' }))));
+await vg.start({ confirm: true, plan: 'l40s' });
+check('it is the 48 GB card, tagged on its own', instances[0].sent.plan === 'vcg-l40s-16c-180g-48vram' && instances[0].sent.tags[0] === 'beryl-gpu');
+await vg.tick(); check('ready with its own tunnel port', vg.target()?.url === 'http://127.0.0.1:18188');
+await vg.stop('you asked'); check('destroyed', instances.length === 0);
+fs.writeFileSync(path.join(base, 'v.sh'), vanityInit()); const { execFileSync } = await import('node:child_process');
+check('setup script parses', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'v.sh')]))));
+vg.close();

@@ -176,7 +176,6 @@ async function boot() {
   // Kaggle power indicator update
   updateKagglePowerIndicator();
   setInterval(updateKagglePowerIndicator, 15000);
-  if (!S.settings?.onboarded) openAdmin();
   loadShowMeOutputs();
   // initial show-me visibility based on current expert/mode
   const sm = $('#vcShowMe');
@@ -1862,7 +1861,7 @@ async function loadOutputs() {
       const rel = (d.path ? d.path.replace(/\/$/, '') + '/' : '') + f.name;
       const src = '/api/fs/raw?path=' + encodeURIComponent(rel);
       const isVid = /\.(mp4|webm)$/i.test(f.name);
-      return `<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0d0b09">
+      return `<div style="border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0c0a10">
         ${isVid ? `<video src="${src}" controls style="width:100%;display:block"></video>` : `<img src="${src}" alt="${esc(f.name)}" style="width:100%;display:block"/>`}
         <div style="padding:6px 8px;font-size:10px;color:var(--muted);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</div>
       </div>`;

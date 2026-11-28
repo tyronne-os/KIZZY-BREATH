@@ -6,7 +6,7 @@
   const make = (tag, text, css) => { const n = document.createElement(tag); if (text) n.textContent = text; if (css) n.style.cssText = css; return n; };
   const dot = (state) => make('span', '', 'width:10px;height:10px;border-radius:50%;flex:0 0 10px;margin-top:4px;background:' + COLOR[state] + ';box-shadow:0 0 8px ' + COLOR[state]);
 
-  const box = make('dialog', '', 'width:min(520px,92vw);padding:18px 20px;border-radius:14px;border:1px solid rgba(214,168,75,.45);background:#16100e;color:#f4ece2');
+  const box = make('dialog', '', 'width:min(520px,92vw);padding:18px 20px;border-radius:14px;border:1px solid rgba(214,168,75,.45);background:#131019;color:#f4ece2');
   const title = make('h3', 'Storyville on Vultr · preflight', 'margin:0 0 10px');
   const gpu = make('select', '', 'padding:5px;margin-right:8px');
   const hours = make('select', '', 'padding:5px;margin-right:8px');

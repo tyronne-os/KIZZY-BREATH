@@ -296,8 +296,85 @@
     } catch (e) { if (e.name !== 'AbortError') say('The claw could not do it: ' + e.message); else caption('Stopped.', 3000); }
     T.claw = null;
   }
+  /* "deploy the relay" quotes, "confirm" rents; "factory status"; "take down the relay". */
+  const F = { name: null, price: 0, until: 0 };
+  const VG = { until: 0 };
+  const strategistQuote = () => post('/api/strategist', { action: 'plan', text: 'beryl vanity render', hours: 2 });
   async function teamVoice(t, text, opts) {
     const done = (line) => { if (opts.silent) caption(line, 15000); else say(line); return true; };
+    if (F.name && Date.now() < F.until && !V.ask && !C.ask) {
+      if (/^(confirm|confirmed)$/.test(t)) {
+        const { name, price } = F; F.name = null;
+        try { await post('/api/factory', { action: 'up', name, confirm: price }); return done(`The ${name} is being built. Ask for factory status in a few minutes.`); }
+        catch (e) { return done('I could not deploy it: ' + e.message); }
+      }
+      if (/^(no|nope|cancel)$/.test(t)) { F.name = null; return done('Nothing rented.'); }
+    }
+    let f = t.match(/^(?:deploy|spin up|build) (?:the |our )?(relay|claw server)$/);
+    if (f) {
+      const name = f[1] === 'relay' ? 'relay' : 'claw';
+      try {
+        const q = await post('/api/factory', { action: 'plan', name });
+        F.name = name; F.price = q.monthly; F.until = Date.now() + 60000;
+        return done(`The ${name} is about $${q.monthly} a month while it exists. Say confirm, or no.`);
+      } catch (e) { return done('The factory: ' + e.message); }
+    }
+    /* Staff: "create staff Vera to manage costs", "ask Vera …", "teach Vera: …", "approve lessons". */
+    const staffApi = (b) => post('/api/staff', b);
+    let w = text.match(/^(?:create|hire|add) (?:a )?(?:new )?staff(?: member)? (?:called |named )?([A-Za-z][\w-]{1,29})[,:]? (?:to|for|who) (.{4,})$/i);
+    if (w) { try { await staffApi({ action: 'create', name: w[1], duty: w[2] }); return done(`${w[1]} is on staff.`); } catch (e) { return done(e.message); } }
+    w = text.match(/^teach ([A-Za-z][\w-]{1,29})[,:] (.{4,})$/i);
+    if (w) { try { await staffApi({ action: 'teach', name: w[1], text: w[2] }); return done(`${w[1]} has it.`); } catch (e) { return done(e.message); } }
+    if (/^(list|show)( me)?( my| the)? staff$/.test(t) || /^(show|read)( me)? (the )?lessons$/.test(t) || /^(approve|reject) (the )?lessons$/.test(t)) {
+      try {
+        if (/^(approve|reject)/.test(t)) {
+          const d = await staffApi({ action: t.split(' ')[0] });
+          return done(t.startsWith('approve') ? `${d.count} lesson${d.count === 1 ? '' : 's'} approved.` : 'Pending lessons dropped.');
+        }
+        const d = await (await fetch('/api/staff')).json();
+        if (/lessons/.test(t)) return done(d.pending.length ? d.pending.map((p) => `${p.name}: ${p.text}`).join('. ') : 'No lessons are waiting.');
+        return done(d.staff.length ? d.staff.map((m) => `${m.name}: ${m.duty}`).join('. ') : 'No staff yet. Say create staff, a name, to, and the job.');
+      } catch (e) { return done('Staff: ' + e.message); }
+    }
+    w = text.match(/^ask ([A-Za-z][\w-]{1,29})(?: to|,|:)? (.{4,})$/i);
+    if (w && !/^(the )?claw$/i.test(w[1])) {
+      const d = await (await fetch('/api/staff')).json().catch(() => ({ staff: [] }));
+      if ((d.staff || []).some((m) => m.name.toLowerCase() === w[1].toLowerCase())) {
+        ui('thinking'); caption(`${w[1]} is on it…`, 0);
+        try {
+          const r = await staffApi({ action: 'ask', name: w[1], task: w[2] });
+          caption(r.answer + (r.proposed ? `\nNew lesson waiting: ${r.proposed}` : ''), 60000);
+          if (!opts.silent) say(r.answer.slice(0, 400));
+        } catch (e) { say('Staff: ' + e.message); }
+        return true;
+      }
+    }
+    /* GPU Strategist: "gpu plan for voice for 3 hours", "gpu audit", "set gpu budget 50", "set gpu limit 1.5". */
+    const strategist = (b) => post('/api/strategist', b);
+    let g = t.match(/^(?:gpu|server) (?:plan|advice)(?: for)? (.+?)(?: for (\d+) hours?)?$/) || t.match(/^what (?:gpu|server) (?:do i need|should i (?:rent|use)) for (.+?)(?: for (\d+) hours?)?$/);
+    if (g) { try { return done((await strategist({ action: 'plan', text: g[1], hours: g[2] })).say); } catch (e) { return done('Strategist: ' + e.message); } }
+    if (/^(gpu|vultr|server|waste) audit$|^(am i|are we) wasting (money|anything)$/.test(t)) {
+      try { const d = await (await fetch('/api/strategist')).json(); if (!d.ok) throw new Error(d.error); return done(d.say); } catch (e) { return done('Strategist: ' + e.message); }
+    }
+    g = t.match(/^set (?:the )?(?:gpu|server|vultr) (budget|limit)(?: to)? \$?(\d+(?:\.\d+)?)(?: dollars)?(?: a month| an hour)?$/);
+    if (g) {
+      try { const r = await strategist({ action: 'policy', [g[1] === 'budget' ? 'monthly' : 'maxHourly']: g[2] });
+        return done(`Set. Monthly budget ${r.policy.monthly == null ? 'none' : '$' + r.policy.monthly}, hourly limit $${r.policy.maxHourly}.`); }
+      catch (e) { return done('Strategist: ' + e.message); }
+    }
+    if (/^factory status$/.test(t)) {
+      try {
+        const d = await (await fetch('/api/factory')).json();
+        if (!d.ok) throw new Error(d.error);
+        return done(d.servers.length ? d.servers.map((s) => `${s.name}: ${s.phase}${s.ip ? ' at ' + s.ip : ''}`).join('. ') : 'The factory has nothing running.');
+      } catch (e) { return done('The factory: ' + e.message); }
+    }
+    f = t.match(/^(?:take down|destroy|tear down) (?:the |our )?(relay|claw server)$/);
+    if (f) {
+      const name = f[1] === 'relay' ? 'relay' : 'claw';
+      try { await post('/api/factory', { action: 'down', name }); return done(`The ${name} is destroyed.`); }
+      catch (e) { return done('The factory: ' + e.message); }
+    }
     if (/^(start|stop|wake|shut down) (the )?claw$/.test(t)) {
       const action = /^(start|wake)/.test(t) ? 'start' : 'stop';
       try { return done((await post('/api/claw', { action })).say); } catch (e) { return done('The claw: ' + e.message); }
@@ -326,7 +403,8 @@
       for (const [i, step] of plan.steps.entries()) {
         if (T.stop) break;
         caption(`Step ${i + 1} of ${plan.steps.length} · ${step.worker}: ${step.task}`, 12000);
-        if (step.worker === 'claw') await askClaw(step.task, opts);
+        if (step.worker === 'app') { const n = sectionIn(step.task); if (n) { goSection(n); await new Promise((ok) => setTimeout(ok, 1500)); } else caption('I do not have a section by that name.', 6000); }
+        else if (step.worker === 'claw') await askClaw(step.task, opts);
         else if (step.worker === 'builder') await runCrew(step.task, opts);
         else if (step.worker === 'screen') await runScreen(step.task, opts);
         else if (step.worker === 'studio') {
@@ -335,8 +413,7 @@
           caption(r.say || 'The studio did not take that one.', 10000);
           if (r.waiting) { D.on = true; say(r.say); break; } // a paid render waits for TJ
         } else if (step.worker === 'server') {
-          const need = /computer|screen/i.test(step.task) ? (/voice|live/i.test(step.task) ? 'both' : 'computer') : 'voice';
-          say(await liveAsk(need, step.task)); // quote only; renting needs TJ's confirm
+          say(await liveAsk('voice', step.task)); // quote only; renting needs TJ's confirm
           if (i < plan.steps.length - 1) caption('Waiting on your answer about the server before anything else.', 10000);
           break;
         }
@@ -485,8 +562,52 @@
     chat: '[data-chat-tab="chat"]', chats: '#chatsBtn',
   };
   const CHIPS = { 'welcome video': 0, 'portfolio portrait': 1, 'plan my day': 3 };
+  /* Every section has a name Kizzy (and her team) can open. Add new pages here. */
+  const SECTIONS = {
+    home: 'home', 'kizzy builder': 'home',
+    chat: '[data-chat-tab="chat"]', projects: '[data-chat-tab="projects"]', brain: '[data-chat-tab="brain"]', staff: '[data-chat-tab="staff"]', chats: '#chatsBtn',
+    live: '[data-tab="dv"]', 'directors view': '[data-tab="dv"]', browser: '[data-tab="browser"]', files: '[data-tab="files"]', builder: '[data-tab="builder"]',
+    'voice studio': '[data-tab="studio"]', diffusion: '[data-tab="outputs"]', outputs: '[data-tab="outputs"]', voice: '[data-tab="voicechat"]',
+    utilities: '#openUtilities', 'utilities dashboard': '#openUtilities', vultr: '#openVultr', vulture: '#openVultr', beryl: '#openBeryl', vanity: '#openBeryl',
+    'beryl vanity': '#openBeryl', studio: '#openKizzyStudio', 'kizzy studio': '#openKizzyStudio', preview: '#stageToggle',
+    settings: '#settingsBtn', admin: '#settingsBtn', 'chat admin': 'admin:chat', 'workplace admin': 'admin:workplace', 'voice suite': 'admin:voice', 'tj mode': 'admin:companion',
+    github: '#composerGit', git: '#composerGit', neocortex: 'neocortex', memory: 'neocortex',
+    'script studio': 'vanity:[data-view="script"]', 'image edit': 'vanity:[data-view="image"]', generate: 'vanity:[data-view="create"]', code: 'vanity:[data-view="code"]',
+    gallery: 'vanity:[data-dock="gallery"]', engines: 'vanity:[data-dock="engines"]', invoices: 'vanity:#invBtn',
+    'job hunt': 'page:/job-hunt-live.html', report: 'page:/report.html',
+  };
+  function goSection(name) {
+    const target = SECTIONS[name];
+    if (!target) return false;
+    const click = (sel) => document.querySelector(sel)?.click();
+    if (target === 'home') { document.querySelectorAll('.modal.show').forEach((m) => m.classList.remove('show')); window.stage?.idle(); setFlat(false); return true; }
+    if (target === 'neocortex') { window.openNeocortex?.(); return true; }
+    if (target.startsWith('page:')) { window.stage?.work(); const f = document.getElementById('dvFrame1'); if (f) { f.src = target.slice(5); click('[data-tab="dv"]'); } return true; }
+    if (target.startsWith('admin:')) { click('#settingsBtn'); setTimeout(() => click(`[data-admin-tab="${target.slice(6)}"]`), 500); return true; }
+    if (target.startsWith('vanity:')) {
+      const sel = target.slice(7), frame = document.getElementById('dvFrame1');
+      if (!frame?.src.includes('studio.html')) click('#openBeryl'); else window.stage?.work();
+      let tries = 0;
+      const wait = setInterval(() => {
+        const node = frame?.contentDocument?.querySelector(sel);
+        if (node && frame.contentDocument.readyState === 'complete') { node.click(); clearInterval(wait); } else if (++tries > 40) clearInterval(wait);
+      }, 250);
+      return true;
+    }
+    if (/chat-tab|chatsBtn/.test(target)) setFlat(false);
+    if (target === '#stageToggle') { if (document.body.classList.contains('stage-idle')) click(target); return true; }
+    if (/data-tab=/.test(target)) window.stage?.work();
+    click(target);
+    return true;
+  }
+  window.kizzyGo = goSection;
+  const sectionIn = (text) => Object.keys(SECTIONS).sort((a, b) => b.length - a.length).find((n) => new RegExp(`\\b${n}\\b`, 'i').test(text));
+
   async function command(t, text, opts) {
     const done = (line) => { if (opts.silent) caption(line, 4000); else say(line); return true; };
+    const where = t.match(/^(?:go (?:to )?|open |show (?:me )?|take me to |pull up |back to )(?:the |my )?(.+?)(?: page| section| tab| panel)?$/);
+    if (where && goSection(where[1])) return done(where[1] === 'home' ? 'Home.' : 'Here you go.');
+    if (/^(go home|home)$/.test(t)) { goSection('home'); return done('Home.'); }
     if (/^((hide|close|collapse|drop|minimi[sz]e) (the )?chat|clear (the )?(board|screen)|chalk ?board( mode)?|flat ?line)$/.test(t)) { setFlat(true); return done('The board is yours.'); }
     if (/^((show|open|bring back|expand|restore) (the )?chat|bring (the )?chat back|(let'?s )?text( mode)?|let me read)$/.test(t)) { setFlat(false); press('[data-chat-tab="chat"]'); return done('Here is the chat.'); }
     if (/^(show (everything|all|the buttons|the controls|me the buttons))$/.test(t)) { setHands(false); return done('Everything is out.'); }
@@ -503,9 +624,27 @@
     }
     if (/^(what('?s| is)|how much is) (the |my )?(server|vultr)( costing| cost| doing| status)?( me| now| today)?$|^(server|vultr) status$/.test(t)) return done(await liveReport());
     /* The server agent picks the cheapest fit for what he asks for, and quotes before anything is rented. */
-    if (/^(start|turn on|wake up|launch|rent|spin up|i need|get me)\b.*\b(kizzy live|live voice|live server|server|vultr|storyville|private computer|private screen|gpu)\b/.test(t)) {
-      const need = /computer|screen/.test(t) ? (/voice|live|both/.test(t) ? 'both' : 'computer') : /\b(both|everything)\b/.test(t) ? 'both' : /voice|live|talk|call/.test(t) ? 'voice' : null;
-      return done(await liveAsk(need, t));
+    if (!/\b(vanity|beryl)\b/.test(t) && /^(start|turn on|wake up|launch|rent|spin up|i need|get me)\b.*\b(kizzy live|live voice|live server|server|vultr|storyville|gpu)\b/.test(t)) return done(await liveAsk('voice', t));
+    /* Vanity GPU: "start the vanity server" quotes, "confirm" rents; "vanity server status"; "stop the vanity server". */
+    const vgpu = (b) => post('/api/render-gpu', b);
+    if (/^(start|rent|spin up) (the )?(vanity|beryl)( vanity)? (server|gpu)$/.test(t)) {
+      try {
+        const q = await strategistQuote();
+        if (!q.rent) return done(q.say);
+        VG.until = Date.now() + 60000;
+        return done(q.say + ' Say confirm, or no.');
+      } catch (e) { return done('Strategist: ' + e.message); }
+    }
+    if (VG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { VG.until = 0; try { await vgpu({ action: 'start', confirm: true, hours: 2 }); return done('The Vanity server is starting. First setup takes a while.'); } catch (e) { return done('It would not start: ' + e.message); } }
+    if (VG.until > Date.now() && /^(no|nope|cancel)$/.test(t)) { VG.until = 0; return done('Nothing rented.'); }
+    if (/^(vanity|beryl)( vanity)? (server|gpu) status$/.test(t)) {
+      try { const st = await (await fetch('/api/render-gpu')).json(); return done(st.up ? `Vanity server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Vanity server is off.'); } catch (e) { return done(e.message); }
+    }
+    if (/^(stop|destroy|shut down) (the )?(vanity|beryl)( vanity)? (server|gpu)$/.test(t)) {
+      try { await vgpu({ action: 'stop' }); return done('The Vanity server is destroyed.'); } catch (e) { return done(e.message); }
+    }
+    if (/^(cpu|cpu server) (report|research|options|plans)$|^research (the )?(vultr )?cpu.*$/.test(t)) {
+      try { return done((await post('/api/strategist', { action: 'cpu' })).say); } catch (e) { return done('Strategist: ' + e.message); }
     }
     if (/^(confirm|yes|do it|go ahead)$/.test(t) && Date.now() < L.askUntil) {
       try { await liveStart(); return done('Starting. The first time takes a while.'); } catch (e) { return done('It would not start: ' + e.message); }
@@ -640,7 +779,6 @@
   const liveBar = document.createElement('div');
   liveBar.id = 'kzLive';
   liveBar.innerHTML = '<span class="kzDot"></span><span id="kzLiveText">KIZZY LIVE</span>'
-    + '<select id="kzNeed" title="What the server is for. The cheapest fitting server is picked."><option value="voice">Voice</option><option value="computer">Computer</option><option value="both">Both</option></select>'
     + '<button type="button" class="btn ghost" id="kzLiveBtn">Start</button>';
   document.querySelector('.center-actions')?.append(liveBar); // stage.js moves this row, so find it wherever it is
   const price = () => `$${((Date.now() < L.askUntil && L.quote?.hourly) || L.st?.hourly || 0.471).toFixed(2)} an hour`;
@@ -653,7 +791,6 @@
       : st.error ? `KIZZY LIVE · ${st.error.slice(0, 70)}` : 'KIZZY LIVE · off';
     liveBar.querySelector('#kzLiveText').textContent = text;
     liveBar.querySelector('#kzLiveBtn').textContent = st.up ? 'Stop' : asking ? `Confirm ${price()}` : 'Start';
-    liveBar.querySelector('#kzNeed').hidden = st.up;
   }
   async function liveReport() {
     await liveRefresh();
@@ -674,16 +811,15 @@
     try { q = await post('/api/gpu/quote', { need, text }); } catch (e) { return 'I could not check Vultr: ' + e.message; }
     if (!q.need || !q.canStart) return q.say;
     L.need = q.need; L.quote = q; L.askUntil = Date.now() + 45000;
-    liveBar.querySelector('#kzNeed').value = q.need;
     await liveRefresh();
     return q.say;
   }
-  liveBar.querySelector('#kzNeed').addEventListener('change', (e) => { L.need = e.target.value; L.askUntil = 0; liveRefresh(); });
+
   liveBar.querySelector('#kzLiveBtn').addEventListener('click', async () => {
     try {
       if (L.st?.up) await liveStop();
       else if (Date.now() < L.askUntil) await liveStart();
-      else caption(await liveAsk(liveBar.querySelector('#kzNeed').value), 12000);
+      else caption(await liveAsk('voice'), 12000);
     } catch (e) { toast(e.message, 'err'); liveRefresh(); }
   });
   $q('#kzCall').addEventListener('click', async () => {

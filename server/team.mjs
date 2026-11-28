@@ -9,7 +9,8 @@ export const WORKERS = {
   builder: 'writes and tests code or files in a sandboxed project folder (no internet)',
   screen: "operates TJ's computer screen: open apps, click, type",
   studio: 'directs Beryl Vanity video and pictures: projects, shot description, settings, render',
-  server: 'quotes a Vultr GPU server for live voice or private computer use (never rents without TJ)',
+  server: 'quotes a Vultr GPU server for live voice only (never rents without TJ)',
+  app: 'opens any section of Kizzy Builder: chat, projects, brain, staff, live, browser, files, builder, voice studio, diffusion, utilities, vultr, vanity, script studio, image edit, gallery, invoices, kizzy studio, settings, neocortex, github, job hunt, report, home',
   claw: 'private sealed assistant for thinking, writing, research notes and planning; it cannot see the laptop, its files or screen',
 };
 const MANAGERS = [
@@ -21,7 +22,7 @@ const SYSTEM = `You are the manager of TJ's own worker team. Split the request i
 Workers:
 ${Object.entries(WORKERS).map(([k, v]) => `- ${k}: ${v}`).join('\n')}
 Reply with exactly ONE JSON object, nothing else:
-{"say": "one short spoken sentence", "steps": [{"worker": "builder|screen|studio|server|claw", "task": "a complete instruction for that worker"}]}
+{"say": "one short spoken sentence", "steps": [{"worker": "builder|screen|studio|server|app|claw", "task": "a complete instruction for that worker"}]}
 Each task must stand alone. Use only these workers. Never add steps TJ did not ask for.`;
 
 export function parsePlan(raw) {

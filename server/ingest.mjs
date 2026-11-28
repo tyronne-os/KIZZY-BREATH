@@ -10,7 +10,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-export const NODES = ['whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7', 'privateGallery', 'consciousness',
+export const NODES = ['deployment', 'operations', 'whoAmI', 'itHappenedToMe', 'howISound', 'howILove', 'e7', 'privateGallery', 'consciousness',
   'feelings', 'fears', 'desires', 'taste', 'people', 'goals', 'values', 'rituals', 'innerVoice', 'growth', 'awareness', 'expertise', 'mission', 'secrets'];
 
 /* ── Absorbing: a book is not memorised. Her local model reads samples spread through it and keeps only the

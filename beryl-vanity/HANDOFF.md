@@ -35,6 +35,33 @@ Destroying a Vultr server already removes it at the provider. Older copies remai
 - Audit: model chip, Create Video, admin Save and Kizzy Studio's side tabs had no handler and are now wired. `server/browser-attach.mjs` is an unused stub nothing loads; delete or finish it.
 - Computer use: tests pass on a drawn screen and the desktop portal answers, but it has never run on the real desktop. First try: "computer, open the calculator" and approve the system box.
 
+### GPU spend: two things only (owner, late 2026-11-27)
+- Kizzy's live voice on the GPU while her skills are perfected (A16, $0.47/h), and Beryl Vanity on a GPU while the human-realness signature is worked out (L40S 48 GB, $1.67/h). Computer use and models stay on NVIDIA.
+- Vanity server: "start the vanity server" then "confirm"; "vanity server status"; "stop the vanity server". ComfyUI on 127.0.0.1:18188 through SSH; outputs copied to `~/vault/renders/` before destroy.
+- Not built: model weights and render workflows on that server, and sending Vanity's Render button to it. Never booted for real.
+- Measured voice turn without a GPU: about 3.5 s (hear 1.0, first sentence 0.25, speak 1.5, wait 0.75). A faster streaming loop is offered, not built.
+
+### GPU Strategist (owner's rules)
+- A GPU is rented for live voice only. Computer use and models stay on NVIDIA (Enterprise and startup programme). No LoRA training on rented GPUs: the owner has another method.
+- `server/gpuagent.mjs`: quote, budget, waste audit, and a CPU report from live Vultr plans. Voice: "gpu plan for live voice", "gpu audit", "cpu report".
+- The private screen-model server and its Voice/Computer/Both picker were removed.
+
+### Operations brain and staff
+- `server/opsbrain.mjs`: manuals searched during chat, plus the OPERATIONS node in the Neocortex. Add new manuals to `MANUALS`, new layers to `LAYERS`.
+- `server/staff.mjs`: "create staff <name> to <duty>", "ask <name> …", "teach <name>: …", "show lessons", "approve lessons". Approved work collects in `data/training/staff.jsonl`.
+- No model has been fine-tuned; that file is the dataset for later.
+
+### Look and reach (owner's rules)
+- Every page uses Vanity's dark purple variables (`web/style.css` :root). New pages link `/style.css`.
+- Every section is registered in `SECTIONS` in `web/kizzy-agent.js`; the team has an `app` worker that opens them.
+- The first-run auto-open of Admin was removed.
+
+### Factory (self-hosting; docs/FACTORY.md)
+- `node tools/factory.mjs plan|up|status|key|tunnel|push|down` for `relay` ($5/mo) and `claw` ($20/mo). Podman, no web panel.
+- Voice: "deploy the relay" (quotes, then "confirm"), "factory status", "take down the relay".
+- Tested with a fake Vultr only. WireGuard is not installed on the laptop (`sudo apt install wireguard`).
+- Owner's instruction: no content policing they did not ask for.
+
 ### Security wrap (evening 2026-11-27)
 - `docs/STORYVILLE_SECURITY.md`: push-out publishing design, tool picks, legal gates, hosting problem.
 - `tools/storyville-vault.mjs`: add, approve, publish, takedown, verify under `~/vault/storyville/`.

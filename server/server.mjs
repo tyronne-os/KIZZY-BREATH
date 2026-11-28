@@ -23,8 +23,16 @@ import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
 import { usage as usageLedger, SESSION } from './usage.mjs';
 import { planTeam } from './team.mjs';
 import { claw } from './claw.mjs';
+import { manual as opsManual, seedOperations } from './opsbrain.mjs';
+import { staff } from './staff.mjs';
+import { gpuAgent, seedGpuNode } from './gpuagent.mjs';
+let staffInst = null;
+let gpuAgentInst = null;
+import { factory } from '../tools/factory.mjs';
+const factoryApi = factory();
 const clawApi = claw();
-import { vultrLive, needOf } from './vultr-live.mjs';
+import { vultrLive, needOf, VANITY } from './vultr-live.mjs';
+let vanityGpuInst = null;
 import * as computerAgent from './computer.mjs';
 import { sourceStore, NODES as NC_NODES } from './ingest.mjs';
 import * as journal from './journal.mjs';
@@ -1832,6 +1840,11 @@ async function runAgent(req, res, messages, opts) {
     }
     fileExtra = '\n\n--- ATTACHED FILES & IMAGES ---\n' + parts.join('\n') + '\n--- END ATTACHED FILES ---\n';
   }
+  /* When he asks how to run something she built, the matching manual page goes in with the question. */
+  if (['kizzy', 'task', 'tj'].includes(opts.expert)) {
+    const page = opsManual(ROOT, [...messages].reverse().find((m) => m.role === 'user')?.content || '');
+    if (page) fileExtra += `\n\n${page}`;
+  }
   const lite = opts.cfg?.provider === 'local' && usesLocalMemory(opts.expert, `local/${opts.model}`);
   if (lite) {
     const saved = captureMemory(path.join(DATA, 'neocortex.json'), lastUserAgent);
@@ -1920,6 +1933,8 @@ async function serveStatic(res, pathname) {
 
 const STUDIO_FILE = path.join(DATA, 'studio.json');
 try {
+  seedOperations(path.join(DATA, 'neocortex.json'), { ensureTrees: neo.ensureTrees, cleanLeaf: neo.cleanLeaf });
+  seedGpuNode(path.join(DATA, 'neocortex.json'), { ensureTrees: neo.ensureTrees, cleanLeaf: neo.cleanLeaf });
   const moved = neo.migrateGallery(path.join(DATA, 'neocortex.json'), DATA);
   if (moved) console.log(`  [NEOCORTEX] moved ${moved} gallery pictures to data/neocortex-sources/gallery/`);
 } catch (e) { console.warn(`[NEOCORTEX] gallery migration skipped: ${e.message}`); }
@@ -4505,15 +4520,59 @@ if (req.method === 'POST' && p === '/api/experts') {
       res.on('close', () => stop.abort());
       res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
       const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
-      const gpu = kizzyLive();
-      const thinkImpl = computerAgent.privateThink(() => { const t = gpu.visionTarget(); if (t) gpu.touch(); return t; }, send);
-      try { await computerAgent.computer({ task, root: ROOT, send, signal: stop.signal, thinkImpl }); }
+      try { await computerAgent.computer({ task, root: ROOT, send, signal: stop.signal }); }
       catch (e) { send({ type: 'error', text: String(e.message || e) }); }
       return res.end();
     }
 
     /* /api/gpu, not /api/live: the older voice Space already owns /api/live/*. */
     if (req.method === 'GET' && p === '/api/gpu') return json(res, 200, kizzyLive().status());
+    /* The factory by voice: plan and status look only; up needs the price; down destroys and checks. */
+    if (p === '/api/factory') {
+      try {
+        if (req.method === 'GET') return json(res, 200, { ok: true, servers: await factoryApi.status() });
+        const b = await body(req);
+        if (b.action === 'plan') return json(res, 200, { ok: true, ...factoryApi.plan(b.name) });
+        if (b.action === 'up') return json(res, 200, { ok: true, ...(await factoryApi.up(b.name, { confirm: b.confirm })) });
+        if (b.action === 'down') return json(res, 200, { ok: true, result: await factoryApi.down(b.name) });
+        return json(res, 400, { ok: false, error: 'unknown factory action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    /* The Beryl Vanity GPU: same confirm, limits and files-come-home rules as Kizzy's. */
+    if (p === '/api/render-gpu') {
+      const G = (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Vanity)' }) }));
+      try {
+        if (req.method === 'GET') return json(res, 200, G.status());
+        const b = await body(req);
+        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'l40s', hours: b.hours }));
+        if (b.action === 'stop') return json(res, 200, await G.stop('you asked', { force: b.force === true }));
+        return json(res, 400, { ok: false, error: 'unknown action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p === '/api/strategist') {
+      const G = (gpuAgentInst ||= gpuAgent({ dataDir: DATA }));
+      try {
+        if (req.method === 'GET') return json(res, 200, await G.audit());
+        const b = await body(req);
+        if (b.action === 'cpu') return json(res, 200, await G.cpu());
+        if (b.action === 'plan') return json(res, 200, await G.plan(b.text, b.hours));
+        if (b.action === 'policy') return json(res, 200, { ok: true, policy: G.setPolicy(b) });
+        return json(res, 400, { ok: false, error: 'unknown action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
+    if (p === '/api/staff') {
+      const S_ = (staffInst ||= staff({ dataDir: DATA, root: ROOT }));
+      try {
+        if (req.method === 'GET') return json(res, 200, { ok: true, staff: S_.list(), pending: S_.pending() });
+        const b = await body(req);
+        if (b.action === 'create') return json(res, 200, { ok: true, member: S_.create(b.name, b.duty) });
+        if (b.action === 'ask') return json(res, 200, { ok: true, ...(await S_.ask(b.name, b.task)) });
+        if (b.action === 'teach') { S_.teach(b.name, b.text); return json(res, 200, { ok: true }); }
+        if (b.action === 'approve') return json(res, 200, { ok: true, count: S_.approve() });
+        if (b.action === 'reject') { S_.reject(); return json(res, 200, { ok: true }); }
+        return json(res, 400, { ok: false, error: 'unknown staff action' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
+    }
     if (p === '/api/claw') {
       try {
         if (req.method === 'GET') return json(res, 200, await clawApi.status());
@@ -4533,8 +4592,7 @@ if (req.method === 'POST' && p === '/api/experts') {
     if (req.method === 'POST' && p === '/api/gpu/quote') {
       try {
         const b = await body(req);
-        const need = ['voice', 'computer', 'both'].includes(b.need) ? b.need : needOf(b.text);
-        return json(res, 200, await kizzyLive().quote(need, b.hours));
+        return json(res, 200, await kizzyLive().quote(b.need === 'voice' ? 'voice' : needOf(b.text), b.hours));
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
     if (req.method === 'POST' && (p === '/api/gpu/start' || p === '/api/gpu/stop')) {
@@ -4851,7 +4909,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
-  if (PORT === 8099) { throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
+  if (PORT === 8099) { throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);
