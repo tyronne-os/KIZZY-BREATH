@@ -25,6 +25,7 @@ export const LIVE_PLANS = {
   a16: { id: 'vcg-a16-6c-60g-16vram', label: 'A16 16 GB', hourly: 0.471 },
   l40s: { id: 'vcg-l40s-16c-180g-48vram', label: 'L40S 48 GB', hourly: 1.671 },
   a100: { id: 'vcg-a100-12c-120g-80vram', label: 'A100 80 GB', hourly: 2.397 },
+  a40: { id: 'vcg-a40-24c-120g-48vram', label: 'A40 48 GB', hourly: 1.712, regions: ['lax', 'lhr'] },
   /* CPU only, no GPU: for the TJ CPU test (prices read from Vultr 2026-11-28). */
   cpu12: { id: 'vhp-12c-24gb-amd', label: '12 vCPU 24 GB (CPU only)', hourly: 0.197 },
   cpu8: { id: 'vhp-8c-16gb-amd', label: '8 vCPU 16 GB (CPU only)', hourly: 0.132 },
@@ -125,13 +126,22 @@ say "ready"
 export const LOFT_PORT = 18786;
 export function loftInit(root) {
   const read = (f) => fs.readFileSync(path.join(root, 'beryl-vanity', 'lite', f), 'utf8');
-  /* 16 GB card: the text encoder alone overflows it, so it streams layer by layer; the rest moves in whole. */
-  const app = read('app.py').replace('pipe.to("cuda")', ['from accelerate import cpu_offload',
-    'big = [n for n, m in pipe.components.items() if n.startswith("text_encoder") and isinstance(m, torch.nn.Module)]',
-    'pipe._exclude_from_cpu_offload = list(pipe._exclude_from_cpu_offload) + big',
+  /* 16 GB card: the text encoders do not fit beside the rest, so they read the prompt in ordinary memory (58 GB) and
+     only the result goes to the card. */
+  const app = read('app.py').replace('pipe.to("cuda")', [
+    'te, te2 = pipe.text_encoder, pipe.text_encoder_2',
+    'pipe.register_modules(text_encoder=None, text_encoder_2=None)',
     'pipe.enable_model_cpu_offload()',
-    'for n in big:',
-    '    cpu_offload(pipe.components[n], execution_device=torch.device("cuda"))'].join('\n'));
+    'pipe.register_modules(text_encoder=te, text_encoder_2=te2)',
+    'pipe._exclude_from_cpu_offload = list(pipe._exclude_from_cpu_offload) + ["text_encoder", "text_encoder_2"]',
+    '_embeds = type(pipe)._get_prompt_embeds',
+    'def _cpu_embeds(prompt, tokenizer, text_encoder, tokenizer_2, text_encoder_2, max_sequence_length, device):',
+    '    with torch.no_grad():',
+    '        out = _embeds(prompt, tokenizer, text_encoder, tokenizer_2, text_encoder_2, max_sequence_length, torch.device("cpu"))',
+    '    return tuple(None if x is None else x.to("cuda") for x in out)',
+    'pipe._get_prompt_embeds = _cpu_embeds',
+    'pipe.vae.enable_tiling(tile_sample_min_height=256, tile_sample_min_width=256, tile_sample_stride_height=192, tile_sample_stride_width=192, tile_sample_min_num_frames=32, tile_sample_stride_num_frames=24)  # decoding in pieces fits the 16 GB card',
+  ].join('\n'));
   const b64 = (t) => Buffer.from(t).toString('base64');
   return `#!/bin/bash
 exec >> /var/log/loft.log 2>&1
@@ -205,8 +215,8 @@ export const HIGHCLERE = {
    Ollama listens on the server's own loopback; nothing about it is public. */
 export const TJCPU_PORT = 18434;
 export const TJCPU_BASE = 'hf.co/bartowski/mlabonne_gemma-3-12b-it-abliterated-GGUF:Q4_K_M'; // Gemma 3 12B, unfiltered, sees pictures
-export function tjCpuInit(root) {
-  const modelfile = `FROM ${TJCPU_BASE}\nPARAMETER num_ctx 24576\nPARAMETER temperature 0.8\n`;
+export function tjCpuInit(root, base = TJCPU_BASE) {
+  const modelfile = `FROM ${base}\nPARAMETER num_ctx 24576\nPARAMETER temperature 0.8\n`;
   return `#!/bin/bash
 exec >> /var/log/tjcpu.log 2>&1
 mkdir -p /var/lib/storyville /opt/tj /root/kizzy-out
@@ -226,13 +236,13 @@ systemctl enable --now ollama || true
 sleep 8
 for i in $(seq 1 30); do up && break; sleep 2; done
 if ! up; then mkdir -p /root/models; OLLAMA_MODELS=/root/models nohup ollama serve > /var/log/ollama-serve.log 2>&1 & sleep 5; fi
-say "downloading her model (about 8 GB)"
+say "downloading her model"
 mkdir -p /etc/systemd/system/ollama.service.d
 printf '[Service]\\nEnvironment=OLLAMA_KEEP_ALIVE=-1\\n' > /etc/systemd/system/ollama.service.d/keep.conf
 systemctl daemon-reload; systemctl restart ollama; sleep 8
 got=""
 for i in 1 2 3 4 5 6; do
-  if ollama pull ${TJCPU_BASE}; then got=1; break; fi
+  if ollama pull ${base}; then got=1; break; fi
   sleep 15; up || systemctl restart ollama || true; sleep 5
 done
 [ -n "$got" ] || { say "failed: model download. $( (journalctl -u ollama -n 6 --no-pager 2>/dev/null; tail -n 4 /var/log/ollama-serve.log 2>/dev/null) | tr "\\n" " " | tail -c 300)"; exit 1; }
@@ -291,6 +301,42 @@ export const TJTALK = {
   tag: 'tj-talk', state: 'vultr-tjtalk.json', label: 'kizzy-tj-talk', stopWords: 'stop the TJ server', planKey: 'a16', needsToken: false,
   localPort: TJTALK_PORT, remotePort: 7860, idleMin: 20, bootMin: 45, outDirs: ['/root/kizzy-out'],
   userData: ({ root }) => tjTalkInit(root),
+};
+
+/* The second brain for TJ mode (TJ's test, 2026-11-28): Huihui Qwen3.5 27B on an A40. Same server, same everything
+   else; only the model and the card differ. TJ allowed up to $1.80 an hour for this test. */
+export const TJBIG_BASE = 'hf.co/mradermacher/Huihui-Qwen3.5-27B-abliterated-GGUF:Q4_K_M';
+export const TJBIG = { ...TJCPU, planKey: 'a40', bootMin: 40, capHourly: 1.8, userData: ({ root }) => tjCpuInit(root, TJBIG_BASE) };
+
+/* HOLLA's voice server: Qwen3-TTS (design, copy, ready-made) on our own A16, loopback only, through the tunnel. */
+export const HOLLAVOICE_PORT = 18870;
+export function hollaVoiceInit(root) {
+  const app = fs.readFileSync(path.join(root, 'voice-qwen', 'app.py'), 'utf8');
+  return `#!/bin/bash
+exec >> /var/log/hollavoice.log 2>&1
+mkdir -p /var/lib/storyville /opt/hv /root/kizzy-out
+say() { echo "$1" > /var/lib/storyville/phase; echo "== $1"; }
+trap 'say "failed: $(tail -n 4 /var/log/hollavoice.log | tr "\\n" " " | tail -c 300)"' ERR
+set -e
+export DEBIAN_FRONTEND=noninteractive HOME=/root
+say "installing packages"
+apt-get update -qq && apt-get install -y -qq curl ffmpeg libsndfile1 sox python3-venv build-essential
+nvidia-smi
+echo ${Buffer.from(app).toString('base64')} | base64 -d > /opt/hv/app.py
+say "installing the voice software"
+python3 -m venv /opt/uv && /opt/uv/bin/pip install -q uv
+/opt/uv/bin/uv venv -q --python 3.12 /opt/hvenv
+/opt/uv/bin/uv pip install -q --python /opt/hvenv/bin/python qwen-tts==0.1.1 fastapi "uvicorn[standard]" soundfile
+say "downloading the three voice models (about 12 GB)"
+cd /opt/hv && nohup /opt/hvenv/bin/uvicorn app:app --host 127.0.0.1 --port 7860 > /var/log/hollavoice-app.log 2>&1 &
+for i in $(seq 1 480); do curl -sf -m 3 -o /dev/null http://127.0.0.1:7860/health && { say "ready"; exit 0; }; pgrep -f "uvicorn app:app" >/dev/null || { say "failed: $(tail -n 4 /var/log/hollavoice-app.log | tr "\\n" " " | tail -c 300)"; exit 1; }; sleep 5; done
+say "failed: not ready in 40 minutes"
+`;
+}
+export const HOLLAVOICE = {
+  tag: 'holla-voice', state: 'vultr-hollavoice.json', label: 'kizzy-holla', stopWords: 'stop the voice server', planKey: 'a16', needsToken: false,
+  localPort: HOLLAVOICE_PORT, remotePort: 7860, idleMin: 20, bootMin: 45, outDirs: ['/root/kizzy-out'],
+  userData: ({ root }) => hollaVoiceInit(root),
 };
 
 export const VANITY = {
@@ -359,7 +405,7 @@ export function vultrLive({ dataDir, root, onUsage, vaultDir = path.join(os.home
   }
 
   async function pickRegion(planId) {
-    const regions = planId === LIVE_PLANS.l40s.id ? ['atl'] : REGIONS;
+    const regions = Object.values(LIVE_PLANS).find((x) => x.id === planId)?.regions || (planId === LIVE_PLANS.l40s.id ? ['atl'] : REGIONS);
     // availability is checked region by region
     for (const r of regions) {
       const a = await api('GET', `/regions/${r}/availability`);

@@ -1,0 +1,37 @@
+// HOLLA speech: the two rules hold before anything is sent; the three ways reach the server.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { hollaVoice, allowed } from '../../server/hollavoice.mjs';
+import { HOLLAVOICE, hollaVoiceInit } from '../../server/vultr-live.mjs';
+
+let failed = 0;
+const check = (name, ok) => { console.log((ok ? 'PASS ' : 'FAIL ') + name); if (!ok) failed++; };
+const refused = async (fn) => { try { await fn(); return ''; } catch (e) { return e.message; } };
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hv-'));
+const ref = path.join(dir, 'v.wav');
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=duration=7', '-ac', '1', '-ar', '24000', ref]);
+const voices = [{ id: 'sis', name: 'Sis' }, { id: 'me', name: 'Me', adult: { at: 'x' } }];
+const sent = [];
+const h = hollaVoice({ target: () => ({ url: 'http://127.0.0.1:18870' }), library: { list: async () => ({ voices }), audio: () => ref }, transcribe: async () => 'the words', fetchImpl: async (u, o) => { sent.push(JSON.parse(o.body)); return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }; } });
+const love = 'She moaned as they made love.';
+check('nothing sexual with a child or childlike voice, any way', /child/.test(await refused(() => h.say({ kind: 'design', text: love, instruct: 'a young girl voice' }))) && /child/.test(await refused(() => h.say({ kind: 'ready', text: 'a 15 year old, aroused', speaker: 'Ryan' }))) && /child/.test(allowed({ text: love, instruct: '少女', kind: 'design' })));
+check('a copied voice needs its own clearance for erotic text', /not cleared/.test(await refused(() => h.say({ kind: 'clone', voiceId: 'sis', text: love }))) && sent.length === 0);
+await h.say({ kind: 'clone', voiceId: 'me', text: love });
+check('a cleared voice is copied, with its sample and words', sent[0].ref.length > 100 && sent[0].ref_text === 'the words');
+await h.say({ kind: 'design', text: love, instruct: 'a woman in her forties, low voice' });
+await h.say({ kind: 'ready', text: 'Hello.', speaker: 'nobody' });
+check('designed and ready-made voices reach the server', sent[1].kind === 'design' && sent[2].speaker === 'Serena' && sent[1].instruct.startsWith("An adult woman"));
+check('sample is not sent for uncloned ways', !sent[1].ref && !sent[2].ref);
+const s = hollaVoiceInit(new URL('../..', import.meta.url).pathname);
+fs.writeFileSync(path.join(dir, 's.sh'), s);
+check('server setup parses, loopback only, its own port', !(await refused(() => execFileSync('bash', ['-n', path.join(dir, 's.sh')]))) && s.includes('--host 127.0.0.1') && !s.includes('0.0.0.0') && HOLLAVOICE.localPort === 18870 && HOLLAVOICE.planKey === 'a16');
+check('a voice\u2019s style notes alone do not make ordinary text erotic', allowed({ text: 'Good morning.', kind: 'clone', voice: { name: 'H', vernacular: 'intimate and close' } }) === '');
+fs.rmSync(dir, { recursive: true, force: true });
+const w = {}; globalThis.window = w; globalThis.localStorage = { getItem: () => null };
+globalThis.document = { createElement: () => ({}), head: { append: () => {} } };
+new Function(fs.readFileSync(new URL('../../web/holla-stage.js', import.meta.url), 'utf8'))();
+const shut = w.HollaStage.mouth(0, 0.2), wide = w.HollaStage.mouth(1, 0);
+check('ten lip tones, and the mouth opens with the voice', w.HollaStage.LIPS.length === 10 && shut.inner !== wide.inner && Object.keys(wide).length === 5);
+process.exit(failed ? 1 : 0);

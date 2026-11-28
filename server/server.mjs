@@ -21,6 +21,8 @@ import { rhythm as kizzyRhythm } from './rhythm.mjs';
 import { throatRelay } from './throat-relay.mjs';
 import { lead as kizzyLead } from './lead.mjs';
 import { magpie } from './magpie.mjs';
+import { holla } from './holla.mjs';
+import { hollaVoice, SPEAKERS } from './hollavoice.mjs';
 import { layers as mindLayers, compose, waker, publicSelf } from './mind.mjs';
 import { lockTJ, tjCfg, TJ_MODEL } from './tjlock.mjs';
 import { vanity, thinkHosted, cleanShot } from './vanity.mjs';
@@ -42,21 +44,31 @@ import { factory } from '../tools/factory.mjs';
 const factoryApi = factory();
 const clawApi = claw();
 const clawApiRef = () => clawApi;
-import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE, TJCPU, TJTALK_PORT } from './vultr-live.mjs';
+import { vultrLive, needOf, VANITY, LOFT, HIGHCLERE, TJCPU, TJBIG, TJTALK_PORT, HOLLAVOICE } from './vultr-live.mjs';
 import { talkBridge } from './tjtalk.mjs';
 let tjCpuInst = null;
+let hvGpuInst = null;
+const hvServer = () => (hvGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HOLLAVOICE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (HOLLA voice)' }) }));
+const hvSpeak = () => hollaVoice({
+  target: () => hvServer().target(), touch: () => hvServer().touch(), library: hollaApi(),
+  transcribe: async (wav) => (await (await fetch(`http://127.0.0.1:${PORT}/api/stt`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav, signal: AbortSignal.timeout(90000) })).json()).text || '',
+});
+let hollaInst = null;
+/* The voice library is the one her live voice already uses. */
+const hollaApi = () => (hollaInst ||= holla({ dataDir: DATA, live }));
+const tjServer = () => (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: settings.tjBrain === 'big' ? TJBIG : TJCPU, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (TJ)' }) }));
 /* Instant Injection (server/mind.mjs): when her server connects she gets Who Am I at once, then the rest of herself a
    layer at a time over 15 minutes, read ahead only while nobody is talking. */
 let tjTalkedAt = 0, tjMindInst = null;
 const tjMind = () => (tjMindInst ||= waker({
-  build: () => mindLayers(path.join(DATA, 'neocortex.json'), { own: [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), skillsDir: path.join(ROOT, 'skills'), kb: PERSONA_KB }),
+  build: () => mindLayers(path.join(DATA, 'neocortex.json'), { own: [settings?.kizzyPersona, settings?.kizzySkills].filter(Boolean).join('\n\n'), skillsDir: path.join(ROOT, 'skills'), kb: PERSONA_KB, voice: hollaApi().transplanted() }),
   quiet: () => Date.now() - tjTalkedAt > 20000,
   minutes: Number(settings.mindMinutes) || undefined,
   prime: async (system) => {
     /* Exactly the shape of a real request, so what she reads now is what the next reply reuses. */
     const cfg = tjRoute();
     const r = await fetch(`${cfg.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(280000),
-      body: JSON.stringify({ model: cfg.model, max_tokens: 1, stream: false, messages: [{ role: 'system', content: system }, ...exampleTurns(path.join(ROOT, 'skills'), 'tj', { stable: true }).slice(0, 4), { role: 'user', content: '.' }] }) });
+      body: JSON.stringify({ model: cfg.model, max_tokens: 1, reasoning_effort: 'none', stream: false, messages: [{ role: 'system', content: system }, ...exampleTurns(path.join(ROOT, 'skills'), 'tj', { stable: true }).slice(0, 4), { role: 'user', content: '.' }] }) });
     if (!r.ok) throw new Error(`she answered ${r.status}`);
   },
 }));
@@ -1746,7 +1758,7 @@ async function streamChat(messages, { model, temperature, maxTokens, tools = fal
   };
   /* Local reasoning models burn the whole budget "thinking" before they answer.
      For a voice-first agent that is dead air, so thinking is off unless asked for. */
-  if (settings.provider === 'local' && settings.thinking !== true) payload.reasoning_effort = 'none';
+  if ((settings.provider === 'local' || cfg.tj) && settings.thinking !== true) payload.reasoning_effort = 'none';
   if (settings.top_p != null) payload.top_p = settings.top_p;
   if (settings.top_k != null) payload.top_k = settings.top_k;
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
@@ -4751,12 +4763,40 @@ if (req.method === 'POST' && p === '/api/experts') {
         return json(res, 400, { ok: false, error: 'unknown action' });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
     }
+    /* HOLLA voice studio (server/holla.mjs). Uploads may be a large phone recording or book. */
+    if (p === '/api/holla' || p.startsWith('/api/holla/')) {
+      try {
+        if (req.method === 'GET' && p === '/api/holla') return json(res, 200, await hollaApi().list());
+        if (req.method === 'GET' && p === '/api/holla/server') return json(res, 200, hvServer().status());
+        if (req.method === 'GET' && p === '/api/holla/speakers') return json(res, 200, { ok: true, speakers: SPEAKERS });
+        if (req.method === 'POST' && p === '/api/holla/server') {
+          const a = await body(req);
+          if (a.action === 'start') return json(res, 200, await hvServer().start({ confirm: a.confirm === true, need: 'voice', plan: 'a16', hours: a.hours || 2 }));
+          return json(res, 200, await hvServer().stop('you asked', { force: true }));
+        }
+        if (req.method === 'POST' && p === '/api/holla/say') {
+          const wav = await hvSpeak().say(await body(req));
+          res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'cache-control': 'no-store' });
+          return res.end(wav);
+        }
+        const b = await body(req, 80 * 1024 * 1024);
+        if (p === '/api/holla/add') return json(res, 200, await hollaApi().add(b));
+        if (p === '/api/holla/update') return json(res, 200, await hollaApi().update(b));
+        if (p === '/api/holla/words') return json(res, 200, await hollaApi().words(b));
+        return json(res, 404, { ok: false, error: 'not found' });
+      } catch (e) { return json(res, 400, { ok: false, error: String(e.stderr || e.message || e).slice(-300) }); }
+    }
     if (p === '/api/tj-cpu') {
-      const G = (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: TJCPU, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (TJ)' }) }));
+      let G = tjServer();
       try {
         if (req.method === 'GET') { const st = G.status(); const mind = st.up ? tjMind().state() : null; return json(res, 200, { ...st, mind, warming: !!st.ready && !mind?.layer }); }
         const b = await body(req);
-        if (b.action === 'start') return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: 'a16', hours: b.hours }));
+        if (b.action === 'start') {
+          /* brain: 'big' is the A40 test; anything else is the usual one. Only changes while no server is up. */
+          const brain = b.brain === 'big' ? 'big' : 'usual';
+          if (!G.status().up && brain !== (settings.tjBrain || 'usual')) { settings.tjBrain = brain; writeSettings(settings); tjCpuInst?.close?.(); tjCpuInst = null; G = tjServer(); }
+          return json(res, 200, await G.start({ confirm: b.confirm === true, need: 'voice', plan: brain === 'big' ? 'a40' : 'a16', hours: b.hours }));
+        }
         if (b.action === 'stop') return json(res, 200, await G.stop('you asked', { force: b.force === true }));
         return json(res, 400, { ok: false, error: 'unknown action' });
       } catch (e) { return json(res, 400, { ok: false, error: String(e.message || e) }); }
@@ -5159,7 +5199,7 @@ server.headersTimeout = 66000;
 server.requestTimeout = 0; // SSE streams can run for minutes
 
 server.listen(PORT, HOST, () => {
-  if (PORT === 8099) { setInterval(wakeHer, 5000); throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT })).reconcile(); (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE })).reconcile(); (tjCpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: TJCPU })).reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
+  if (PORT === 8099) { setInterval(wakeHer, 5000); throatRelay({ target: () => kizzyLive().target(), onActivity: () => kizzyLive().touch() }); kizzyLive().reconcile(); (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY })).reconcile(); (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT })).reconcile(); (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE })).reconcile(); tjServer().reconcile(); hvServer().reconcile(); rhythmApi(); fetch('http://127.0.0.1:8097/health').catch(() => ensureEars()); }
   if (PORT === 8099) { // only the real IDE backs up, never a test copy
     setTimeout(() => backupToVault(), 40000);
     setInterval(() => backupToVault(), 90000);

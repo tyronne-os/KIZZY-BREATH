@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const AREAS = { '/api/claw': 'Krewe', '/api/lead': 'Lead builder', '/api/team/plan': 'Team', '/api/crew': 'Builder', '/api/computer': 'Computer use', '/api/staff': 'Staff',
-  '/api/factory': 'Deployment', '/api/gpu/start': 'Voice GPU', '/api/gpu/stop': 'Voice GPU', '/api/render-gpu': 'Vanity GPU', '/api/loft-gpu': 'Loft GPU', '/api/tj-cpu': 'TJ CPU test', '/api/highclere-gpu': 'Highclere GPU', '/api/kv/run': 'Vanity render' };
+  '/api/factory': 'Deployment', '/api/gpu/start': 'Voice GPU', '/api/gpu/stop': 'Voice GPU', '/api/render-gpu': 'Vanity GPU', '/api/loft-gpu': 'Loft GPU', '/api/holla/add': 'HOLLA', '/api/holla/update': 'HOLLA', '/api/tj-cpu': 'TJ CPU test', '/api/highclere-gpu': 'Highclere GPU', '/api/kv/run': 'Vanity render' };
 
 export function auditLog({ dataDir }) {
   const file = path.join(dataDir, 'krewe-log.jsonl');

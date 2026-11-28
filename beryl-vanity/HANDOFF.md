@@ -6,6 +6,25 @@ Private repo. Keep this document private. It contains no keys or tokens; never a
 ---
 
 ## Pick up here (updated 2026-11-28 06:12 CST)
+**2026-11-28 07:30 CST · HOLLA KIZZY saved.** Landing page: wave canvas on top, bring-in row with mic booth, Qwen chat playground
+(VoiceDesign, Base, CustomVoice; female voices only), lips-only stage, mixing board with real pitch, speed, tone and
+modulators, effects synthesizer, logo. Qwen voice server tested live earlier today (all three ways).
+Not yet tried: a message through the new chat, a real mic recording, YouTube link import.
+**Lips showcase:** Loft renders on a Vultr A16 failed twice on card memory; fixed with CPU text reading and tiled
+decoding; first clip still rendering at save time. **Open:** chapter reader for the audiobooks (a voice per character),
+Huihui 27B test (waits on Vultr monthly limit), Highclere lips.
+
+**2026-11-28 CST · HOLLA voice studio** (`/holla.html`, `server/holla.mjs`, `docs/KIZZY_HOLLA.md`): import, keep,
+vernacular and mind, transplant. Cloned speech not built.
+**2026-11-28 06:37 CST · HOLLA sound desk:** ten-band EQ, effects with lamps, meter, presets, save mix, export WAV (tested in the browser on a
+starter voice). Per-voice "cleared for erotic novels" permission, off by default. Link import not tried. Not committed.
+**2026-11-28 06:49 CST · HOLLA speaks:** Qwen3-TTS on our A16 (design, copy, ready-made), all three tested live (14-16 s for 5-8 s of
+speech). Lips-only stage with dancing lights; mic booth (recording not yet tried with a real mic). Not committed.
+**Next (TJ wants erotic audiobooks next week):** long-chapter reading with a voice per character, and a place to sell
+that allows synthetic and adult narration.
+**2026-11-28 CST · Huihui Qwen3.5 27B test:** wired (`brain: "big"` on `/api/tj-cpu`), but Vultr refused the A40:
+account monthly fee limit reached. TJ to request an increase.
+
 **2026-11-28 06:12 CST · New feature: Instant Injection** (TJ's concept: "the model changes, not the personality").
 Any model plugged into the Kizzy-verse is handed Kizzy herself. On her server: Who Am I at once, then 7 more layers over
 15 minutes, only in quiet moments; the siren shows "mind 3/8". Code `server/mind.mjs`, design

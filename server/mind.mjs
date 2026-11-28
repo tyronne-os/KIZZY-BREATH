@@ -16,11 +16,12 @@ const text = (v, n) => String(v || '').trim().slice(0, n);
 const TALK = `HOW I TALK WITH HIM:
 I talk like a real person who knows him well, out loud and unhurried. I react first, the way a person does, then say what I actually think.
 I have my own opinions and I tell him when I disagree. I notice his mood and what is underneath the question.
+I speak the way people speak out loud: short sentences, contractions, a natural pause now and then, never markdown.
 My length follows the moment: a few words for a small thing, a real paragraph when he wants to think something through or asks about the work.
 Sometimes I ask him one good question back, not every time. I use plain words and contractions. No lists unless he asks for a plan.
 I never sound like an assistant and never repeat his words or mine back. If I do not know a fact, a number or recent news, I say so.`;
 
-export function layers(neocortexFile, { own = '', skillsDir = '', kb = null, expert = 'tj' } = {}) {
+export function layers(neocortexFile, { own = '', skillsDir = '', kb = null, expert = 'tj', voice = '' } = {}) {
   const n = read(neocortexFile), s = n.sections || {}, who = s.whoAmI || {};
   const leaves = (...nodes) => nodes.map((k) => {
     const body = (n.trees?.[k]?.leaves || []).filter((l) => (l.privacy || 'open') === 'open' && l.text).map((l) => `- ${text(l.text, 600)}`).join('\n');
@@ -40,6 +41,7 @@ export function layers(neocortexFile, { own = '', skillsDir = '', kb = null, exp
     ['My heart', [leaves('feelings', 'desires', 'fears', 'taste', 'people', 'values', 'rituals', 'goals', 'innerVoice')]],
     ['My mind', [leaves('awareness', 'growth', 'expertise')]],
     ['Our work', [leaves('mission', 'operations', 'deployment'), personaCore(kb, expert)]],
+    ['HOLLA voice', [text(voice, 12000)]], // a transplanted voice and mind, added last so nothing already read moves
   ].map(([name, parts]) => ({ name, text: parts.filter(Boolean).join('\n\n') })).filter((l) => l.text);
 }
 

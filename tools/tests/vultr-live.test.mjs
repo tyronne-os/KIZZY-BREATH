@@ -104,7 +104,7 @@ check('Loft: A16, own tag, own port', instances[0].sent.plan === 'vcg-a16-6c-60g
 await lg.stop('you asked'); check('Loft destroyed', instances.length === 0);
 const li = loftInit(root);
 fs.writeFileSync(path.join(base, 'loft.sh'), li);
-check('Loft setup parses, uses offload, holds no token', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'loft.sh')]))) && Buffer.from(/echo (\S+) \| base64 -d > \/opt\/loft\/app.py/.exec(li)[1], 'base64').toString().includes('enable_model_cpu_offload') && !/hf_[A-Za-z0-9]{10}/.test(li));
+check('Loft setup parses, uses offload, holds no token', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'loft.sh')]))) && Buffer.from(/echo (\S+) \| base64 -d > \/opt\/loft\/app.py/.exec(li)[1], 'base64').toString().includes('pipe._get_prompt_embeds = _cpu_embeds') && !/hf_[A-Za-z0-9]{10}/.test(li));
 lg.close();
 const { hfVideoClient } = await import('../../server/hfvideo.mjs');
 const seen = [];
@@ -145,3 +145,7 @@ const ti = tjTalkInit(root);
 fs.writeFileSync(path.join(base, 'talk.sh'), ti);
 check('talker setup parses, loopback only, no token', !(await refused(() => execFileSync('bash', ['-n', path.join(base, 'talk.sh')]))) && ti.includes('--host 127.0.0.1') && !ti.includes('0.0.0.0') && !/hf_[A-Za-z0-9]{10}/.test(ti) && ti.includes('gemma-3-12b'));
 check('talker is an A16 behind its own port', TJTALK.planKey === 'a16' && TJTALK.localPort === 18860);
+
+// The second TJ brain: Huihui 27B on an A40, same server otherwise, its own cap.
+const { TJBIG, TJBIG_BASE } = await import('../../server/vultr-live.mjs');
+check('the 27B test is an A40 within its allowed rate', TJBIG.planKey === 'a40' && TJBIG.capHourly === 1.8 && TJBIG.userData({ root }).includes(TJBIG_BASE) && TJBIG.localPort === 18434);

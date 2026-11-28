@@ -7,7 +7,7 @@
   const $ = (s) => box.querySelector(s);
   const json = { 'content-type': 'application/json' };
   const api = async (url, method = 'GET', data) => (await fetch(url, { method, headers: json, body: data ? JSON.stringify(data) : undefined })).json();
-  const S = { mode: 'task', chat: null, messages: [], server: null, busy: false, speak: localStorage.getItem('kzfSpeak') !== '0', open: localStorage.getItem('kzfOpen') !== '0' };
+  const S = { mode: 'task', chat: null, messages: [], server: null, busy: false, speak: localStorage.getItem('kzfSpeak') !== '0', open: (localStorage.getItem(`kzfOpen:${location.pathname}`) ?? (document.body.dataset.kzFolded ? '0' : '1')) !== '0' };
 
   const css = document.createElement('style');
   css.textContent = `
@@ -161,7 +161,7 @@ html.kz-shot #kzf .log{visibility:hidden}`;
   const input = () => box.querySelector('textarea');
   const take = () => { const v = input().value.trim(); input().value = ''; return v; };
   box.addEventListener('click', async (e) => {
-    if (e.target.classList.contains('face')) { S.open = !S.open; localStorage.setItem('kzfOpen', S.open ? '1' : '0'); draw(); drawLog(); return; }
+    if (e.target.classList.contains('face')) { S.open = !S.open; localStorage.setItem(`kzfOpen:${location.pathname}`, S.open ? '1' : '0'); draw(); drawLog(); return; }
     const a = e.target.closest('button')?.dataset.a;
     if (a === 'mode') await setMode(S.mode === 'tj' ? 'task' : 'tj');
     if (a === 'bebe') await bebe(!S.server?.up).catch((x) => { $('.state').textContent = x.message; });
