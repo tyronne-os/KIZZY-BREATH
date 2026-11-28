@@ -1,7 +1,9 @@
 """Copy everything the IDE has rendered or edited into the private Hugging Face vault (ide/...).
 
-Uses this computer's `hf auth login`. Only uploads what is missing or changed in size; never deletes anything.
-Prints one JSON line: {"ok": true, "uploaded": n, "total": n}
+Uses this computer's `hf auth login`. Uploads what is missing or changed in size, and removes from the vault only
+the files TJ deleted in the studio (data/vault-deletions.jsonl). A file that is merely missing here is left alone,
+so a lost disk can never empty the vault. Restoring a file from the Trash uploads it again.
+Prints one JSON line: {"ok": true, "uploaded": n, "total": n, "deleted": n}
 """
 import json
 import os
@@ -9,7 +11,7 @@ import time
 
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 
-from huggingface_hub import CommitOperationAdd, HfApi
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VAULT = os.environ.get("BERYL_VAULT", "AIBRUH/beryl-vanity-vault")
@@ -33,6 +35,16 @@ def local_files():
             yield remote, path
 
 
+def deleted_by_owner():
+    """Names TJ deleted in the studio that have not come back."""
+    try:
+        with open(os.path.join(ROOT, "data", "vault-deletions.jsonl")) as f:
+            names = {json.loads(line)["name"] for line in f if line.strip()}
+    except (OSError, ValueError, KeyError):
+        return set()
+    return {n for n in names if n == os.path.basename(n) and not os.path.exists(os.path.join(OUTPUTS, n))}
+
+
 def main():
     api = HfApi()
     if not api.repo_info(VAULT, repo_type="dataset").private:
@@ -44,7 +56,11 @@ def main():
         batch = missing[start:start + 20]
         api.create_commit(VAULT, [CommitOperationAdd(r, p) for r, p in batch], repo_type="dataset",
                           commit_message=f"IDE backup: {len(batch)} file(s)")
-    print(json.dumps({"ok": True, "uploaded": len(missing), "total": len(files)}))
+    gone = [f"ide/renders/{n}" for n in sorted(deleted_by_owner()) if f"ide/renders/{n}" in remote]
+    if gone:
+        api.create_commit(VAULT, [CommitOperationDelete(p) for p in gone], repo_type="dataset",
+                          commit_message=f"IDE sync: owner deleted {len(gone)} file(s)")
+    print(json.dumps({"ok": True, "uploaded": len(missing), "total": len(files), "deleted": len(gone)}))
 
 
 if __name__ == "__main__":

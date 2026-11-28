@@ -2881,6 +2881,8 @@ const server = http.createServer(async (req, res) => {
       await fsp.writeFile(STUDIO_FILE, JSON.stringify(studio, null, 2));
       const media = readMedia();
       if (media[name]) { delete media[name]; await fsp.writeFile(MEDIA_FILE, JSON.stringify(media)); }
+      /* Mirrors stay in sync: the next backup removes this file from the private vault too. */
+      await fsp.appendFile(path.join(DATA, 'vault-deletions.jsonl'), JSON.stringify({ name, at: Date.now() }) + '\n', { mode: 0o600 });
       return json(res, 200, { ok: true });
     }
     if (p === '/api/beryl/gallery/group' && req.method === 'POST') {

@@ -64,3 +64,4 @@ data/vanity-refs/
 docs/private/
 data/usage.jsonl
 data/usage-rates.json
+data/vault-deletions.jsonl

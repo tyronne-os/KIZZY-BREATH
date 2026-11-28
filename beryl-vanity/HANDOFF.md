@@ -21,6 +21,13 @@ Branch `feat/beryl-studio-preview`. `main` is behind this branch.
 - **Lulu White is on hold until 2026-12-15** (render queue holds itself).
 - **Wording policy:** do not use or market the term "AI". The corner badge was removed from Kizzy's portrait.
 
+**Last updated: 2026-11-27, about 9 PM Central.**
+
+### Mirrors stay in sync (owner's rule)
+Deleting means deleting everywhere. A studio Trash now also removes the file from the private vault on the next backup
+(`tools/vault_backup.py` reads `data/vault-deletions.jsonl`). Commit deletions to Git too, and keep `main` current.
+Destroying a Vultr server already removes it at the provider. Older copies remain in Git and vault history.
+
 ### Kizzy's team (added late 2026-11-27)
 - Say `team, <build design>`. A manager model (`server/team.mjs`) returns up to 5 steps; Kizzy shows them; `go` runs them, `no` drops them, `stop` halts.
 - Workers are the existing ones, so their confirm gates still apply: builder (crew), screen (computer use), studio (Vanity), server (Vultr quote only).
