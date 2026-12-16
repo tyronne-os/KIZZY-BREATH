@@ -24,6 +24,8 @@ voices/
 voices
 voice-3
 voice-3/
+# compiled llama.cpp TTS tool (recompilable from /tmp/llama.cpp)
+llama-tts
 
 # User-specific config (backed up locally, not committed)
 data/header-cache.json

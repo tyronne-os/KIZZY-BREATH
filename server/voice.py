@@ -253,50 +253,48 @@ def synth_vibevoice(text, speed=None, mastering=None):
 _qwen3 = None
 _qwen3_error = None
 
+QWEN3_MMPROJ = os.path.join(ROOT, "voice-3", "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf")
+QWEN3_CLI = os.environ.get("KIZZY_QWEN3_CLI", os.path.join(os.path.dirname(HERE), "..", "llama-tts"))
 
-def synth_qwen3(text, speed=None, mastering=None, voice=None):
-    """Qwen3-TTS (Voice 3): emotional, expressive, grown-woman voice via llama.cpp talker.
-    Voice 3 lives on the USB vault (voices/ is a symlink to /media/.../voices/)."""
-    global _qwen3, _qwen3_error
-    import numpy as np
-    if _qwen3 is None:
-        from llama_cpp import Llama
-        path = QWEN3_CUSTOM if (voice == "qwen3-custom" or os.path.exists(QWEN3_CUSTOM)) else QWEN3_BASE
-        _qwen3 = Llama(model_path=path, n_ctx=1024, n_threads=6, verbose=False)
-        _qwen3_error = None
+
+def synth_qwen3(text, voice=None, speaker_file=None, speaker_text=None, lang=None, speed=None, mastering=None):
+    """Qwen3-TTS (Voice 3): emotional, expressive, grown-woman voice via llama-tts.
+    Voice 3 lives on the USB vault (voice-3/ is a symlink to /media/.../voice-3/).
+    The audio codec projector (mmproj) carries the Mimi codec for the waveform.
+    Voice cloning: pass a speaker reference (wav/mp3) + optional transcript."""
+    global _qwen3_error
+    import subprocess
+    import tempfile
     md = mastering or STUDIO.get("mastering", "natural")
-    # The Qwen3-TTS talker chat format: the assistant reply is audio codebook tokens.
+    out = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+    out.close()
+    cmd = [QWEN3_CLI, "-m", QWEN3_BASE, "--mmproj", QWEN3_MMPROJ, "-p", text, "-o", out.name]
+    if speaker_file:
+        cmd += ["--tts-speaker-file", speaker_file]
+    if speaker_text:
+        cmd += ["--tts-speaker-text", speaker_text]
+    if lang:
+        cmd += ["--tts-lang", lang]
     try:
-        talker = _qwen3.create_talker()
-        audio = talker.generate(text)
-        arr = np.asarray(audio, dtype=np.float32)
-    except AttributeError:
-        # Older llama-cpp-python without create_talker: chat completion carries audio.
-        resp = _qwen3.create_chat_completion(
-            messages=[{"role": "user", "content": text}],
-            temperature=0.7, top_p=0.95, max_tokens=2000,
-        )
-        raw = resp["choices"][0]["message"]["content"]
-        if isinstance(raw, list) and all(isinstance(x, int) for x in raw):
-            arr = np.asarray(raw, dtype=np.float32) / 32768.0
-        else:
-            raise RuntimeError("qwen3 talker returned no audio tokens")
-    sr = 24000
-    arr = np.clip(np.asarray(arr, dtype=np.float32), -1.0, 1.0)
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 32767)) for s in arr))
-    return master(buf.getvalue(), sr, md)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+        if r.returncode != 0 or not os.path.exists(out.name) or os.path.getsize(out.name) < 100:
+            raise RuntimeError((r.stderr or r.stdout or "llama-tts failed").strip()[-300:])
+        with open(out.name, "rb") as f:
+            wav = f.read()
+        sr = 24000
+        return master(wav, sr, md)
+    finally:
+        try:
+            os.unlink(out.name)
+        except Exception:
+            pass
 
 
-def synth(text, voice=None, blend=None, ratio=None, speed=None, mastering=None, engine=None):
+def synth(text, voice=None, blend=None, ratio=None, speed=None, mastering=None, engine=None, speaker_file=None, speaker_text=None, lang=None):
     eng = engine or STUDIO.get("engine", "kokoro")
     if eng == "qwen3" or (voice and str(voice).startswith("qwen3")):
         try:
-            return synth_qwen3(text, speed=speed, mastering=mastering, voice=voice)
+            return synth_qwen3(text, voice=voice, speaker_file=speaker_file, speaker_text=speaker_text, lang=lang, speed=speed, mastering=mastering)
         except Exception as e:
             global _qwen3_error
             _qwen3_error = str(e)
@@ -372,7 +370,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not text:
                     return self._json(400, {"error": "text required"})
                 wav = synth(text, body.get("voice"), body.get("blend"),
-                            body.get("ratio"), body.get("speed"), body.get("mastering"), body.get("engine"))
+                            body.get("ratio"), body.get("speed"), body.get("mastering"), body.get("engine"),
+                            body.get("speakerFile"), body.get("speakerText"), body.get("lang"))
                 self.send_response(200)
                 self.send_header("content-type", "audio/wav")
                 self.send_header("content-length", str(len(wav)))
