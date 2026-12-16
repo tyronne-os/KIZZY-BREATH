@@ -3975,20 +3975,28 @@ async function ksDelete(name) {
   }
 }
 
-async function renderKSAssets() {
+async function renderKSAssets(filter = window.__ksAssetFilter || 'all') {
   try {
     const d = await api('/api/diffusion/outputs');
-    const files = (d.files || []).slice(0, 20); // 20-box grid
+    let files = d.files || [];
+    if (filter === 'image') files = files.filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name));
+    else if (filter === 'video') files = files.filter((f) => /\.(mp4|webm|mov)$/i.test(f.name));
+    files = files.slice(0, 20); // 20-box grid
     const box = document.getElementById('ksAssets');
     const cnt = document.getElementById('ksAssetCount');
     if (cnt) cnt.textContent = files.length;
     if (box) box.innerHTML = files.map((f, i) => {
-      const isVid = /\.(webp|mp4|webm)$/i.test(f.name);
+      const isVid = /\.(mp4|webm|mov)$/i.test(f.name);
       return `<div data-name="${esc(f.name)}"><span class="ks-cell-num">${i+1}</span>${isVid ? `<video src="${f.url}" muted loop autoplay playsinline/>` : `<img src="${f.url}"/>`}</div>`;
     }).join('') || '<div style="grid-column:1/-1;color:#555;font-size:10px">Empty — generate to fill</div>';
   } catch {}
 }
 
+document.querySelectorAll('.ks-asset-tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('.ks-asset-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  window.__ksAssetFilter = b.dataset.a || 'all';
+  renderKSAssets(window.__ksAssetFilter);
+}));
 document.getElementById('ksGenerate')?.addEventListener('click', ksGenerate);
 document.getElementById('ksPrompt')?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ksGenerate(); } });
 document.getElementById('ksSaveAll')?.addEventListener('click', async () => {
