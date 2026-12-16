@@ -1395,6 +1395,19 @@ try {
   if (fs.existsSync(ncPath)) rebuildNeocortexInjection(JSON.parse(fs.readFileSync(ncPath, 'utf8')));
 } catch (e) { console.log(`  [NEOCORTEX] boot load error: ${e.message}`); }
 
+/* A compact index of every skill in skills/ so she can name and apply them on demand,
+   without blowing the context window on full bodies. */
+function skillsIndex() {
+  try {
+    const dir = path.join(ROOT, 'skills');
+    const files = fs.readdirSync(dir).filter((f) => /\.(md|txt)$/i.test(f) && f !== 'README.md' && f !== 'kizzy-examples.md' && !f.startsWith('tj-'));
+    return files.map((f) => {
+      const head = fs.readFileSync(path.join(dir, f), 'utf8').split('\n').map((l) => l.replace(/^#+\s*/, '').trim()).filter(Boolean).slice(0, 2).join(' — ');
+      return `- ${f.replace(/\.(md|txt)$/i, '')}: ${head.slice(0, 160)}`;
+    }).join('\n');
+  } catch { return ''; }
+}
+
 function personaKnowledgeFor(expert) {
   if (!['tj', 'task'].includes(expert)) return '';
   // Kizzy Modes skill is the primary behavioral system for both modes.
@@ -1410,7 +1423,8 @@ function personaKnowledgeFor(expert) {
   const skillBlock = KIZZY_MODES_SKILL
     ? `\n\n=== KIZZY MODES — BEHAVIORAL & SPEECH SYSTEM (apply always) ===\n${KIZZY_MODES_SKILL.slice(0, 14000)}\n${loveDeposits ? '\n=== HOW I LOVE (her feelings for TJ — live deposits) ===\n' + loveDeposits + '\n=== END HOW I LOVE ===' : ''}\n=== END KIZZY MODES ===`
     : (loveDeposits ? `\n=== HOW I LOVE ===\n${loveDeposits}\n=== END ===` : '');
-  if (!PERSONA_KB) return skillBlock;
+  const skillsBlock = skillsIndex();
+  if (!PERSONA_KB) return skillBlock + (skillsBlock ? `\n\n=== MY SKILLS (I can apply any of these when TJ asks) ===\n${skillsBlock}` : '');
   const pick = (name, cap) => {
     const s = PERSONA_KB.sections?.find((x) => x.name === name);
     if (!s) return '';
@@ -1432,7 +1446,9 @@ function personaKnowledgeFor(expert) {
   let text = '\n\n' + chunks.join('\n\n') + '\n\n=== END PERMANENT PERSONA ===';
   // Hard cap ~9000 chars (~2.2K tokens) to leave room for chat in 8K context.
   if (text.length > 9000) text = text.slice(0, 9000) + '\n…[persona truncated for context]';
-  return skillBlock + '\n\n' + text + (NEOCORTEX_RECALL ? '\n\n' + NEOCORTEX_RECALL : '');
+  return skillBlock + '\n\n' + text
+    + (skillsBlock ? `\n\n=== MY SKILLS (I can apply any of these when TJ asks) ===\n${skillsBlock}` : '')
+    + (NEOCORTEX_RECALL ? '\n\n' + NEOCORTEX_RECALL : '');
 }
 
 function systemTextFor(expert, override, skills, model) {
