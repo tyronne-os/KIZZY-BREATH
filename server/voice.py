@@ -26,6 +26,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools", "VibeVoice"))
 
 MODEL = os.path.join(ROOT, "voices", "kokoro-v1.0.onnx")
 VOICES = os.path.join(ROOT, "voices", "voices-v1.0.bin")
+QWEN3_BASE = os.path.join(ROOT, "voice-3", "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf")
+QWEN3_CUSTOM = os.path.join(ROOT, "voice-3", "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf")
 STUDIO_FILE = os.path.join(ROOT, "data", "voice-studio.json")
 VIBEVOICE_MODEL = os.path.join(ROOT, "models", "vibevoice-realtime-0.5b")
 PORT = int(os.environ.get("KIZZY_VOICE_PORT", "8096"))
@@ -248,8 +250,58 @@ def synth_vibevoice(text, speed=None, mastering=None):
     return master(buf.getvalue(), sr, md)
 
 
+_qwen3 = None
+_qwen3_error = None
+
+
+def synth_qwen3(text, speed=None, mastering=None, voice=None):
+    """Qwen3-TTS (Voice 3): emotional, expressive, grown-woman voice via llama.cpp talker.
+    Voice 3 lives on the USB vault (voices/ is a symlink to /media/.../voices/)."""
+    global _qwen3, _qwen3_error
+    import numpy as np
+    if _qwen3 is None:
+        from llama_cpp import Llama
+        path = QWEN3_CUSTOM if (voice == "qwen3-custom" or os.path.exists(QWEN3_CUSTOM)) else QWEN3_BASE
+        _qwen3 = Llama(model_path=path, n_ctx=1024, n_threads=6, verbose=False)
+        _qwen3_error = None
+    md = mastering or STUDIO.get("mastering", "natural")
+    # The Qwen3-TTS talker chat format: the assistant reply is audio codebook tokens.
+    try:
+        talker = _qwen3.create_talker()
+        audio = talker.generate(text)
+        arr = np.asarray(audio, dtype=np.float32)
+    except AttributeError:
+        # Older llama-cpp-python without create_talker: chat completion carries audio.
+        resp = _qwen3.create_chat_completion(
+            messages=[{"role": "user", "content": text}],
+            temperature=0.7, top_p=0.95, max_tokens=2000,
+        )
+        raw = resp["choices"][0]["message"]["content"]
+        if isinstance(raw, list) and all(isinstance(x, int) for x in raw):
+            arr = np.asarray(raw, dtype=np.float32) / 32768.0
+        else:
+            raise RuntimeError("qwen3 talker returned no audio tokens")
+    sr = 24000
+    arr = np.clip(np.asarray(arr, dtype=np.float32), -1.0, 1.0)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s)) * 32767)) for s in arr))
+    return master(buf.getvalue(), sr, md)
+
+
 def synth(text, voice=None, blend=None, ratio=None, speed=None, mastering=None, engine=None):
     eng = engine or STUDIO.get("engine", "kokoro")
+    if eng == "qwen3" or (voice and str(voice).startswith("qwen3")):
+        try:
+            return synth_qwen3(text, speed=speed, mastering=mastering, voice=voice)
+        except Exception as e:
+            global _qwen3_error
+            _qwen3_error = str(e)
+            print(f"[voice] qwen3 failed ({e}); falling back to kokoro", flush=True)
+            return synth_kokoro(text, voice=STUDIO.get("baseVoice"), blend=blend, ratio=ratio, speed=speed, mastering=mastering)
     if eng == "vibevoice" or voice == "vibevoice-realtime":
         try:
             return synth_vibevoice(text, speed=speed, mastering=mastering)

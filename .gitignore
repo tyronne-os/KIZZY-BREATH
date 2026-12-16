@@ -22,6 +22,8 @@ cache/
 # Voice models (re-downloadable, or a symlink to the private USB vault)
 voices/
 voices
+voice-3
+voice-3/
 
 # User-specific config (backed up locally, not committed)
 data/header-cache.json
