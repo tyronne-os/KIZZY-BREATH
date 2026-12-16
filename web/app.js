@@ -22,7 +22,7 @@ const S = window.S = {
   expert: 'kizzy',
   experts: [],
   skills: [],
-  selectedModel: 'local/phi-4-mini-heretic',
+  selectedModel: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b',
   modelCatalog: [],
   kagglePower: { running: false, status: '' },
   projectId: 'default',
@@ -168,6 +168,8 @@ async function boot() {
       else localStorage.removeItem('kizzy.composerCollapsed');
     }
   } catch {}
+  // forced default model (settings.forceModel) overrides any saved selection until cleared
+  if (S.settings?.forceModel) { S.selectedModel = S.settings.forceModel; renderModelSelect(); }
   if (S.activeChatId) await openChat(S.activeChatId);
   renderMessages();
   setInterval(tickClock, 30000);
@@ -202,22 +204,22 @@ async function health() {
   try {
     const h = await api('/api/health');
     const ok = h.localai?.ok;
-    $('#engineDot').className = 'dot ' + (ok ? 'on' : 'err');
+    const ed = $('#engineDot'); if (ed) ed.className = 'dot ' + (ok ? 'on' : 'err');
     const model = h.model || h.localai?.models?.[0] || 'no model';
-    $('#modelName').textContent = model;
-    $('#sEngine').innerHTML = `<i class="led ${ok ? 'on' : 'err'}"></i>${ok ? 'engine live' : 'engine down'}`;
-    $('#sModel').textContent = ok ? `${h.localai.models.length} model${h.localai.models.length === 1 ? '' : 's'} · ${h.localai.ms}ms` : (h.localai?.error || '');
-    $('#sRam').textContent = `${(h.ram.free / 1e9).toFixed(1)}G free / ${(h.ram.total / 1e9).toFixed(0)}G`;
+    const mn = $('#modelName'); if (mn) mn.textContent = model;
+    const se = $('#sEngine'); if (se) se.innerHTML = `<i class="led ${ok ? 'on' : 'err'}"></i>${ok ? 'engine live' : 'engine down'}`;
+    const sm = $('#sModel'); if (sm) sm.textContent = ok ? `${h.localai.models.length} model${h.localai.models.length === 1 ? '' : 's'} · ${h.localai.ms}ms` : (h.localai?.error || '');
+    const sr = $('#sRam'); if (sr) sr.textContent = `${(h.ram.free / 1e9).toFixed(1)}G free / ${(h.ram.total / 1e9).toFixed(0)}G`;
     const p = h.permissions || {};
     const on = ['shell', 'write', 'browser', 'external'].filter((k) => p[k]);
-    $('#sPerms').textContent = 'perms: ' + (on.length ? on.join(' · ') : 'local-only');
+    const sp = $('#sPerms'); if (sp) sp.textContent = 'perms: ' + (on.length ? on.join(' · ') : 'local-only');
     if (h.clock) { S.clock = h.clock; tickClock(); }
     setStealthUI(h.stealth === true);
     $('#workPill').textContent = ok ? 'ready' : 'engine down';
   } catch (e) {
-    $('#engineDot').className = 'dot err';
-    $('#modelName').textContent = 'engine unreachable';
-    $('#sEngine').innerHTML = '<i class="led err"></i>engine down';
+    const ed = $('#engineDot'); if (ed) ed.className = 'dot err';
+    const mn = $('#modelName'); if (mn) mn.textContent = 'engine unreachable';
+    const se = $('#sEngine'); if (se) se.innerHTML = '<i class="led err"></i>engine down';
   }
 }
 
@@ -284,19 +286,40 @@ function initDivider() {
   const d = $('#divider');
   if (!d) return;
   let dragging = false;
-  d.addEventListener('pointerdown', (e) => {
-    dragging = true; d.classList.add('drag'); d.setPointerCapture(e.pointerId);
+  
+  const onPointerDown = (e) => {
+    e.preventDefault();
+    dragging = true;
+    d.classList.add('drag');
+    try { if (d.setPointerCapture) d.setPointerCapture(e.pointerId); } catch (err) {}
     document.body.style.cursor = 'col-resize';
-  });
-  d.addEventListener('pointermove', (e) => {
+    document.body.style.userSelect = 'none';
+  };
+  
+  const onPointerMove = (e) => {
     if (!dragging) return;
+    e.preventDefault();
     const host = $('#workspace') || $('#split') || document.body;
     const rect = host.getBoundingClientRect();
-    applySplit(((e.clientX - rect.left) / rect.width) * 100);
-  });
-  d.addEventListener('pointerup', () => {
-    dragging = false; d.classList.remove('drag'); document.body.style.cursor = '';
-  });
+    const pct = ((e.clientX - rect.left) / rect.width) * 100;
+    applySplit(pct);
+  };
+  
+  const onPointerUp = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    d.classList.remove('drag');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    if (d.releasePointerCapture && e.pointerId !== undefined) {
+      try { d.releasePointerCapture(e.pointerId); } catch (err) {}
+    }
+  };
+  
+  d.addEventListener('pointerdown', onPointerDown);
+  d.addEventListener('pointermove', onPointerMove);
+  d.addEventListener('pointerup', onPointerUp);
+  d.addEventListener('pointercancel', onPointerUp);
 }
 
 /* ── chat / project manager ───────────────────────────────── */
@@ -1183,10 +1206,20 @@ async function send() {
           if (/write|edit|patch|create|scaffold|serve|preview|build|run/i.test(String(obj.name || obj.tool || ''))) window.stage?.work();
           cur().tools.push({ name: obj.name, args: obj.args });
           updateLastMessage();
+          // Build trace: show the step
+          const toolName = String(obj.name || obj.tool || '');
+          const isWrite = /write|create|scaffold/i.test(toolName);
+          const isEdit = /edit|patch/i.test(toolName);
+          const isRun = /run|serve|build/i.test(toolName);
+          addBuildStep(toolName, isWrite ? 'write' : isEdit ? 'edit' : isRun ? 'run' : '', obj.args ? JSON.stringify(obj.args).slice(0, 100) : '');
+          // Build files: track writes/edits
+          if ((isWrite || isEdit) && obj.args?.path) addBuildFile(obj.args.path, isWrite ? 'write' : 'edit');
         } else if (obj.type === 'tool_result') {
           const t = cur().tools[cur().tools.length - 1];
           if (t) { t.ok = obj.ok; t.output = typeof obj.output === 'string' ? obj.output : JSON.stringify(obj.output); }
           updateLastMessage();
+          // Build trace: show result
+          if (obj.ok === false) addBuildStep('error', 'error', String(obj.output || '').slice(0, 150));
         } else if (obj.type === 'usage') {
           S.tokens += obj.usage.total_tokens || 0;
           $('#tokens').textContent = `${S.tokens} tok`;
@@ -2468,7 +2501,7 @@ function wireUI() {
     newChat();
   });
 
-  $('#presetBtn').addEventListener('click', () => {
+  $('#presetBtn')?.addEventListener('click', () => {
     const cur = parseFloat(localStorage.getItem('kizzy.split') || '25');
     applySplit(cur < 30 ? '40' : cur < 45 ? '50' : '25');
   });
@@ -2507,7 +2540,14 @@ function wireUI() {
 
   /* Kaggle provider UI */
   $('#setProvider').addEventListener('change', (e) => {
-    $('#sectionKaggle').style.display = (e.target.value === 'kaggle') ? 'block' : 'none';
+    const id = e.target.value;
+    $('#sectionKaggle').style.display = (id === 'kaggle') ? 'block' : 'none';
+    const p = S.settings?.providers?.[id];
+    if (p) {
+      $('#setBaseUrl').value = p.baseUrl || '';
+      $('#setModel').value = p.model || '';
+      $('#setKey').value = p.apiKey || '';
+    }
   });
 
   $('#kaggleTest').addEventListener('click', async () => {
@@ -4002,3 +4042,159 @@ document.querySelectorAll('.ks-nav').forEach((b) => b.addEventListener('click', 
   if (where === 'gallery') { renderKSAssets(); document.getElementById('ksAssets')?.scrollIntoView({ behavior: 'smooth' }); return; }
   document.getElementById('ksPrompt')?.focus();
 }));
+
+/* ── build trace + file changes (live, as the agent works) ───────────────────── */
+const BUILD_TRACE = [];
+const BUILD_FILES = new Map();
+
+function renderBuildTrace() {
+  const box = document.getElementById('buildTrace');
+  if (!box) return;
+  if (!BUILD_TRACE.length) {
+    box.innerHTML = '<div class="buildTraceEmpty">Start a build — the agent\'s steps appear here as they happen.</div>';
+    return;
+  }
+  box.innerHTML = BUILD_TRACE.map((s) => `
+    <div class="buildStep ${s.kind || ''}">
+      <b>${esc(s.name)}</b>
+      ${s.detail ? `<div><small>${esc(s.detail)}</small></div>` : ''}
+    </div>
+  `).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+function renderBuildFiles() {
+  const box = document.getElementById('buildFiles');
+  if (!box) return;
+  if (!BUILD_FILES.size) {
+    box.innerHTML = '<div class="buildFilesEmpty">No files changed yet.</div>';
+    return;
+  }
+  box.innerHTML = Array.from(BUILD_FILES.entries()).map(([path, info]) => `
+    <div class="buildFile" onclick="openBuildFile('${esc(path)}')">
+      <span>${esc(path.split('/').pop())}</span>
+      <span class="badge ${info.kind}">${info.kind}</span>
+    </div>
+  `).join('');
+}
+
+function addBuildStep(name, kind, detail) {
+  BUILD_TRACE.push({ name, kind, detail, at: Date.now() });
+  renderBuildTrace();
+}
+
+function addBuildFile(path, kind) {
+  BUILD_FILES.set(path, { kind, at: Date.now() });
+  renderBuildFiles();
+}
+
+function openBuildFile(path) {
+  // Switch to Files tab and load the file
+  setTab('files');
+  const dir = path.split('/').slice(0, -1).join('/') || '.';
+  document.getElementById('filePath').value = dir;
+  loadFiles(dir);
+  // Try to open the file after a short delay
+  setTimeout(() => {
+    const items = document.querySelectorAll('#fileList .fileItem');
+    items.forEach((el) => {
+      if (el.textContent.trim() === path.split('/').pop()) el.click();
+    });
+  }, 300);
+}
+
+function clearBuildState() {
+  BUILD_TRACE.length = 0;
+  BUILD_FILES.clear();
+  renderBuildTrace();
+  renderBuildFiles();
+}
+
+/* ── design tokens (per-project, persisted to localStorage) ──────────────────── */
+function loadDesignTokens() {
+  const projectId = S.projectId || 'default';
+  const key = `kizzy.tokens.${projectId}`;
+  const saved = JSON.parse(localStorage.getItem(key) || '{}');
+  const el = (id) => document.getElementById(id);
+  if (el('tokenPrimary')) el('tokenPrimary').value = saved.primary || '#d6a84b';
+  if (el('tokenBg')) el('tokenBg').value = saved.bg || '#0c0a11';
+  if (el('tokenFont')) el('tokenFont').value = saved.font || 'Inter,system-ui,sans-serif';
+  if (el('tokenRadius')) {
+    el('tokenRadius').value = saved.radius || 14;
+    if (el('tokenRadiusVal')) el('tokenRadiusVal').textContent = (saved.radius || 14) + 'px';
+  }
+}
+
+function saveDesignTokens() {
+  const projectId = S.projectId || 'default';
+  const key = `kizzy.tokens.${projectId}`;
+  const el = (id) => document.getElementById(id);
+  const tokens = {
+    primary: el('tokenPrimary')?.value || '#d6a84b',
+    bg: el('tokenBg')?.value || '#0c0a11',
+    font: el('tokenFont')?.value || 'Inter,system-ui,sans-serif',
+    radius: Number(el('tokenRadius')?.value || 14),
+  };
+  localStorage.setItem(key, JSON.stringify(tokens));
+}
+
+function getDesignTokens() {
+  const projectId = S.projectId || 'default';
+  const key = `kizzy.tokens.${projectId}`;
+  return JSON.parse(localStorage.getItem(key) || '{}');
+}
+
+// Bind events
+document.getElementById('tokenPrimary')?.addEventListener('change', saveDesignTokens);
+document.getElementById('tokenBg')?.addEventListener('change', saveDesignTokens);
+document.getElementById('tokenFont')?.addEventListener('change', saveDesignTokens);
+document.getElementById('tokenRadius')?.addEventListener('input', (e) => {
+  const val = document.getElementById('tokenRadiusVal');
+  if (val) val.textContent = e.target.value + 'px';
+  saveDesignTokens();
+});
+
+// Load tokens when project changes
+const origOpenProject = typeof openProject === 'function' ? openProject : null;
+if (origOpenProject) {
+  window.openProject = function() {
+    origOpenProject.apply(this, arguments);
+    setTimeout(loadDesignTokens, 100);
+  };
+}
+
+/* ── collapsible panes ───────────────────────────────────────────────────────── */
+function togglePane(paneId) {
+  const pane = document.getElementById(paneId);
+  if (!pane) return;
+  pane.classList.toggle('collapsed');
+  const collapsed = pane.classList.contains('collapsed');
+  localStorage.setItem(`kizzy.pane.${paneId}.collapsed`, collapsed ? '1' : '0');
+}
+
+// Bind collapse buttons
+document.getElementById('chatCollapseBtn')?.addEventListener('click', () => togglePane('chatpane'));
+document.getElementById('voiceCollapseBtn')?.addEventListener('click', () => togglePane('voicepane'));
+
+// Restore collapsed state on load
+function restorePaneStates() {
+  ['chatpane', 'voicepane'].forEach((id) => {
+    const collapsed = localStorage.getItem(`kizzy.pane.${id}.collapsed`) === '1';
+    const pane = document.getElementById(id);
+    if (pane && collapsed) pane.classList.add('collapsed');
+  });
+}
+restorePaneStates();
+
+/* ── design mode (generate UI artifacts) ─────────────────────────────────────── */
+document.getElementById('kcDesign')?.addEventListener('click', () => {
+  window.CREATE_KIND = 'chat';
+  S.expert = 'task';
+  const input = document.getElementById('input');
+  if (input) {
+    input.value = 'Design a UI: ';
+    input.placeholder = 'Describe the interface you want — layout, colors, components…';
+    input.focus();
+  }
+  toast('Design mode: describe the UI you want', 'ok');
+});

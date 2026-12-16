@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Kizzy Builder — local agent workspace</title>
+<title>Kizzy Harness — local agent workspace</title>
 <link rel="stylesheet" href="/style.css" />
 <script>if (new URLSearchParams(location.search).get('shot') === '1') document.documentElement.classList.add('kz-shot');</script>
 <style>html.kz-shot .messages, html.kz-shot .admin-messages, html.kz-shot #adminMessages, html.kz-shot .chat-list, html.kz-shot #chatList,
@@ -16,26 +16,25 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
 
   <!-- ── TOPBAR ─────────────────────────────────────────────── -->
   <header id="topbar">
-    <div class="brand" aria-label="Kizzy Builder">
+    <div class="brand" aria-label="Kizzy Harness">
       <div class="brand-text">
         <div class="brand-name">
-          <span class="brand-k">K</span>izzy <span class="brand-builder">Builder</span>
+          <span class="brand-k">K</span>izzy <span class="brand-builder">Harness</span>
         </div>
         <div class="brand-sub">BRILLIANT &amp; BEAUTIFUL FOR MY HUSBAND</div>
       </div>
     </div>
 
-    <div class="topmid">
-      <button class="chipbtn" id="modelBtn" title="Active model">
-        <span class="dot" id="engineDot"></span>
-        <span id="modelName">connecting…</span>
-      </button>
-      <button class="chipbtn ghost" id="presetBtn" title="Chat / work split presets">25 / 75</button>
-      <div class="top-status">
-        <span class="top-pill" id="workPill">ready</span>
-        <span class="top-pill subtle" id="gitPill">clean</span>
-        <span class="top-pill subtle" id="gitText" style="display:none">git</span>
-      </div>
+    <div class="topmid topmid-center">
+      <!-- Global nav menu — centered -->
+      <nav class="sitenav" aria-label="Kizzy">
+        <a href="/">Home</a>
+        <a href="/studio.html">HIGHCLERE</a>
+        <a href="/edu.html">EDU</a>
+        <a href="/holla.html">Holla</a>
+        <a href="/krewe.html">Krewe</a>
+        <a href="/#utilities">Utilities</a>
+      </nav>
     </div>
 
     <div class="topright">
@@ -67,6 +66,7 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
         <div class="headtools">
           <button class="minibtn" id="chatsBtn" title="Chats and projects">chats</button>
           <button class="minibtn" id="newChatBtn" title="Start a new chat">+ new</button>
+          <button class="minibtn" id="chatCollapseBtn" title="Collapse chat pane">⇔</button>
         </div>
       </div>
 
@@ -96,6 +96,32 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
           <div class="ppDivider"></div>
           <div class="ppHead"><div><b>Threads</b><span class="ppSub">Active chats</span></div></div>
           <div class="chatItems" id="chatThreads"></div>
+          <div class="ppDivider"></div>
+          <div class="ppHead"><div><b>Design tokens</b><span class="ppSub">Colors, fonts, spacing for this project</span></div></div>
+          <div class="designTokens" id="designTokens">
+            <div class="tokenRow">
+              <label>Primary color</label>
+              <input type="color" id="tokenPrimary" value="#d6a84b" />
+            </div>
+            <div class="tokenRow">
+              <label>Background</label>
+              <input type="color" id="tokenBg" value="#0c0a11" />
+            </div>
+            <div class="tokenRow">
+              <label>Font</label>
+              <select id="tokenFont">
+                <option value="Inter,system-ui,sans-serif">Inter (default)</option>
+                <option value="Geist,sans-serif">Geist</option>
+                <option value="Georgia,serif">Georgia</option>
+                <option value="'SF Mono',monospace">SF Mono</option>
+              </select>
+            </div>
+            <div class="tokenRow">
+              <label>Radius</label>
+              <input type="range" id="tokenRadius" min="0" max="24" value="14" />
+              <span id="tokenRadiusVal">14px</span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -154,6 +180,7 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
             <button class="ckind" data-create="image" title="Generate an image">Image</button>
             <button class="ckind" data-create="video" title="Generate a video clip">Video</button>
             <button class="kc-code" id="kcCode" type="button" title="Agent mode: build and code">Code</button>
+            <button class="kc-code" id="kcDesign" type="button" title="Design mode: generate UI artifacts">Design</button>
           </div>
           <div class="attachments" id="attachments"></div>
           <div class="kc-write">
@@ -180,7 +207,7 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
             <select id="cEngine" class="ckSelect" title="Lite: free, with sound, text or image. Standard: free, silent, needs an image. Flagship: H200, about $0.50 per 5 s." style="color:#e8c26a;font-weight:700">
               <option value="lite" selected>◆ Lite · free · sound</option>
               <option value="standard">● Standard · free · silent</option>
-              <option value="flagship">💎 Kizzy Highclere</option>
+              <option value="flagship">KIZZY HIGHCLERE</option>
             </select>
             <select id="cFilmMode" class="ckSelect" title="Clips longer than 5 s are built from 5 s shots. Chain: each shot continues from the last frame (continuous action, renders one after another). Cut: every shot starts from your reference (same look, all shots render at once). Separate paragraphs in the prompt = one shot each.">
               <option value="chain" selected>Chain shots</option>
@@ -380,6 +407,7 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
             <button class="tab" data-tab="browser">Browser</button>
             <button class="tab" data-tab="files">Files</button>
             <button class="tab" data-tab="builder">Builder</button>
+            <button class="tab" data-tab="build">Build</button>
             <button class="tab" data-tab="studio">Voice Studio</button>
             <button class="tab" data-tab="outputs">Diffusion</button>
             <button class="tab" data-tab="voicechat" style="display:none">Voice</button>
@@ -428,12 +456,11 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
             <button class="btn ghost" id="storyvilleStart" title="Start Storyville">Start</button>
             <button class="btn ghost" id="storyvilleStop" title="Stop Storyville" style="display:none;">Stop</button>
           </div>
-          <a class="btn ghost" href="/krewe.html" title="Kizzy Krewe: observatory and audit trail" style="margin-left:8px;white-space:nowrap;text-decoration:none">KREWE</a>
+
           <button class="btn ghost" id="openUtilities" title="Utilities: live view of Kaggle and Vultr power" style="margin-left:8px;white-space:nowrap">UTILITIES</button>
           <button class="btn ghost" id="openVultr" title="Storyville on Vultr: preflight checks" style="margin-left:8px;white-space:nowrap">VULTR</button>
-          <button class="btn ghost" id="openBeryl" title="Kizzy Vanity Studio in the preview: video, script, image edit, assets, code" style="margin-left:8px;white-space:nowrap;color:#f0cf7a;border-color:rgba(214,168,75,.45)">◆ VANITY</button>
-          <a class="btn ghost" href="/holla.html" title="HOLLA, your voice studio" style="margin-left:8px;white-space:nowrap;color:#f0cf7a;border-color:rgba(214,168,75,.45);text-decoration:none">◆ HOLLA</a>
-          <span class="beryl-light" id="berylLight" tabindex="0" title="Kizzy Vanity"><span class="kaggle-light kaggle-light-red"></span>KIZZY VANITY</span>
+          <button class="btn ghost" id="openBeryl" title="Kizzy Highclere Studio in the preview: video, script, image edit, assets, code" style="margin-left:8px;white-space:nowrap;color:#f0cf7a;border-color:rgba(214,168,75,.45)">◆ HIGHCLERE</button>
+
           <button class="btn ghost" id="openKizzyStudio" title="Open Kizzy Studio — image & video creation" style="margin-left:12px">✦ STUDIO</button>
           
           <button class="iconbtn dvSettings" id="dvSettings" title="Director View settings & multi-view modes">
@@ -548,6 +575,30 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
         </div>
       </div>
 
+      <!-- build: live trace + file changes + preview -->
+      <div class="panel" id="panel-build">
+        <div class="buildWrap">
+          <div class="buildCol">
+            <h3>Live build trace</h3>
+            <div class="buildTrace" id="buildTrace">
+              <div class="buildTraceEmpty">Start a build — the agent's steps appear here as they happen.</div>
+            </div>
+          </div>
+          <div class="buildCol">
+            <h3>Files changed</h3>
+            <div class="buildFiles" id="buildFiles">
+              <div class="buildFilesEmpty">No files changed yet.</div>
+            </div>
+          </div>
+          <div class="buildCol">
+            <h3>Preview</h3>
+            <div class="buildPreview" id="buildPreview">
+              <div class="buildPreviewEmpty">The built app renders here.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- voice studio -->
       <div class="panel" id="panel-studio">
         <div class="studio">
@@ -610,12 +661,10 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
     <aside id="voicepane" class="pane voice-pane">
       <div class="panehead">
         <div class="panehead-left">
-          <span class="pane-title">Kizzy Live</span>
           <span class="pane-badge gold">VOICE AGENT</span>
         </div>
         <div class="vcStatus" id="vcStatus">
-          <span class="vcDot" id="vcDot"></span>
-          <span id="vcState">Disconnected</span>
+          <button class="minibtn" id="voiceCollapseBtn" title="Collapse voice pane">⇔</button>
         </div>
       </div>
 
@@ -752,16 +801,6 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
     </aside>
   </main>
 
-  <footer id="statusbar">
-    <span class="sitem" id="sEngine"><i class="led"></i> engine</span>
-    <span class="sitem" id="sModel">—</span>
-    <span class="sitem" id="sLatency">—</span>
-    <span class="sitem" id="sRam">—</span>
-    <span class="sitem" id="sStealth">net: online</span>
-    <span class="spacer"></span>
-    <span class="sitem" id="sPerms">permissions: none</span>
-    <span class="sitem badge">OFFLINE-CAPABLE</span>
-  </footer>
 </div>
 
 <!-- ── SETTINGS MODAL (kept compatible) ───────────────────────── -->
@@ -1034,13 +1073,13 @@ html.kz-shot [style*="background-image"] { background-image: none !important; }<
           <button class="dv-mode-btn on" data-dv-mode="default">Default</button>
           <button class="dv-mode-btn" data-dv-mode="playground">Playground</button>
           <button class="dv-mode-btn" data-dv-mode="editing">Editing</button>
-          <button class="dv-mode-btn" data-dv-mode="vanity">Vanity</button>
+          <button class="dv-mode-btn" data-dv-mode="vanity">Backend</button>
           <button class="dv-mode-btn" data-dv-mode="producer">Producer</button>
           <button class="dv-mode-btn" data-dv-mode="casting">Casting</button>
           <button class="dv-mode-btn" data-dv-mode="review">Review</button>
           <button class="dv-mode-btn" data-dv-mode="sync">Sync</button>
         </div>
-        <div class="muted small" style="margin-top:6px">Switch layout: 1 pane · 2 pane split · 3 pane · 4 pane quad · vanity (girl right · controls left)</div>
+        <div class="muted small" style="margin-top:6px">Switch layout: 1 pane · 2 pane split · 3 pane · 4 pane quad · backend (girl right · controls left)</div>
       </div>
         <div class="dv-setting">
           <div class="dv-setting-label">

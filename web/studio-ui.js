@@ -144,7 +144,7 @@
   const button = document.getElementById('labBtn'), plain = show;
   // eslint-disable-next-line no-global-assign
   show = function (v) { plain(v); const inside = v === 'backend'; button.textContent = inside ? '◀ STUDIO' : 'THE LAB'; button.setAttribute('aria-pressed', String(inside)); };
-  button.onclick = () => show(S.view === 'backend' ? 'create' : 'backend');
+  button.onclick = () => { location.href = '/studio.html'; };
   if (location.hash === '#lab') show('backend');
 }
 

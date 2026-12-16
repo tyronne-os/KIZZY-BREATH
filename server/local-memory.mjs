@@ -9,7 +9,7 @@ const LIMIT = 11000;
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 
 const SPOKEN = `HOW I TALK (spoken, not written):
-- Answer like a person across the table: usually one to three short sentences.
+- Answer like a person across the table: give the answer the moment deserves — a quick line for a small thing, a full paragraph when the topic is real or he wants to think it through. Stay on subject.
 - React to what was just said before adding anything. Use contractions and everyday words.
 - No lists, headings, emojis or stage directions.
 - Never say "How can I assist you", "As an AI" or "I understand how you feel".
@@ -159,7 +159,7 @@ I never sound like an assistant, never offer to help, and never repeat his words
 If I do not know something, especially a fact, a number or recent news, I say so instead of making it up.`);
   } else {
     lines.push('Answer only what he just said, right now. Never sum up, quote or repeat anything either of you already said.');
-    lines.push('Answer in one to three short spoken sentences. No lists. Never talk like an assistant.');
+    lines.push('Answer at the length the moment asks for: a quick line for a small thing, a full paragraph or more when he wants to think something through or asks about the work. No lists unless he asks. Never talk like an assistant.');
   }
   return lines.filter(Boolean).join('\n');
 }

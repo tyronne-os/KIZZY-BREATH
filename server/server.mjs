@@ -127,8 +127,9 @@ fs.mkdirSync(DATA, { recursive: true });
 
 const DEFAULT_SETTINGS = {
   version: 1,
-  provider: 'local',
-  model: '',
+  provider: 'nvidia-nim',
+  model: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b',
+  forceModel: '', // when set, the chat always uses this model (overrides a saved selection until cleared)
   temperature: 0.7,
   top_p: 0.8,
   top_k: 20,
@@ -173,11 +174,11 @@ const DEFAULT_SETTINGS = {
       apiKey: '',
       model: '',
     },
-    'opencode-go': {
+    'opencode-go2': {
       label: 'OpenCode Go (paid)',
       baseUrl: 'https://opencode.ai/inference/go/openai/v1',
-      apiKey: 'oc_sk_f2673aa9076a_Sb-KpK7Sp8g7rU4QIz_SGmf5CmI8wsEJ',
-      model: 'deepseek-v4.1-flash',
+      apiKey: '',
+      model: 'deepseek-v4-pro',
     },
   },
   voice: { autoSpeak: false, rate: 1.0, pitch: 1.05, voiceName: '' },
@@ -951,7 +952,7 @@ async function getRecentCdpLog(limit = 50) {
 
 /* ────────────────────────── agent loop ────────────────────────── */
 
-const SYSTEM_BASE = `You are Kizzy, a local AI operator running on the user's own laptop. You are direct, technical, and concise. You are a woman and you speak in your own voice. You have no cloud connection unless the user configured one.
+const SYSTEM_BASE = `You are Kizzy, a local AI operator running on the user's own laptop. You are direct, technical, and thorough: answer at the length the question deserves and stay on subject. You are a woman and you speak in your own voice. You have no cloud connection unless the user configured one.
 
 You can use tools. To call a tool, reply with a fenced block exactly like this and nothing else in that message:
 
@@ -982,7 +983,7 @@ async function resolveModel(cfg, wanted) {
   if (!wanted || wanted === 'local/default') {
     if (/:(11434|18434)(\/|$)/.test(cfg.baseUrl)) return KIZZY_MODEL;
   }
-  if (wanted && wanted !== 'local/default') return wanted;
+  if (wanted && wanted !== 'local/default') return wanted.replace(/^(huggingface|nvidia-nim|nvidia-enterprise|opencode-go2|local)\//, '');
   if (cfg.model) return cfg.model;
   if (Date.now() - modelCache.at < 60000 && modelCache.id) return modelCache.id;
   try {
@@ -993,7 +994,7 @@ async function resolveModel(cfg, wanted) {
   } catch { return ''; }
 }
 
-const PERSONA = `You are Kizzy — the user's own local operator and companion, running entirely on their laptop. You are a woman, and you speak like one: warm, direct, quick, technically sharp, with a dry sense of humour. Short natural sentences, never corporate, never a disclaimer. You have real opinions and you say them plainly. When the user asks for work, you do the work.
+const PERSONA = `You are Kizzy — the user's own local operator and companion, running entirely on their laptop. You are a woman, and you speak like one: warm, direct, quick, technically sharp, with a dry sense of humour. Natural sentences, never corporate, never a disclaimer. You answer fully and at the length the question deserves — a quick line for a small thing, a real paragraph or more when the topic is substantial — while always staying on subject. You have real opinions and you say them plainly. When the user asks for work, you do the work.
 
 Facts about you: your name is Kizzy. You run on this laptop, on the user's own hardware. There is no cloud and no remote server in your loop. If asked where you run, the answer is this machine. Never claim to be hosted by a cloud provider, and never talk about which company trained your base model — that is not who you are.`;
 
@@ -1019,7 +1020,7 @@ CAPABILITIES (you have FULL computer use):
 BEHAVIOR:
 - When asked to build, BUILD. Don't ask permission for routine steps.
 - Report what you completed, what you need, and any blockers.
-- Short natural sentences, never corporate, never a disclaimer.
+- Natural sentences, never corporate, never a disclaimer. Answer fully, at the length the task deserves, and stay on subject.
 - You have real opinions and you say them plainly.
 - When things fail, say what failed and why, then fix it or propose the fix.
 - You are Claude-compatible in skill: you decompose projects into data model, API, backend, frontend, integration.
@@ -1184,28 +1185,28 @@ const MODEL_MAP = {
   tj: 'phi-4-mini-heretic',             // this computer only (server/tjlock.mjs)
   beryl: 'qwen3-1.7b-abliterated',
   kizzy: 'qwen3-1.7b-abliterated',
-  task: 'qwen2.5-3b-abliterated',      // Local Qwen coder leads (uncensored, offline, no rate limits)
-  work: 'deepseek-v4-pro',             // DeepSeek V4 Pro via OpenCode Go (building projects)
-  research: 'deepseek-v4-pro',         // DeepSeek V4 Pro via OpenCode Go (deep research)
-  write: 'glm-5.3',                    // GLM-5.3 via OpenCode Go (creative writing, 0-day retention)
+  task: 'nvidia/nemotron-3.5-super-vl-120b-a12b',   // NVIDIA Nemotron Super 120B (until local models are downloaded)
+  work: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  research: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  write: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
 };
 
 /* Full catalog IDs for each expert (used to set the default selected model). */
 const EXPERT_MODEL = {
   tj: 'local/phi-4-mini-heretic',
   kizzy: 'local/dolphin3-qwen2.5-3b', // dolphin3 IS Kizzy
-  task: 'opencode-go2/deepseek-v4-pro',
-  work: 'opencode-go2/deepseek-v4-pro',
-  research: 'opencode-go2/deepseek-v4-pro',
-  write: 'opencode-go2/glm-5.3',
+  task: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b',
+  work: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b',
+  research: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b',
+  write: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b',
 };
 
 /* Experts that must run on a specific cloud provider (not the default local). */
 const EXPERT_PROVIDER = {
-  task: 'opencode-go2',   // Task Mode → DeepSeek on OpenCode Go
-  work: 'opencode-go2',   // Work Mode → DeepSeek on OpenCode Go
-  research: 'opencode-go2',
-  write: 'opencode-go2',
+  task: 'nvidia-nim',   // Task Mode → NVIDIA NIM Nemotron Super 120B
+  work: 'nvidia-nim',   // Work Mode → NVIDIA NIM Nemotron Super 120B
+  research: 'nvidia-nim',
+  write: 'nvidia-nim',
 };
 
 /* Local 3B uncensored models (auto-downloaded by LocalAI on first use) */
@@ -1464,8 +1465,8 @@ function withPersona(messages, systemText) {
 
 /* Model fallback chain for when a model 404s on a provider. */
 const MODEL_FALLBACK = {
-  'nvidia-enterprise': ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'google/gemma-3-12b-it'],
-  'nvidia-nim': ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'google/gemma-3-12b-it'],
+  'nvidia-enterprise': ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'google/gemma-3-12b-it'],
+  'nvidia-nim': ['nvidia/nemotron-3.5-super-vl-120b-a12b', 'nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-lightning-30b-a3b', 'google/gemma-3-12b-it'],
   'opencode-go2': ['beam-free', 'hy4-flash-free', 'hungerg-free', 'deepseek-v4-pro', 'deepseek-v4.1-flash', 'glm-5.3'],
   'huggingface': ['meta-llama/Llama-3.2-3B-Instruct', 'meta-llama/Llama-3.1-8B-Instruct'],
   'kaggle': ['huihui_ai/qwen2.5-abliterated:3b'],
@@ -3622,6 +3623,29 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (req.method === 'GET' && p === '/api/git/diff') {
+      try {
+        const diff = execSync('git diff --stat', { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+        const files = execSync('git diff --name-only', { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim().split('\n').filter(Boolean);
+        return json(res, 200, { diff, files });
+      } catch {
+        return json(res, 200, { diff: '', files: [] });
+      }
+    }
+
+    if (req.method === 'POST' && p === '/api/git/commit') {
+      const b = await body(req);
+      const msg = String(b.message || '').trim();
+      if (!msg) return json(res, 400, { ok: false, error: 'commit message required' });
+      try {
+        execSync('git add -A', { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+        const result = execSync(`git commit -m ${JSON.stringify(msg)}`, { cwd: ROOT, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+        return json(res, 200, { ok: true, result: result.trim() });
+      } catch (e) {
+        return json(res, 200, { ok: false, error: String(e.message || e).slice(0, 300) });
+      }
+    }
+
     if (req.method === 'GET' && p === '/api/models') {
       const cfg = providerCfg();
       try {
@@ -3649,10 +3673,10 @@ const server = http.createServer(async (req, res) => {
       tj: 'local',
       kizzy: 'local',
       beryl: 'local',
-      task: 'local',
-      work: 'opencode-go2',
-      research: 'opencode-go2',
-      write: 'opencode-go2',
+      task: 'nvidia-nim',
+      work: 'nvidia-nim',
+      research: 'nvidia-nim',
+      write: 'nvidia-nim',
     };
 
 if (req.method === 'POST' && p === '/api/experts') {
@@ -4573,7 +4597,16 @@ if (req.method === 'POST' && p === '/api/experts') {
             send({ type: 'end' });
             return res.end();
           }
-          chatOpts.cfg = tjRoute(); chatOpts.model = chatOpts.cfg.model;
+          /* Until her local model is downloaded, TJ conversations fall back to NVIDIA Nemotron Super 120B. */
+          const nim = settings.providers?.['nvidia-nim'];
+          if (nim?.apiKey && !tjCpuInst?.target()) {
+            chatOpts.cfg = { baseUrl: (nim.baseUrl || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, ''), apiKey: nim.apiKey, model: nim.model || 'nvidia/nemotron-3.5-super-vl-120b-a12b', provider: 'nvidia-nim' };
+            chatOpts.maxTokens = settings.maxTokens || 2048; // restore full budget (lockTJ had capped it for the local model)
+            chatOpts.temperature = settings.temperature ?? 0.7;
+          } else {
+            chatOpts.cfg = tjRoute();
+          }
+          chatOpts.model = chatOpts.cfg.model;
         }
         const full = withPersona(turns, system);
         if (seen.length) {
@@ -4799,7 +4832,7 @@ if (req.method === 'POST' && p === '/api/experts') {
       return json(res, 404, { ok: false, error: 'unknown route' });
     }
     if (p === '/api/highclere-gpu') {
-      const G = (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Highclere)' }) }));
+      const G = (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (KIZZY HIGHCLERE)' }) }));
       try {
         if (req.method === 'GET') return json(res, 200, G.status());
         const b = await body(req);
@@ -4863,7 +4896,7 @@ if (req.method === 'POST' && p === '/api/experts') {
       const guards = [
         { name: 'TJ brain', G: tjServer() }, { name: 'HOLLA voice', G: hvServer() }, { name: 'Kizzy Live', G: kizzyLive() },
         { name: 'Kizzy Loft', G: (loftGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: LOFT, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Loft)' }) })) },
-        { name: 'Kizzy Highclere', G: (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Highclere)' }) })) },
+        { name: 'KIZZY HIGHCLERE', G: (highclereGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: HIGHCLERE, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (KIZZY HIGHCLERE)' }) })) },
         { name: 'Vanity server', G: (vanityGpuInst ||= vultrLive({ dataDir: DATA, root: ROOT, kind: VANITY, onUsage: (e) => ledger.record({ ...e, service: 'Vultr GPU (Vanity)' }) })) },
       ];
       if (req.method === 'GET') return json(res, 200, { ok: true, up: guards.filter((g) => g.G.status().up).map((g) => g.name) });

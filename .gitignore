@@ -19,8 +19,9 @@ pylibs/
 # Cache (regenerated)
 cache/
 
-# Voice models (re-downloadable)
+# Voice models (re-downloadable, or a symlink to the private USB vault)
 voices/
+voices
 
 # User-specific config (backed up locally, not committed)
 data/header-cache.json

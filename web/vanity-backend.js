@@ -259,7 +259,7 @@
         h('div', { style: { position: 'absolute', left: 32, top: 14, display: 'flex', alignItems: 'center', gap: 12, zIndex: 5 } },
           h('div', { className: 'kvK' }, 'K'),
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-            h('div', { className: 'kvName' }, 'KIZZY VANITY'),
+            h('div', { className: 'kvName' }, 'KIZZY BACKEND'),
             h('div', { style: { height: 2, background: 'linear-gradient(90deg,#f6d77a,rgba(246,215,122,0))' } }),
             h('div', { className: 'kvMono', role: 'status', style: { display: 'flex', gap: 10, alignItems: 'center', fontSize: 13, color: '#d9c8ff', whiteSpace: 'nowrap' } }, line, h('div', { className: 'kvDot' }))),
           h('img', { src: `${A}woman.png`, alt: '', style: { height: 150, width: 'auto', marginLeft: -6, filter: 'drop-shadow(0 0 14px rgba(255,200,70,.35)) drop-shadow(0 8px 12px rgba(0,0,0,.6))' } })),

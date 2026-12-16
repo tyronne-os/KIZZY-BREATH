@@ -24,6 +24,12 @@
 #kzf .assistant{align-self:flex-start;background:#221b2f}
 #kzf .foot{display:flex;gap:6px;padding:8px;border-top:1px solid #342a47}
 #kzf textarea{flex:1;resize:none;background:#100c17;color:#eee;border:1px solid #4a3a66;border-radius:8px;padding:6px 8px;font:inherit}
+#kzf .panel{position:relative}
+#kzf .rz{position:absolute;z-index:6;touch-action:none}
+#kzf .rz-l{left:0;top:0;bottom:0;width:8px;cursor:ew-resize}
+#kzf .rz-t{left:0;right:0;top:0;height:8px;cursor:ns-resize}
+#kzf .rz-c{left:0;top:0;width:16px;height:16px;cursor:nwse-resize}
+#kzf .rz:hover{background:rgba(217,169,74,.18)}
 html.kz-shot #kzf .log{visibility:hidden}`;
   document.head.append(css);
   const box = document.createElement('div');
@@ -33,6 +39,44 @@ html.kz-shot #kzf .log{visibility:hidden}`;
 <div style="display:flex;flex-direction:column;gap:4px"><button data-a="look" title="TJ mode: she looks at the picture or video on screen">Show her</button><button data-a="voice"></button></div></div></div>
 <img class="face" alt="Kizzy">`;
   document.body.append(box);
+
+  /* Resizable panel: drag the left edge for width, top edge for height, corner for both. Size persists. */
+  (() => {
+    const panel = box.querySelector('.panel');
+    const log = box.querySelector('.log');
+    if (!panel || !log) return;
+    const mk = (cls, title) => { const d = document.createElement('div'); d.className = 'rz ' + cls; d.title = title; panel.append(d); return d; };
+    const rzL = mk('rz-l', 'Drag to resize width');
+    const rzT = mk('rz-t', 'Drag to resize height');
+    const rzC = mk('rz-c', 'Drag to resize');
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const SW = Number(localStorage.getItem('kzfW')) || 0;
+    const SH = Number(localStorage.getItem('kzfH')) || 0;
+    if (SW > 220) panel.style.width = Math.min(SW, Math.max(240, window.innerWidth - 32)) + 'px';
+    if (SH > 120) log.style.height = SH + 'px';
+    const start = (e, kind) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const sw = panel.getBoundingClientRect().width, sh = log.getBoundingClientRect().height;
+      const sx = e.clientX, sy = e.clientY;
+      try { e.target.setPointerCapture(e.pointerId); } catch {}
+      const move = (ev) => {
+        if (kind !== 'h') panel.style.width = clamp(sw + (sx - ev.clientX), 240, Math.min(760, window.innerWidth - 32)) + 'px';
+        if (kind !== 'w') log.style.height = clamp(sh + (sy - ev.clientY), 120, Math.max(160, window.innerHeight - 160)) + 'px';
+      };
+      const up = () => {
+        localStorage.setItem('kzfW', String(Math.round(panel.getBoundingClientRect().width)));
+        localStorage.setItem('kzfH', String(Math.round(log.getBoundingClientRect().height)));
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    };
+    rzL.addEventListener('pointerdown', (e) => start(e, 'w'));
+    rzT.addEventListener('pointerdown', (e) => start(e, 'h'));
+    rzC.addEventListener('pointerdown', (e) => start(e, 'b'));
+  })();
 
   function draw() {
     $('.panel').style.display = S.open ? '' : 'none';

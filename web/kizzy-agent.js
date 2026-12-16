@@ -21,9 +21,15 @@
   el.innerHTML = `
     <div class="kzCaption" id="kzCaption"></div>
     <div class="kzFaceWrap" id="kzFaceWrap" title="Click: talk to Kizzy (Alt+K) · drag to move">
+      <canvas class="kzWave" id="kzWave" aria-hidden="true"></canvas>
       <div class="kzRing" id="kzRing"></div>
       <img class="kzFace" id="kzFace" alt="Kizzy" src="${FACE.task}" />
       <span class="kzMic" id="kzMic">●</span>
+      <div class="kzHoverControls" id="kzHoverControls" role="toolbar" aria-label="Kizzy voice controls">
+        <button class="kzHover kzVolBtn" id="kzVol" title="Volume">🔊</button>
+        <input type="range" class="kzVolSlider" id="kzVolSlider" min="0" max="150" value="100" title="Her voice volume" />
+        <button class="kzHover kzSetBtn" id="kzSet" title="Voice Studio">⚙</button>
+      </div>
       <button class="kzHover kzMuteBtn" id="kzMute" title="Mute her voice (she keeps listening)">🔊</button>
       <button class="kzHover kzBrbBtn" id="kzBrb" title="BRB: she rests until you say 'Kizzy, I'm back' or click her">BRB</button>
       <span class="kzZzz">BRB</span>
@@ -37,7 +43,8 @@
       <button class="kzIcon" id="kzSide" title="Move Kizzy to the other side">⇄</button>
       <button class="kzIcon" id="kzPanel" title="Show or hide the buttons (or say 'show everything')">▤</button>
     </div>
-    <div class="kzPop" id="kzPop" hidden></div>`;
+    <div class="kzPop" id="kzPop" hidden></div>
+    <div class="kzStudio" id="kzStudio" hidden aria-label="Voice Studio"></div>`;
   document.body.append(el);
   $q('#kzPop').innerHTML = `
     <button class="kzClose" id="kzClose" title="Close (Esc)">×</button>
@@ -47,6 +54,198 @@
     </div>
     <div id="kzPopBody"></div>`;
   document.body.classList.add('kz-float');
+
+  /* ── Voice wave (circular, surrounds her photo) + hover controls + Voice Studio overlay ── */
+  const GROWN_VOICES = [
+    { id: 'af_heart', label: 'Heart — warm, intimate' },
+    { id: 'af_nicole', label: 'Nicole — mature, smoky' },
+    { id: 'af_sarah', label: 'Sarah — confident, deep' },
+    { id: 'af_sky', label: 'Sky — steady, grown' },
+    { id: 'af_bella', label: 'Bella — soft, warm' },
+    { id: 'af_jessica', label: 'Jessica — smooth, assured' },
+    { id: 'af_nova', label: 'Nova — rich, full' },
+    { id: 'af_kore', label: 'Kore — poised' },
+    { id: 'af_river', label: 'River — smooth' },
+    { id: 'af_alloy', label: 'Alloy — polished' },
+    { id: 'af_aoede', label: 'Aoede — clear, bright' },
+    { id: 'bf_emma', label: 'Emma — elegant British' },
+    { id: 'bf_isabella', label: 'Isabella — refined' },
+    { id: 'bf_lily', label: 'Lily — mature, calm' },
+    { id: 'bf_alice', label: 'Alice — clear, adult' },
+  ];
+  const MASTERING = ['max_realism', 'natural', 'warmth', 'clarity', 'none'];
+
+  (() => {
+    const canvas = $q('#kzWave'), g = canvas.getContext('2d');
+    const BARS = 56, lvl = new Float32Array(BARS);
+    let W = 0, H = 0, dpr = 1;
+    let vizCtx = null, analyser = null, hooked = null, freq = new Uint8Array(128);
+
+    const vol = () => (Number(localStorage.getItem('kzVol') || 100) / 100);
+    const hueFor = () => {
+      const s = el.dataset.state;
+      if (s === 'speaking') return 330;                     // pink
+      if (s === 'thinking') return 45;                      // gold
+      if (s === 'hearing' || s === 'listening') return 150; // green
+      return 40;                                            // amber idle
+    };
+
+    function size() {
+      dpr = window.devicePixelRatio || 1;
+      W = canvas.clientWidth || 155;   // the canvas stretches past the face (inset:-20px)
+      H = canvas.clientHeight || 155;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function amplitude() {
+      const st = el.dataset.state;
+      if (st === 'speaking') {
+        if (analyser) {
+          try {
+            analyser.getByteFrequencyData(freq);
+            let s = 0; for (let i = 0; i < 80; i++) s += freq[i];
+            return Math.min(1, s / (80 * 170));
+          } catch {}
+        }
+        return 0.45 + 0.28 * Math.abs(Math.sin(Date.now() / 90));
+      }
+      if (st === 'hearing' || st === 'listening') return Math.min(1, (K.rms || 0) * 9);
+      if (st === 'thinking') return 0.22;
+      return 0.05 + 0.03 * Math.sin(Date.now() / 1400);
+    }
+
+    function hookAudio() {
+      try {
+        if (audioEl && audioEl !== hooked) {
+          vizCtx = vizCtx || new (window.AudioContext || window.webkitAudioContext)();
+          analyser = vizCtx.createAnalyser();
+          analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.78;
+          const src = vizCtx.createMediaElementSource(audioEl);
+          src.connect(analyser); analyser.connect(vizCtx.destination);
+          hooked = audioEl;
+        }
+        if (vizCtx && vizCtx.state === 'suspended') vizCtx.resume().catch(() => {});
+      } catch { analyser = null; }
+    }
+
+    function draw() {
+      if (!document.body.contains(canvas)) return;
+      const a = amplitude();
+      for (let i = 0; i < BARS; i++) {
+        const t = 0.55 + 0.45 * Math.sin(i * 1.7 + Date.now() * 0.002);
+        lvl[i] += ((a * t) - lvl[i]) * 0.32;
+      }
+      g.clearRect(0, 0, W, H);
+      const cx = W / 2, cy = H / 2, faceR = 57.5, r0 = faceR + 2, r1 = faceR + 19;
+      const hue = hueFor();
+      for (let i = 0; i < BARS; i++) {
+        const ang = (i / BARS) * Math.PI * 2 - Math.PI / 2;
+        const len = (r1 - r0) * (0.18 + lvl[i]);
+        const x0 = cx + Math.cos(ang) * r0, y0 = cy + Math.sin(ang) * r0;
+        const x1 = cx + Math.cos(ang) * (r0 + len), y1 = cy + Math.sin(ang) * (r0 + len);
+        g.strokeStyle = `hsla(${hue}, 88%, ${58 + lvl[i] * 22}%, ${0.3 + lvl[i] * 0.6})`;
+        g.lineWidth = 2.4; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+      }
+    }
+
+    function loop() {
+      size();
+      if (el.dataset.state === 'speaking') hookAudio();
+      draw();
+      requestAnimationFrame(loop);
+    }
+    size();
+    requestAnimationFrame(loop);
+
+    /* keep her live volume in sync while she speaks */
+    setInterval(() => { try { if (audioEl) audioEl.volume = vol(); } catch {} }, 300);
+
+    /* ── hover controls: volume + settings ── */
+    const slider = $q('#kzVolSlider');
+    slider.value = localStorage.getItem('kzVol') || 100;
+    slider.addEventListener('input', () => { localStorage.setItem('kzVol', slider.value); try { if (audioEl) audioEl.volume = vol(); } catch {} });
+    $q('#kzVol').addEventListener('click', () => slider.classList.toggle('show'));
+    for (const id of ['#kzVol', '#kzSet']) for (const ev of ['pointerdown', 'pointerup']) $q(id).addEventListener(ev, (e) => e.stopPropagation());
+
+    /* ── Voice Studio overlay ── */
+    const studio = $q('#kzStudio');
+    studio.innerHTML = `
+      <div class="kzStudioHead"><span>🎙 Voice Studio</span><button class="kzStudioClose" id="kzStudioClose" title="Close">×</button></div>
+      <div class="kzStudioBody">
+        <label class="kzField">Her voice
+          <select id="kzBaseVoice"></select>
+        </label>
+        <label class="kzField">Blend with
+          <select id="kzBlendVoice"><option value="">— none —</option></select>
+        </label>
+        <label class="kzField">Blend amount <b id="kzRatioVal">0.35</b>
+          <input type="range" id="kzBlendRatio" min="0" max="1" step="0.05" value="0.35" />
+        </label>
+        <label class="kzField">Mastering
+          <select id="kzMastering">
+            <option value="max_realism">Max realism</option>
+            <option value="natural">Natural</option>
+            <option value="warmth">Warmth</option>
+            <option value="clarity">Clarity</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label class="kzField">Speed <b id="kzSpeedVal">1.00</b>
+          <input type="range" id="kzSpeed" min="0.7" max="1.4" step="0.05" value="1" />
+        </label>
+        <div class="kzStudioRow">
+          <button class="kzStudioBtn go" id="kzPreview">▶ Hear her</button>
+          <span class="kzStudioStatus" id="kzStudioStatus"></span>
+        </div>
+      </div>`;
+    const opts = (list, pick) => list.map((v) => `<option value="${v.id}" ${v.id === pick ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
+    const status = (t) => { $q('#kzStudioStatus').textContent = t || ''; };
+    let studioVals = null, voiceList = GROWN_VOICES;
+    async function loadStudio() {
+      try {
+        const [vd, sd] = await Promise.all([(await fetch('/api/voice/voices')).json(), (await fetch('/api/voice/studio')).json()]);
+        if (Array.isArray(vd.voices) && vd.voices.length) voiceList = vd.voices.map((v) => ({ id: v.id, label: v.label }));
+        studioVals = sd && sd.baseVoice ? sd : (sd && sd.studio) || null;
+      } catch { studioVals = null; }
+      const s = studioVals || { baseVoice: 'af_heart', blendVoice: '', blendRatio: 0.35, mastering: 'max_realism', speed: 1 };
+      $q('#kzBaseVoice').innerHTML = opts(voiceList, s.baseVoice);
+      $q('#kzBlendVoice').innerHTML = '<option value="">— none —</option>' + opts(voiceList, s.blendVoice);
+      $q('#kzBlendRatio').value = s.blendRatio; $q('#kzRatioVal').textContent = Number(s.blendRatio).toFixed(2);
+      $q('#kzMastering').value = s.mastering || 'max_realism';
+      $q('#kzSpeed').value = s.speed; $q('#kzSpeedVal').textContent = Number(s.speed).toFixed(2);
+    }
+    const saveStudio = async () => {
+      const body = {
+        baseVoice: $q('#kzBaseVoice').value,
+        blendVoice: $q('#kzBlendVoice').value,
+        blendRatio: Number($q('#kzBlendRatio').value),
+        mastering: $q('#kzMastering').value,
+        speed: Number($q('#kzSpeed').value),
+        engine: 'kokoro',
+      };
+      try { await (await fetch('/api/voice/studio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); status('Saved'); }
+      catch (e) { status('Could not save: ' + e.message); }
+    };
+    $q('#kzBlendRatio').addEventListener('input', () => $q('#kzRatioVal').textContent = Number($q('#kzBlendRatio').value).toFixed(2));
+    $q('#kzSpeed').addEventListener('input', () => $q('#kzSpeedVal').textContent = Number($q('#kzSpeed').value).toFixed(2));
+    for (const id of ['#kzBaseVoice', '#kzBlendVoice', '#kzMastering']) $q(id).addEventListener('change', saveStudio);
+    for (const id of ['#kzBlendRatio', '#kzSpeed']) $q(id).addEventListener('change', saveStudio);
+    $q('#kzPreview').addEventListener('click', async () => {
+      status('Speaking…');
+      try {
+        const r = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Hey baby. This is how I sound now.', voice: $q('#kzBaseVoice').value, blend: $q('#kzBlendVoice').value, ratio: Number($q('#kzBlendRatio').value), mastering: $q('#kzMastering').value, speed: Number($q('#kzSpeed').value) }) });
+        if (!r.ok) throw new Error('tts ' + r.status);
+        const blob = await r.blob();
+        const a = new Audio(URL.createObjectURL(blob));
+        a.volume = vol(); a.play(); status('That is her.');
+      } catch (e) { status('Voice is offline: ' + e.message); }
+    });
+    $q('#kzSet').addEventListener('click', () => { studio.hidden = !studio.hidden; if (!studio.hidden) loadStudio(); });
+    $q('#kzStudioClose').addEventListener('click', () => { studio.hidden = true; });
+  })();
+
   const pos = JSON.parse(localStorage.getItem('kzPos') || 'null');
   if (pos) { el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px'; el.style.right = 'auto'; el.style.bottom = 'auto'; }
   const side = (left) => {
@@ -161,6 +360,7 @@
     const x = new Float32Array(buf);
     let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
     const rms = Math.sqrt(sum / x.length);
+    K.rms = rms; // for the voice wave
     const ms = (x.length / K.rate) * 1000;
     const speaking = isSpeaking();
     if (!K.talking) K.floor = K.floor * 0.97 + Math.min(rms, 0.05) * 0.03;
@@ -435,9 +635,9 @@
     const done = (line) => { if (opts.silent) caption(line, 9000); else say(line); return true; };
     const openStudio = () => { if (!document.getElementById('dvFrame1')?.src.includes('studio.html')) press('#openBeryl'); else if (document.body.classList.contains('stage-idle')) press('#stageToggle'); };
     if (/^(open|start|go to|show me|pull up)( the)?( beryl)? (vanity|vanity studio|beryl studio)$/.test(t) || /^open beryl( vanity)?$/.test(t)) {
-      D.on = true; openStudio(); return done('Vanity is open. Tell me the shot.');
+      D.on = true; openStudio(); return done('Backend is open. Tell me the shot.');
     }
-    if (D.on && /^(done|i'?m done|we'?re done|leave|close|exit|stop)( with)?( the)? (vanity|studio|directing)$/.test(t)) { D.on = false; return done('Out of Vanity.'); }
+    if (D.on && /^(done|i'?m done|we'?re done|leave|close|exit|stop)( with)?( the)? (vanity|studio|directing)$/.test(t)) { D.on = false; return done('Out of Backend.'); }
     const m = text.match(/^(?:in |tell )?(?:beryl )?(?:vanity|studio)[,:]\s*(.+)$/is) || text.match(/^(?:in )?(?:beryl )?vanity\s+(.+)$/is);
     if (!m) {
       /* In a session, studio talk goes to Vanity; app controls, the screen and pending confirms stay where they were. */
@@ -446,7 +646,7 @@
       if (/^(computer|on (my|the) screen|click|scroll|build me|hide|show (the )?(chat|everything|memory|neo)|new chat|start (kizzy|live)|stop (kizzy|live|the)|private computer)/.test(t)) return false;
     } else openStudio();
     ui('thinking');
-    const r = await post('/api/vanity/say', { text: m ? m[1] : text }).catch((e) => ({ handled: true, say: 'Vanity problem: ' + e.message }));
+    const r = await post('/api/vanity/say', { text: m ? m[1] : text }).catch((e) => ({ handled: true, say: 'Backend problem: ' + e.message }));
     if (!r.handled) { if (!isSpeaking()) ui(K.on ? 'listening' : 'idle'); return false; }
     D.on = true;
     return done(r.say);
@@ -674,13 +874,13 @@
         return done(q.say + ' Say confirm, or no.');
       } catch (e) { return done('Strategist: ' + e.message); }
     }
-    if (VG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { VG.until = 0; try { await vgpu({ action: 'start', confirm: true, hours: 2 }); return done('The Vanity server is starting. First setup takes a while.'); } catch (e) { return done('It would not start: ' + e.message); } }
+    if (VG.until > Date.now() && /^(confirm|confirmed)$/.test(t)) { VG.until = 0; try { await vgpu({ action: 'start', confirm: true, hours: 2 }); return done('The Backend server is starting. First setup takes a while.'); } catch (e) { return done('It would not start: ' + e.message); } }
     if (VG.until > Date.now() && /^(no|nope|cancel)$/.test(t)) { VG.until = 0; return done('Nothing rented.'); }
     if (/^(vanity|beryl)( vanity)? (server|gpu) status$/.test(t)) {
-      try { const st = await (await fetch('/api/render-gpu')).json(); return done(st.up ? `Vanity server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Vanity server is off.'); } catch (e) { return done(e.message); }
+      try { const st = await (await fetch('/api/render-gpu')).json(); return done(st.up ? `Backend server ${st.ready ? 'ready' : st.phase}, about $${st.spentUsd.toFixed(2)} so far.` : 'The Backend server is off.'); } catch (e) { return done(e.message); }
     }
     if (/^(stop|destroy|shut down) (the )?(vanity|beryl)( vanity)? (server|gpu)$/.test(t)) {
-      try { await vgpu({ action: 'stop', force: true }); return done('The Vanity server is destroyed.'); } catch (e) { return done(e.message); }
+      try { await vgpu({ action: 'stop', force: true }); return done('The Backend server is destroyed.'); } catch (e) { return done(e.message); }
     }
     let fr = t.match(/^rate (?:the )?(?:last )?flagship(?: clip)?(?: at)? (\d+)(?: out of 10)?$/);
     if (fr) { try { await post('/api/flagship-trials', { score: Number(fr[1]) }); return done('Rated.'); } catch (e) { return done(e.message); } }
@@ -835,7 +1035,8 @@
   liveBar.id = 'kzLive';
   liveBar.innerHTML = '<span class="kzDot"></span><span id="kzLiveText">KIZZY LIVE</span>'
     + '<button type="button" class="btn ghost" id="kzLiveBtn">Start</button>';
-  document.querySelector('.center-actions')?.append(liveBar); // stage.js moves this row, so find it wherever it is
+  // liveBar removed from UI per user request
+  // document.querySelector('.center-actions')?.append(liveBar);
   /* One siren, following the mode on screen, with that mode's meter. Green = connected, amber = starting, red = off.
      TJ: her rented CPU server (time up, cost, time left). Task: NVIDIA, nothing rented (time in Task mode today);
      if her server is still billing while in Task, that stays visible. */

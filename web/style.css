@@ -55,6 +55,7 @@ body{
 .brand-builder{color:var(--gold);font-style:italic;font-weight:600}
 .brand-sub{font-size:9px;letter-spacing:.24em;color:var(--dim);margin-top:2px;font-weight:600}
 .topmid{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.topmid-center{justify-content:center}
 .topright{display:flex;align-items:center;gap:6px}
 .top-status{display:flex;gap:6px;margin-left:8px}
 .top-pill,.pane-badge{
@@ -91,10 +92,13 @@ body.stealth::after{content:"";position:fixed;inset:0;pointer-events:none;z-inde
 #chatpane{min-width:280px;max-width:40%;flex:0 0 26%;border-right:1px solid var(--line)}
 .center-pane{flex:1;min-width:420px;border-right:1px solid var(--line);background:linear-gradient(180deg,rgba(17,15,23,.7),rgba(10,8,13,.98))}
 .voice-pane{width:390px;flex:0 0 390px;max-width:42%;background:linear-gradient(180deg,rgba(22,19,29,.7),rgba(11,9,14,.98))}
+.pane.collapsed{flex:0 0 0!important;min-width:0;max-width:0;overflow:hidden;border:0}
+.pane.collapsed .panehead,.pane.collapsed .chat-tabs,.pane.collapsed .chat-tab-panel,.pane.collapsed .composer,.pane.collapsed .voice-hero,.pane.collapsed .voice-console{display:none}
 #divider{
-  width:7px;flex:0 0 7px;cursor:col-resize;display:grid;place-items:center;background:transparent;
+  width:12px;flex:0 0 12px;cursor:col-resize;display:grid;place-items:center;background:transparent;position:relative;z-index:10;
+  touch-action:none;user-select:none;-webkit-user-select:none;
 }
-#divider span{width:1px;height:100%;background:var(--line);transition:.15s}
+#divider span{width:3px;height:100%;background:var(--line);transition:.15s;border-radius:2px;pointer-events:none}
 #divider:hover span,#divider.drag span{background:var(--gold);box-shadow:0 0 12px rgba(214,168,75,.5)}
 
 /* ── Pane heads ─────────────────────────────────────────────── */
@@ -250,7 +254,12 @@ body.stealth::after{content:"";position:fixed;inset:0;pointer-events:none;z-inde
 }
 .tab:hover{color:var(--text);background:rgba(255,255,255,.04)}
 .tab.on{color:#14111b;background:linear-gradient(160deg,var(--gold2),var(--gold));border-color:transparent}
-.center-actions{display:flex;align-items:center;gap:8px}
+.center-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sitenav{display:flex;align-items:center;gap:2px;margin-right:12px}
+.sitelink-center{margin:0 auto;flex:0 0 auto}
+.sitenav a{color:var(--muted);text-decoration:none;font-size:11px;font-weight:500;letter-spacing:.04em;padding:4px 8px;border-radius:6px;transition:all .2s}
+.sitenav a:hover{color:var(--text);background:rgba(255,255,255,.06)}
+.sitenav a[aria-current="page"]{color:var(--gold2);background:rgba(214,168,75,.12)}
 .panel{display:none;flex:1;min-height:0;flex-direction:column}
 .panel.on{display:flex}
 .urlrow,.filerow{display:flex;gap:7px;padding:10px 12px;border-bottom:1px solid var(--line);align-items:center}
@@ -314,6 +323,26 @@ textarea{resize:vertical;line-height:1.55;min-height:96px}
 .bsOn{color:var(--ok);font-family:var(--mono);font-size:10px} .bsOff{color:var(--dim);font-family:var(--mono);font-size:10px}
 .builderFacts{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .builderFacts b{font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.buildWrap{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:12px;padding:14px;overflow:auto;height:100%}
+.buildCol{min-width:0;display:flex;flex-direction:column;gap:8px}
+.buildCol h3{margin:0 0 3px;font-size:14px;font-weight:700}
+.buildTrace,.buildFiles,.buildPreview{flex:1;min-height:200px;overflow:auto;padding:10px;background:#09070b;border:1px solid var(--line);border-radius:8px}
+.buildTrace{font-family:var(--mono);font-size:10.5px;line-height:1.5}
+.buildTraceEmpty,.buildFilesEmpty,.buildPreviewEmpty{color:var(--dim);font-size:11px;text-align:center;padding:20px}
+.buildStep{padding:6px 8px;margin-bottom:4px;border-radius:6px;background:rgba(255,255,255,.03);border-left:3px solid var(--line)}
+.buildStep.write{border-left-color:var(--ok)}
+.buildStep.edit{border-left-color:var(--blue)}
+.buildStep.run{border-left-color:var(--gold)}
+.buildStep.error{border-left-color:var(--danger)}
+.buildStep b{font-weight:600;color:var(--text)}
+.buildStep small{color:var(--muted);font-size:9.5px}
+.buildFile{padding:6px 8px;margin-bottom:3px;border-radius:6px;background:rgba(255,255,255,.03);font-family:var(--mono);font-size:10.5px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+.buildFile:hover{background:rgba(255,255,255,.06)}
+.buildFile .badge{font-size:9px;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,.08)}
+.buildFile .badge.write{background:rgba(87,211,155,.15);color:var(--ok)}
+.buildFile .badge.edit{background:rgba(122,176,255,.15);color:var(--blue)}
+.buildPreview{display:flex;align-items:center;justify-content:center}
+.buildPreview iframe{width:100%;height:100%;border:0;border-radius:6px;background:#fff}
 .builderFacts span{font-size:10.5px;color:var(--muted);font-family:var(--mono);word-break:break-all}
 /* ── Voice pane ─────────────────────────────────────────────── */
 .voice-pane{overflow:hidden}
@@ -578,6 +607,13 @@ input.big:focus{border-color:rgba(214,168,75,.45)}
 .ppNew{align-self:stretch;justify-content:center}
 .ppDivider{height:1px;background:var(--line);margin:4px 0}
 .chatItems{display:flex;flex-direction:column;gap:4px;min-height:0}
+.designTokens{display:flex;flex-direction:column;gap:10px;padding:10px;background:rgba(255,255,255,.02);border:1px solid var(--line);border-radius:10px}
+.tokenRow{display:flex;align-items:center;gap:10px}
+.tokenRow label{font-size:10px;color:var(--muted);min-width:70px}
+.tokenRow input[type="color"]{width:32px;height:24px;border:1px solid var(--line);border-radius:6px;background:transparent;cursor:pointer}
+.tokenRow select{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--text);font-size:11px;padding:6px 8px}
+.tokenRow input[type="range"]{flex:1}
+.tokenRow span{font-size:10px;color:var(--muted);min-width:32px;text-align:right}
 
 /* Brain pane */
 .brainPane{flex:1;overflow-y:auto;padding:12px 14px;min-height:0;display:flex;flex-direction:column;gap:14px}
@@ -1127,9 +1163,9 @@ details.kwMenu,details.showMeBar,details.refImagesBar{margin-top:4px}
 /* ── Stage layout: preview hidden until there is work (stage.js) ─────────── */
 #stageStrip{display:none;justify-content:center;border-bottom:1px solid var(--line);padding:6px 12px;background:var(--bg2)}
 body.stage-idle #stageStrip{display:flex}
-body.stage-idle .center-pane,body.stage-idle #divider{display:none}
-body.stage-idle #chatpane{flex:1 1 55%!important;max-width:none}
-body.stage-idle .voice-pane{flex:1 1 45%!important;width:auto;max-width:none}
+body.stage-idle .center-pane{display:none}
+body.stage-idle #chatpane{flex:0 0 55%;max-width:none}
+body.stage-idle .voice-pane{flex:1 1 0;width:auto;max-width:none}
 body.stage-work #chatpane{min-width:240px;max-width:40%}
 body.stage-work .voice-pane{width:270px;flex:0 0 270px}
 body.stage-work .center-pane{flex:1 1 auto}
@@ -1237,9 +1273,32 @@ body.stage-work .center-pane{flex:1 1 auto}
 /* ── Floating Kizzy (kizzy-agent.js) ── */
 body.kz-float #voicepane{display:none!important}
 #kzAgent{position:fixed;right:22px;bottom:130px;z-index:9000;display:flex;flex-direction:column;align-items:center;gap:6px;user-select:none;font:12px/1.3 system-ui,sans-serif;color:#f3e9d8}
-#kzAgent .kzFaceWrap{position:relative;width:92px;height:92px;cursor:grab;touch-action:none}
-#kzAgent .kzFace{width:92px;height:92px;border-radius:50%;object-fit:cover;object-position:50% 22%;border:2px solid rgba(214,176,106,.8);box-shadow:0 8px 28px rgba(0,0,0,.55);pointer-events:none;transition:filter .3s}
-#kzAgent .kzRing{position:absolute;inset:-6px;border-radius:50%;border:3px solid transparent;transition:border-color .25s,box-shadow .25s}
+#kzAgent .kzFaceWrap{position:relative;width:115px;height:115px;cursor:grab;touch-action:none}
+#kzAgent .kzWave{position:absolute;inset:-20px;width:155px;height:155px;z-index:0;pointer-events:none;animation:kzBreathe 4s ease-in-out infinite}
+#kzAgent .kzFace{width:115px;height:115px;border-radius:50%;object-fit:cover;object-position:50% 22%;border:2px solid rgba(214,176,106,.8);box-shadow:0 8px 28px rgba(0,0,0,.55);pointer-events:none;transition:filter .3s;position:relative;z-index:1}
+#kzAgent .kzRing{position:absolute;inset:-6px;border-radius:50%;border:3px solid transparent;transition:border-color .25s,box-shadow .25s;z-index:1}
+@keyframes kzBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+#kzAgent .kzHoverControls{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);z-index:4;display:flex;align-items:center;gap:4px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}
+#kzAgent .kzFaceWrap:hover .kzHoverControls{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+#kzAgent .kzVolBtn,#kzAgent .kzSetBtn{width:30px;height:30px;border-radius:999px;border:1px solid rgba(214,176,106,.65);background:rgba(17,14,22,.94);color:#f3e9d8;font-size:13px;cursor:pointer;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.5)}
+#kzAgent .kzVolSlider{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) translateY(46px);z-index:5;width:110px;display:none;accent-color:#d6b06a}
+#kzAgent .kzVolSlider.show{display:block}
+#kzAgent .kzStudio{position:absolute;bottom:calc(100% + 10px);right:0;width:320px;max-height:min(72vh,560px);overflow:auto;background:rgba(15,13,20,.98);border:1px solid rgba(214,176,106,.4);border-radius:16px;padding:14px;box-shadow:0 18px 50px rgba(0,0,0,.65);z-index:8;user-select:text}
+#kzAgent.left .kzStudio{right:auto;left:0}
+#kzAgent .kzStudioHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#kzAgent .kzStudioHead span{font-weight:700;font-size:13px;color:#d6b06a;letter-spacing:.04em}
+#kzAgent .kzStudioClose{background:none;border:0;color:#f3e9d8;font-size:18px;cursor:pointer;opacity:.65;padding:0 4px}
+#kzAgent .kzStudioClose:hover{opacity:1}
+#kzAgent .kzStudioBody{display:flex;flex-direction:column;gap:11px}
+#kzAgent .kzField{display:flex;flex-direction:column;gap:4px;font-size:11px;color:#d8cbb6}
+#kzAgent .kzField b{color:#f3e9d8;font-size:10.5px;margin-left:4px}
+#kzAgent .kzField select,#kzAgent .kzStudio input[type=range]{width:100%;background:#1c1725;color:#f3e9d8;border:1px solid #3a2f4a;border-radius:8px;padding:7px 8px;font:inherit}
+#kzAgent .kzField select:focus{outline:none;border-color:#d6b06a}
+#kzAgent .kzStudio input[type=range]{accent-color:#d6b06a;padding:0;border:0;background:transparent}
+#kzAgent .kzStudioRow{display:flex;align-items:center;gap:10px}
+#kzAgent .kzStudioBtn{border:1px solid #4a4034;border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit;background:#282235;color:#f3e9d8}
+#kzAgent .kzStudioBtn.go{background:#d6b06a;color:#14111a;font-weight:700;border-color:#d6b06a}
+#kzAgent .kzStudioStatus{font-size:11px;color:#a89b84}
 #kzAgent .kzMic{position:absolute;right:2px;bottom:4px;width:16px;height:16px;border-radius:50%;background:#382f4a;color:transparent;border:2px solid #0c0a10;opacity:.3}
 #kzAgent[data-state=idle] .kzFace{filter:grayscale(.45) brightness(.8)}
 #kzAgent[data-state=listening] .kzRing{border-color:rgba(34,197,94,.55)}
@@ -1284,7 +1343,7 @@ body.kz-float #voicepane{display:none!important}
 #kzAgent .kzClose{position:absolute;top:4px;right:6px;background:none!important;border:0!important;color:#f3e9d8;font-size:18px;line-height:1;opacity:.6;cursor:pointer;padding:0 4px!important}
 #kzAgent .kzClose:hover{opacity:1}
 /* Floating Kizzy: chat keeps its left column; the center stays open. */
-body.kz-float.stage-idle #chatpane{flex:0 0 38%!important;min-width:380px;max-width:620px}
+body.kz-float.stage-idle #chatpane{flex:0 0 38%;min-width:380px;max-width:620px}
 @media (max-width:900px){body.kz-float.stage-idle #chatpane{flex:1 1 auto!important;max-width:none}}
 
 /* ── Kizzy hover controls: mute and BRB ── */

@@ -1,7 +1,8 @@
 {
-  "baseVoice": "af_nicole",
-  "blendVoice": "bf_emma",
+  "baseVoice": "af_aoede",
+  "blendVoice": "",
   "blendRatio": 0.5,
   "mastering": "max_realism",
-  "speed": 1.15
+  "speed": 1,
+  "engine": "kokoro"
 }

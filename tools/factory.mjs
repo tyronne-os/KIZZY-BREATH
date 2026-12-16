@@ -16,6 +16,7 @@ import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 import * as byo from '../server/providers.mjs';
 
@@ -116,7 +117,7 @@ export function safeToPush(folder) {
   return real;
 }
 
-export function factory({ root = path.resolve(import.meta.dirname, '..'), home = os.homedir(), fetchImpl = fetch, keyOf = () => byo.keyOf('vultr'),
+export function factory({ root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), home = os.homedir(), fetchImpl = fetch, keyOf = () => byo.keyOf('vultr'),
   exec = (c, a, o = {}) => execFileSync(c, a, { encoding: 'utf8', ...o }), myIp } = {}) {
   const dir = path.join(home, '.config', 'kizzy', 'factory');
   const sshKey = path.join(home, '.config', 'kizzy', 'ssh', 'vultr_ed25519');
