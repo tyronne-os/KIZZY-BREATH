@@ -28,6 +28,7 @@ MODEL = os.path.join(ROOT, "voices", "kokoro-v1.0.onnx")
 VOICES = os.path.join(ROOT, "voices", "voices-v1.0.bin")
 QWEN3_BASE = os.path.join(ROOT, "voice-3", "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf")
 QWEN3_CUSTOM = os.path.join(ROOT, "voice-3", "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf")
+QWEN3_SPEAKER = os.path.join(ROOT, "data", "qwen3-speaker.wav")
 STUDIO_FILE = os.path.join(ROOT, "data", "voice-studio.json")
 VIBEVOICE_MODEL = os.path.join(ROOT, "models", "vibevoice-realtime-0.5b")
 PORT = int(os.environ.get("KIZZY_VOICE_PORT", "8096"))
@@ -254,7 +255,7 @@ _qwen3 = None
 _qwen3_error = None
 
 QWEN3_MMPROJ = os.path.join(ROOT, "voice-3", "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf")
-QWEN3_CLI = os.environ.get("KIZZY_QWEN3_CLI", os.path.join(os.path.dirname(HERE), "..", "llama-tts"))
+QWEN3_CLI = os.environ.get("KIZZY_QWEN3_CLI", os.path.join(ROOT, "llama-tts"))
 
 
 def synth_qwen3(text, voice=None, speaker_file=None, speaker_text=None, lang=None, speed=None, mastering=None):
@@ -268,9 +269,10 @@ def synth_qwen3(text, voice=None, speaker_file=None, speaker_text=None, lang=Non
     md = mastering or STUDIO.get("mastering", "natural")
     out = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     out.close()
+    ref = speaker_file or (QWEN3_SPEAKER if os.path.exists(QWEN3_SPEAKER) else None)
     cmd = [QWEN3_CLI, "-m", QWEN3_BASE, "--mmproj", QWEN3_MMPROJ, "-p", text, "-o", out.name]
-    if speaker_file:
-        cmd += ["--tts-speaker-file", speaker_file]
+    if ref:
+        cmd += ["--tts-speaker-file", ref]
     if speaker_text:
         cmd += ["--tts-speaker-text", speaker_text]
     if lang:
@@ -378,6 +380,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("cache-control", "no-store")
                 self.end_headers()
                 return self.wfile.write(wav)
+            if self.path == "/speaker":
+                # Save a voice-cloning reference (base64 wav/mp3) for Qwen3-TTS (Voice 3).
+                body = self._body()
+                data = body.get("data") or body.get("audio") or ""
+                name = (body.get("name") or "reference").lower()
+                if not data:
+                    return self._json(400, {"error": "audio required"})
+                import base64
+                raw = base64.b64decode(str(data).split(",", 1)[-1])
+                if len(raw) < 1000 or len(raw) > 40 * 1024 * 1024:
+                    return self._json(400, {"error": "audio must be between 1 KB and 40 MB"})
+                os.makedirs(os.path.dirname(QWEN3_SPEAKER), exist_ok=True)
+                with open(QWEN3_SPEAKER, "wb") as f:
+                    f.write(raw)
+                return self._json(200, {"ok": True, "speaker": QWEN3_SPEAKER, "bytes": len(raw), "name": name})
+
             if self.path == "/say":
                 body = self._body()
                 text = (body.get("text") or "").strip()[:2000]

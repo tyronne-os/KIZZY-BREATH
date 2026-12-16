@@ -1299,6 +1299,10 @@ body.kz-float #voicepane{display:none!important}
 #kzAgent .kzStudioBtn{border:1px solid #4a4034;border-radius:8px;padding:7px 14px;cursor:pointer;font:inherit;background:#282235;color:#f3e9d8}
 #kzAgent .kzStudioBtn.go{background:#d6b06a;color:#14111a;font-weight:700;border-color:#d6b06a}
 #kzAgent .kzStudioStatus{font-size:11px;color:#a89b84}
+#kzAgent .kzStudioHint{font-size:10.5px;color:#a89b84;line-height:1.35}
+#kzAgent .kzField input[type=file]{font-size:11px;color:#d8cbb6}
+#kzAgent .kzField input[type=text]{width:100%;background:#1c1725;color:#f3e9d8;border:1px solid #3a2f4a;border-radius:8px;padding:6px 8px;font:inherit}
+#kzAgent .kzField input[type=text]:focus{outline:none;border-color:#d6b06a}
 #kzAgent .kzMic{position:absolute;right:2px;bottom:4px;width:16px;height:16px;border-radius:50%;background:#382f4a;color:transparent;border:2px solid #0c0a10;opacity:.3}
 #kzAgent[data-state=idle] .kzFace{filter:grayscale(.45) brightness(.8)}
 #kzAgent[data-state=listening] .kzRing{border-color:rgba(34,197,94,.55)}

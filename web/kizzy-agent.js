@@ -174,27 +174,58 @@
     studio.innerHTML = `
       <div class="kzStudioHead"><span>🎙 Voice Studio</span><button class="kzStudioClose" id="kzStudioClose" title="Close">×</button></div>
       <div class="kzStudioBody">
-        <label class="kzField">Her voice
-          <select id="kzBaseVoice"></select>
-        </label>
-        <label class="kzField">Blend with
-          <select id="kzBlendVoice"><option value="">— none —</option></select>
-        </label>
-        <label class="kzField">Blend amount <b id="kzRatioVal">0.35</b>
-          <input type="range" id="kzBlendRatio" min="0" max="1" step="0.05" value="0.35" />
-        </label>
-        <label class="kzField">Mastering
-          <select id="kzMastering">
-            <option value="max_realism">Max realism</option>
-            <option value="natural">Natural</option>
-            <option value="warmth">Warmth</option>
-            <option value="clarity">Clarity</option>
-            <option value="none">None</option>
+        <label class="kzField">Engine
+          <select id="kzEngine">
+            <option value="kokoro">Kokoro — 29 voices, instant</option>
+            <option value="qwen3">Qwen3-TTS — voice cloning (Voice 3)</option>
           </select>
         </label>
-        <label class="kzField">Speed <b id="kzSpeedVal">1.00</b>
-          <input type="range" id="kzSpeed" min="0.7" max="1.4" step="0.05" value="1" />
-        </label>
+        <div id="kzKokoroFields">
+          <label class="kzField">Her voice
+            <select id="kzBaseVoice"></select>
+          </label>
+          <label class="kzField">Blend with
+            <select id="kzBlendVoice"><option value="">— none —</option></select>
+          </label>
+          <label class="kzField">Blend amount <b id="kzRatioVal">0.35</b>
+            <input type="range" id="kzBlendRatio" min="0" max="1" step="0.05" value="0.35" />
+          </label>
+          <label class="kzField">Mastering
+            <select id="kzMastering">
+              <option value="max_realism">Max realism</option>
+              <option value="natural">Natural</option>
+              <option value="warmth">Warmth</option>
+              <option value="clarity">Clarity</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label class="kzField">Speed <b id="kzSpeedVal">1.00</b>
+            <input type="range" id="kzSpeed" min="0.7" max="1.4" step="0.05" value="1" />
+          </label>
+        </div>
+        <div id="kzQwenFields" style="display:none">
+          <label class="kzField">Voice to clone (a wav/mp3 of the woman)
+            <input type="file" id="kzSpeakerFile" accept="audio/*" />
+            <span class="kzStudioHint" id="kzSpeakerName">No reference loaded — she will use a default voice.</span>
+          </label>
+          <label class="kzField">What she says in that clip (optional, for a closer clone)
+            <input type="text" id="kzSpeakerText" placeholder="e.g. Hey baby, I missed you today." />
+          </label>
+          <label class="kzField">Language
+            <select id="kzLang">
+              <option value="en">English</option>
+              <option value="zh">Chinese</option>
+              <option value="de">German</option>
+              <option value="it">Italian</option>
+              <option value="pt">Portuguese</option>
+              <option value="es">Spanish</option>
+              <option value="ja">Japanese</option>
+              <option value="ko">Korean</option>
+              <option value="fr">French</option>
+              <option value="ru">Russian</option>
+            </select>
+          </label>
+        </div>
         <div class="kzStudioRow">
           <button class="kzStudioBtn go" id="kzPreview">▶ Hear her</button>
           <span class="kzStudioStatus" id="kzStudioStatus"></span>
@@ -203,18 +234,25 @@
     const opts = (list, pick) => list.map((v) => `<option value="${v.id}" ${v.id === pick ? 'selected' : ''}>${esc(v.label)}</option>`).join('');
     const status = (t) => { $q('#kzStudioStatus').textContent = t || ''; };
     let studioVals = null, voiceList = GROWN_VOICES;
+    const setEngine = (eng) => {
+      const kokoro = eng !== 'qwen3';
+      $q('#kzKokoroFields').style.display = kokoro ? '' : 'none';
+      $q('#kzQwenFields').style.display = kokoro ? 'none' : '';
+    };
     async function loadStudio() {
       try {
         const [vd, sd] = await Promise.all([(await fetch('/api/voice/voices')).json(), (await fetch('/api/voice/studio')).json()]);
         if (Array.isArray(vd.voices) && vd.voices.length) voiceList = vd.voices.map((v) => ({ id: v.id, label: v.label }));
         studioVals = sd && sd.baseVoice ? sd : (sd && sd.studio) || null;
       } catch { studioVals = null; }
-      const s = studioVals || { baseVoice: 'af_heart', blendVoice: '', blendRatio: 0.35, mastering: 'max_realism', speed: 1 };
+      const s = studioVals || { baseVoice: 'af_heart', blendVoice: '', blendRatio: 0.35, mastering: 'max_realism', speed: 1, engine: 'kokoro' };
       $q('#kzBaseVoice').innerHTML = opts(voiceList, s.baseVoice);
       $q('#kzBlendVoice').innerHTML = '<option value="">— none —</option>' + opts(voiceList, s.blendVoice);
       $q('#kzBlendRatio').value = s.blendRatio; $q('#kzRatioVal').textContent = Number(s.blendRatio).toFixed(2);
       $q('#kzMastering').value = s.mastering || 'max_realism';
       $q('#kzSpeed').value = s.speed; $q('#kzSpeedVal').textContent = Number(s.speed).toFixed(2);
+      $q('#kzEngine').value = s.engine || 'kokoro';
+      setEngine($q('#kzEngine').value);
     }
     const saveStudio = async () => {
       const body = {
@@ -223,20 +261,50 @@
         blendRatio: Number($q('#kzBlendRatio').value),
         mastering: $q('#kzMastering').value,
         speed: Number($q('#kzSpeed').value),
-        engine: 'kokoro',
+        engine: $q('#kzEngine').value,
       };
       try { await (await fetch('/api/voice/studio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json(); status('Saved'); }
       catch (e) { status('Could not save: ' + e.message); }
     };
     $q('#kzBlendRatio').addEventListener('input', () => $q('#kzRatioVal').textContent = Number($q('#kzBlendRatio').value).toFixed(2));
     $q('#kzSpeed').addEventListener('input', () => $q('#kzSpeedVal').textContent = Number($q('#kzSpeed').value).toFixed(2));
-    for (const id of ['#kzBaseVoice', '#kzBlendVoice', '#kzMastering']) $q(id).addEventListener('change', saveStudio);
+    for (const id of ['#kzBaseVoice', '#kzBlendVoice', '#kzMastering', '#kzEngine', '#kzLang']) $q(id).addEventListener('change', saveStudio);
     for (const id of ['#kzBlendRatio', '#kzSpeed']) $q(id).addEventListener('change', saveStudio);
+    $q('#kzEngine').addEventListener('change', () => { setEngine($q('#kzEngine').value); });
+    /* Voice-cloning reference upload (Voice 3 / Qwen3-TTS). */
+    $q('#kzSpeakerFile').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      status('Uploading voice reference…');
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const data = String(reader.result).split(',')[1];
+          const r = await (await fetch('/api/voice/speaker', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data, name: f.name }) })).json();
+          if (r.ok) { $q('#kzSpeakerName').textContent = `✓ ${f.name} (${(r.bytes / 1024).toFixed(0)} KB) — cloned`; status('Voice reference saved.'); }
+          else throw new Error(r.error || 'failed');
+        } catch (err) { status('Could not save the reference: ' + err.message); }
+      };
+      reader.readAsDataURL(f);
+    });
     $q('#kzPreview').addEventListener('click', async () => {
-      status('Speaking…');
+      const eng = $q('#kzEngine').value;
+      status(eng === 'qwen3' ? 'Cloning her voice… this can take a couple of minutes on CPU.' : 'Speaking…');
       try {
-        const r = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Hey baby. This is how I sound now.', voice: $q('#kzBaseVoice').value, blend: $q('#kzBlendVoice').value, ratio: Number($q('#kzBlendRatio').value), mastering: $q('#kzMastering').value, speed: Number($q('#kzSpeed').value) }) });
-        if (!r.ok) throw new Error('tts ' + r.status);
+        const body = { text: 'Hey baby. This is how I sound now.' };
+        if (eng === 'qwen3') {
+          body.engine = 'qwen3';
+          body.lang = $q('#kzLang').value;
+          if ($q('#kzSpeakerText').value.trim()) body.speakerText = $q('#kzSpeakerText').value.trim();
+        } else {
+          body.voice = $q('#kzBaseVoice').value;
+          body.blend = $q('#kzBlendVoice').value;
+          body.ratio = Number($q('#kzBlendRatio').value);
+          body.mastering = $q('#kzMastering').value;
+          body.speed = Number($q('#kzSpeed').value);
+        }
+        const r = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'tts ' + r.status); }
         const blob = await r.blob();
         const a = new Audio(URL.createObjectURL(blob));
         a.volume = vol(); a.play(); status('That is her.');

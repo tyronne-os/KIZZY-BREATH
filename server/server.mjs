@@ -5044,7 +5044,7 @@ if (req.method === 'POST' && p === '/api/experts') {
       const tail = p.slice('/api/voice'.length);
       const target = `http://127.0.0.1:8096${tail}`;
       try {
-        const init = { method: req.method, signal: AbortSignal.timeout(120000) };
+        const init = { method: req.method, signal: AbortSignal.timeout(360000) }; // Voice 3 (Qwen3-TTS) takes a few minutes on CPU
         if (req.method === 'POST') {
           const asked = await body(req);
           /* TASK mode speaks with NVIDIA Magpie (quick); every other mode, and any failure, uses her own voice. */
