@@ -289,7 +289,7 @@
     });
     $q('#kzPreview').addEventListener('click', async () => {
       const eng = $q('#kzEngine').value;
-      status(eng === 'qwen3' ? 'Cloning her voice… this can take a couple of minutes on CPU.' : 'Speaking…');
+      status(eng === 'qwen3' ? 'Cloning her voice on the Vultr GPU…' : 'Speaking…');
       try {
         const body = { text: 'Hey baby. This is how I sound now.' };
         if (eng === 'qwen3') {

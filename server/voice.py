@@ -258,18 +258,88 @@ QWEN3_MMPROJ = os.path.join(ROOT, "voice-3", "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8
 QWEN3_CLI = os.environ.get("KIZZY_QWEN3_CLI", os.path.join(ROOT, "llama-tts"))
 
 
+QWEN3_REMOTE_HOST = os.environ.get("KIZZY_QWEN3_HOST", "root@64.177.40.74")
+QWEN3_SSH_KEY = os.environ.get("KIZZY_QWEN3_KEY", os.path.expanduser("~/.ssh/kizzy_vultr_ed25519"))
+QWEN3_REMOTE_CLI = "/root/llama.cpp/build/bin/llama-tts"
+QWEN3_REMOTE_MODEL = "/root/voice-3/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf"
+QWEN3_REMOTE_MMPROJ = "/root/voice-3/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
+QWEN3_LANGS = {"en", "zh", "de", "it", "pt", "es", "ja", "ko", "fr", "ru"}
+
+
+def synth_qwen3_remote(text, ref, speaker_text, lang, md):
+    """Run Qwen3-TTS on the Vultr A16 GPU over SSH (key auth). Raises on any failure
+    so the caller can fall back to the local CPU binary."""
+    import shutil
+    import subprocess
+    import tempfile
+    host, key = QWEN3_REMOTE_HOST, QWEN3_SSH_KEY
+    lang_safe = lang if lang in QWEN3_LANGS else "en"
+    ssh = ["ssh", "-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host]
+    scp = ["scp", "-q", "-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+    work = f"/root/voice-3/work-{int(time.time() * 1000) % 100000000}"
+    script = (
+        "#!/usr/bin/env bash\nset -e\nW=$1\nTEXT=$(cat \"$W/text.txt\")\n"
+        f'ARGS=({QWEN3_REMOTE_CLI} -m {QWEN3_REMOTE_MODEL} --mmproj {QWEN3_REMOTE_MMPROJ} -p "$TEXT" --tts-lang {lang_safe} -o "$W/out.wav")\n'
+        'if [ -f "$W/speaker.wav" ]; then ARGS+=(--tts-speaker-file "$W/speaker.wav"); fi\n'
+        'if [ -s "$W/speaker_text.txt" ]; then ARGS+=(--tts-speaker-text "$(cat "$W/speaker_text.txt")"); fi\n'
+        'CUDA_VISIBLE_DEVICES=0 "${ARGS[@]}"\n'
+    )
+    td = tempfile.mkdtemp(prefix="kizzy-qwen3-")
+    try:
+        def stage(name, content):
+            p = os.path.join(td, name)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(content)
+            return p
+        files = [stage("text.txt", text), stage("run.sh", script)]
+        if speaker_text:
+            files.append(stage("speaker_text.txt", speaker_text))
+        if ref:
+            sp = os.path.join(td, "speaker.wav")
+            shutil.copyfile(ref, sp)
+            files.append(sp)
+        subprocess.run(ssh + [f"mkdir -p {work}"], check=True, capture_output=True, text=True, timeout=30)
+        subprocess.run(scp + files + [f"{host}:{work}/"], check=True, capture_output=True, text=True, timeout=180)
+        r = subprocess.run(ssh + [f"chmod +x {work}/run.sh && timeout 240 bash {work}/run.sh {work}"],
+                           capture_output=True, text=True, timeout=300)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or "remote qwen3 failed").strip()[-300:])
+        local_out = os.path.join(td, "out.wav")
+        subprocess.run(scp + [f"{host}:{work}/out.wav", local_out], check=True, capture_output=True, text=True, timeout=180)
+        with open(local_out, "rb") as f:
+            wav = f.read()
+        if len(wav) < 1000:
+            raise RuntimeError("remote qwen3 returned tiny audio")
+        return master(wav, 24000, md)
+    finally:
+        try:
+            subprocess.run(ssh + [f"rm -rf {work}"], capture_output=True, timeout=30)
+        except Exception:
+            pass
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def synth_qwen3(text, voice=None, speaker_file=None, speaker_text=None, lang=None, speed=None, mastering=None):
     """Qwen3-TTS (Voice 3): emotional, expressive, grown-woman voice via llama-tts.
-    Voice 3 lives on the USB vault (voice-3/ is a symlink to /media/.../voice-3/).
-    The audio codec projector (mmproj) carries the Mimi codec for the waveform.
+    Prefers the Vultr A16 GPU over SSH (~2x real-time); falls back to the local CPU
+    llama-tts binary. Voice 3 lives on the USB vault (/media/.../voice-3/).
     Voice cloning: pass a speaker reference (wav/mp3) + optional transcript."""
     global _qwen3_error
     import subprocess
     import tempfile
     md = mastering or STUDIO.get("mastering", "natural")
+    ref = speaker_file or (QWEN3_SPEAKER if os.path.exists(QWEN3_SPEAKER) else None)
+    if os.environ.get("KIZZY_QWEN3_REMOTE", "on") != "off":
+        try:
+            wav = synth_qwen3_remote(text, ref, speaker_text, lang, md)
+            _qwen3_error = None
+            print("[voice] qwen3 via Vultr GPU", flush=True)
+            return wav
+        except Exception as e:
+            _qwen3_error = str(e)
+            print(f"[voice] qwen3 remote failed ({e}); falling back to local CPU", flush=True)
     out = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     out.close()
-    ref = speaker_file or (QWEN3_SPEAKER if os.path.exists(QWEN3_SPEAKER) else None)
     cmd = [QWEN3_CLI, "-m", QWEN3_BASE, "--mmproj", QWEN3_MMPROJ, "-p", text, "-o", out.name]
     if ref:
         cmd += ["--tts-speaker-file", ref]
