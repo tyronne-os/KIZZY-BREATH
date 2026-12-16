@@ -1296,7 +1296,7 @@ const MODEL_CATALOG = [
   { id: 'nvidia-nim/google/gemma-3-12b-it', label: 'Gemma 3 12B', group: 'nvidia-nim', kind: 'chat', provider: 'nvidia-nim', heavy: false },
   { id: 'nvidia-nim/mistralai/mistral-large-4-1t-a52b', label: 'Mistral Large 4 1T', group: 'nvidia-nim', kind: 'chat', provider: 'nvidia-nim', heavy: false },
   { id: 'nvidia-nim/minimaxai/minimax-m3.1-flash', label: 'MiniMax M3.1 Flash', group: 'nvidia-nim', kind: 'chat', provider: 'nvidia-nim', heavy: false },
-  { id: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b', label: 'Nemotron 3.5 Super VL 120B (vision)', group: 'nvidia-nim', kind: 'chat', provider: 'nvidia-nim', heavy: false },
+  { id: 'nvidia-nim/nvidia/nemotron-3.5-super-vl-120b-a12b', label: 'Nemotron 3.5 Super VL 120B (vision)', group: 'nvidia-nim', kind: 'chat', provider: 'nvidia-nim', heavy: false, vision: true },
   { id: 'nvidia-nim/stepfun-ai/step-5-preview', label: 'Step-5 Preview', group: 'nvidia-nim', kind: 'chat', provider: 'nvidia-nim', heavy: false },
 
   /* 5 · NVIDIA Enterprise */
@@ -4454,9 +4454,10 @@ if (req.method === 'POST' && p === '/api/experts') {
       try {
         let systemExtra = '';
         let seen = [];
-        if (b.expert === 'tj' && tjCpuInst?.target()) {
+        const isVisionModel = (m) => !!(catalogById(m)?.vision) || /\b(super-vl|vision|vl-)\b/i.test(String(m || ''));
+        if (isVisionModel(b.model) || (b.expert === 'tj' && tjCpuInst?.target())) {
           const isPicture = (f) => !f.isText && f.data && /^image\//i.test(f.type || '');
-          seen = (b.files || []).filter(isPicture).slice(0, 2).map((f) => (String(f.data).startsWith('data:') ? f.data : `data:${f.type};base64,${f.data}`));
+          seen = (b.files || []).filter(isPicture).slice(0, 4).map((f) => (String(f.data).startsWith('data:') ? f.data : `data:${f.type};base64,${f.data}`));
           b.files = (b.files || []).filter((f) => !isPicture(f));
         }
         if (b.files && b.files.length) {
