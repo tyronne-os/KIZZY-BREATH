@@ -131,7 +131,13 @@ function fmt(text) {
 }
 
 function stripForSpeech(t) {
-  return t.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_#>`]/g, '').slice(0, 900);
+  // Emotion tags are written by the model for the voice engine; Kokoro reads them
+  // literally, so drop them (the emotion stays in the wording and punctuation).
+  return String(t)
+    .replace(/```[\s\S]*?```/g, ' code block ')
+    .replace(/\[\s*(laugh|chuckle|sigh|gasp|mm|whisper|smile|sob|breath|giggle)\s*\]/gi, '')
+    .replace(/[*_#>`]/g, '')
+    .slice(0, 900);
 }
 
 /* ── boot ──────────────────────────────────────────────────── */
