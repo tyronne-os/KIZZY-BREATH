@@ -93,3 +93,4 @@ data/vultr-*.json
 
 # TJ's Studio Krewe: the team and its work stay on this computer
 data/tj-team/
+data/qwen3-speaker.wav
