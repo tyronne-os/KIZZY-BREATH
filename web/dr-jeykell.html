@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Dr Je·kell — OpenUncensored Chat</title>
+<link rel="stylesheet" href="/style.css" />
+<style>
+  :root { --dj-bg: #0b0a0f; --dj-panel: #13111a; --dj-accent: #d6a84b; --dj-text: #eae7f2; --dj-muted: #8a8496; --dj-border: #2a2636; }
+  body { margin: 0; background: var(--dj-bg); color: var(--dj-text); font-family: Inter, system-ui, sans-serif; height: 100vh; overflow: hidden; }
+  .dj-shell { display: flex; flex-direction: column; height: 100vh; }
+  .dj-header { height: 48px; background: var(--dj-panel); border-bottom: 1px solid var(--dj-border); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; }
+  .dj-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.1rem; letter-spacing: 0.5px; }
+  .dj-brand .dot { width: 8px; height: 8px; background: var(--dj-accent); border-radius: 50%; box-shadow: 0 0 8px var(--dj-accent); }
+  .dj-badge { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1px; color: var(--dj-muted); padding: 2px 8px; border: 1px solid var(--dj-border); border-radius: 10px; margin-left: 8px; }
+  .dj-main { flex: 1; display: flex; flex-direction: column; }
+  .dj-messages { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+  .dj-msg { max-width: 72%; padding: 12px 16px; border-radius: 12px; line-height: 1.5; font-size: 0.95rem; }
+  .dj-msg.user { align-self: flex-end; background: var(--dj-accent); color: #0b0a0f; border-bottom-right-radius: 2px; }
+  .dj-msg.model { align-self: flex-start; background: var(--dj-panel); border: 1px solid var(--dj-border); border-bottom-left-radius: 2px; }
+  .dj-msg.model.streaming { border-color: var(--dj-accent); }
+  .dj-msg.meta { font-size: 0.65rem; color: var(--dj-muted); margin-top: 6px; }
+  .dj-composer { height: 120px; background: var(--dj-panel); border-top: 1px solid var(--dj-border); padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .dj-composer-row { display: flex; gap: 10px; align-items: center; }
+  .dj-input { flex: 1; background: #0c0a11; border: 1px solid var(--dj-border); color: var(--dj-text); padding: 10px 14px; border-radius: 8px; font: inherit; resize: none; min-height: 36px; }
+  .dj-input:focus { outline: none; border-color: var(--dj-accent); }
+  .dj-send { background: var(--dj-accent); color: #0b0a0f; border: none; padding: 0 24px; border-radius: 8px; font-weight: 700; cursor: pointer; min-width: 96px; }
+  .dj-send:disabled { opacity: 0.5; cursor: not-allowed; }
+  .dj-send:hover:not(:disabled) { filter: brightness(1.1); }
+  .dj-row-left { display: flex; gap: 12px; align-items: center; }
+  .dj-model-chip { background: var(--dj-border); color: var(--dj-muted); padding: 4px 10px; border-radius: 6px; font-size: 0.75rem; border: 1px solid var(--dj-accent); color: var(--dj-accent); font-weight: 700; }
+  .dj-status { font-size: 0.7rem; color: var(--dj-muted); }
+  .dj-status.ok { color: #4ade80; }
+  .dj-status.err { color: #f87171; }
+  .dj-caret { display: inline-block; width: 8px; height: 24px; background: var(--dj-accent); animation: blink 1.2s infinite; border-radius: 2px; }
+  @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+  .dj-empty { align-self: center; color: var(--dj-muted); font-size: 0.85rem; margin-top: 40px; }
+  .dj-back { background: none; border: none; color: var(--dj-muted); cursor: pointer; font-size: 0.9rem; padding: 4px 0; }
+  .dj-back:hover { color: var(--dj-text); }
+</style>
+</head>
+<body>
+<div class="dj-shell">
+  <header class="dj-header">
+    <div class="dj-brand">
+      <div class="dot"></div>
+      <span>Dr Je·kell</span>
+      <span class="dj-badge">OpenUncensored Q4_K_M</span>
+    </div>
+    <div>
+      <button class="dj-back" onclick="window.location.href='/'">← Back to Kizzy</button>
+    </div>
+  </header>
+
+  <div class="dj-main">
+    <div class="dj-messages" id="djMessages">
+      <div class="dj-msg model">
+        <div>Hello. I'm OpenUncensored — Qwen4 35B A3B abliterated, Q4_K_M quant, running on the Vultr A16 GPU. No refusals, no filters, just straight answers. What's on your mind?</div>
+        <div class="dj-status ok">● Connected to Vultr instance (64.177.40.74 · 2× A16 · 120 GB RAM)</div>
+      </div>
+      <div class="dj-empty" id="djEmpty">Start a conversation below…</div>
+    </div>
+
+    <div class="dj-composer">
+      <div class="dj-composer-row">
+        <span class="dj-model-chip">open-uncensored · q4_k_m · 35B</span>
+        <span class="dj-status" id="djStatus">● model loaded</span>
+      </div>
+      <div class="dj-composer-row">
+        <textarea id="djInput" class="dj-input" placeholder="Type your message… (Shift+Enter for newline)" rows="1"></textarea>
+        <button class="dj-send" id="djSend">Send</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const MODEL = 'open-uncensored';
+const API_URL = 'http://127.0.0.1:8080/v1/chat/completions';
+const messages = [];
+
+function addMsg(role, text, streaming = false) {
+  const empty = $('djEmpty');
+  if (empty) empty.style.display = 'none';
+  const div = document.createElement('div');
+  div.className = `dj-msg ${role}${streaming ? ' streaming' : ''}`;
+  div.innerHTML = role === 'model' ? escapeHtml(text) : escapeHtml(text);
+  if (role === 'model') {
+    const meta = document.createElement('div');
+    meta.className = 'dj-meta';
+    meta.textContent = 'OpenUncensored · Qwen4-35B-A3B-Uncensored · Q4_K_M';
+    div.appendChild(meta);
+  }
+  $('djMessages').appendChild(div);
+  $('djMessages').scrollTop = $('djMessages').scrollHeight;
+  return div;
+}
+
+function updateMsg(div, text) {
+  div.querySelector(':not(.dj-meta)').textContent = text;
+  $('djMessages').scrollTop = $('djMessages').scrollHeight;
+}
+
+function escapeHtml(t) {
+  return t.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));
+}
+
+function setStatus(text, cls) {
+  const s = $('djStatus');
+  s.textContent = text;
+  s.className = 'dj-status ' + (cls || '');
+}
+
+async function sendMessage() {
+  const input = $('djInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  input.style.height = 'auto';
+  setStatus('● thinking…', '');
+  addMsg('user', text);
+  const modelDiv = addMsg('model', '', true);
+
+  messages.push({ role: 'user', content: text });
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: MODEL,
+        messages: messages,
+        temperature: 0.7,
+        top_p: 0.8,
+        top_k: 20,
+        max_tokens: 2048,
+        stream: true,
+        presence_penalty: 1.5,
+      }),
+    });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let full = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const parts = buf.split('\n\n');
+      buf = parts.pop() || '';
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line) continue;
+        const json = line.replace(/^data:\s*/, '');
+        if (json === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(json);
+          const delta = obj.choices?.[0]?.delta;
+          if (delta && delta.content) {
+            full += delta.content;
+            updateMsg(modelDiv, full);
+          }
+        } catch { /* skip non-JSON lines */ }
+      }
+    }
+
+    messages.push({ role: 'assistant', content: full });
+    setStatus('● model ready', 'ok');
+  } catch (e) {
+    console.error(e);
+    updateMsg(modelDiv, 'Error: ' + e.message);
+    setStatus('● connection error — check tunnel', 'err');
+  } finally {
+    $('djSend').disabled = false;
+    input.focus();
+  }
+}
+
+$('djSend').addEventListener('click', sendMessage);
+
+$('djInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+$('djInput').addEventListener('input', () => {
+  $('djInput').style.height = 'auto';
+  $('djInput').style.height = Math.min($('djInput').scrollHeight, 120) + 'px';
+});
+
+$('djInput').focus();
+</script>
+</body>
+</html>
