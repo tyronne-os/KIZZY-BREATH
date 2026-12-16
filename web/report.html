@@ -4,11 +4,25 @@
 <body>
 <h1>Job Application Reports</h1>
 <p>Urgency: OPEN TO ALL ROLES - IMMEDIATE HIRE NEEDED</p>
-<div id="report">Loading...</div>
+<div id="report">Loading…</div>
 <script>
-fetch('/api/job/report')
-  .then(r=>r.json())
-  .then(d=>document.getElementById('report').innerText=JSON.stringify(d,null,2));
+async function loadReport() {
+  const box = document.getElementById('report');
+  try {
+    const [apps, ints] = await Promise.all([
+      fetch('/api/job-hunt/logs?type=applications&limit=200').then(r => r.json()),
+      fetch('/api/job-hunt/logs?type=interactions&limit=200').then(r => r.json()),
+    ]);
+    const fmt = (label, d) => {
+      const rows = (d.entries || []).map(e => typeof e === 'object' ? JSON.stringify(e) : String(e)).join('\n');
+      return `${label} (${d.count || 0})\n${rows || '(none yet)'}`;
+    };
+    box.innerText = `${fmt('Applications', apps)}\n\n${fmt('Interactions', ints)}`;
+  } catch (e) {
+    box.textContent = 'Could not load the report: ' + e.message;
+  }
+}
+loadReport();
 </script>
 <script src="/kizzy-follow.js"></script>
 </body>

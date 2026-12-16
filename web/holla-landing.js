@@ -89,8 +89,10 @@
       l.querySelector('.model').textContent = `QWEN3-TTS · ${MODELS[S.model][0].toUpperCase()}`;
     });
     const st = S.server;
-    $('#live .dot').className = `dot${st?.ready ? ' on' : st?.up ? ' warm' : ''}`;
-    $('#live span:last-child').textContent = st?.ready ? `Live · $${st.spentUsd.toFixed(2)}` : st?.up ? 'Warming up' : 'Voice server off';
+    const liveDot = $('#live .dot');
+    if (liveDot) liveDot.className = `dot${st?.ready ? ' on' : st?.up ? ' warm' : ''}`;
+    const liveTxt = $('#live span:last-child');
+    if (liveTxt) liveTxt.textContent = st?.ready ? `Live · $${st.spentUsd.toFixed(2)}` : st?.up ? 'Warming up' : 'Voice server off';
     $('#serverBtn').textContent = st?.up ? 'Stop voice server' : 'Start voice server ($0.47/h)';
     $('#serverNote').textContent = S.model === 1 ? `Base copies: ${S.voices.find((v) => v.id === $('#msgs').dataset.voice)?.name || S.voices[0]?.name || 'no kept voice yet'}` : `Voice: ${LIPS[S.agent].name} · ${DIALECTS[S.dialect]}`;
   }
